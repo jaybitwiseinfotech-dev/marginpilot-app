@@ -412,10 +412,12 @@ export default function Analytics({ onNavigate }) {
   if (loading && !analytics) {
     return (
       <Page title="Store Profit Analytics" fullWidth>
-        <PageLoadingState
-          title="Loading Store Profit Analytics..."
-          description="Aggregating app-worked products, 6-item cost waterfalls, and tracked competitor listings."
-        />
+        <Box paddingInline={{ xs: "400", sm: "0" }}>
+          <PageLoadingState
+            title="Loading Store Profit Analytics..."
+            description="Aggregating app-worked products, 6-item cost waterfalls, and tracked competitor listings."
+          />
+        </Box>
       </Page>
     );
   }
@@ -481,7 +483,8 @@ export default function Analytics({ onNavigate }) {
       ]}
       fullWidth
     >
-      <BlockStack gap="500">
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        <BlockStack gap="500">
         {errorMsg && (
           <Banner tone="critical" title="Analytics API Error">
             <Text as="p" variant="bodyMd">
@@ -1150,6 +1153,7 @@ export default function Analytics({ onNavigate }) {
           )}
         </Card>
       </BlockStack>
+      </Box>
     </Page>
   );
 }

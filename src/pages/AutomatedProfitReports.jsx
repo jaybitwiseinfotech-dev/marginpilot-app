@@ -46,91 +46,6 @@ export default function AutomatedProfitReports({ onNavigate }) {
   const [activeModalStatement, setActiveModalStatement] = useState(false);
   const [selectedProductSearch, setSelectedProductSearch] = useState("");
 
-  // Baseline demo catalog
-  const defaultDemoProducts = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        vendor: "Shenzhen PowerTech Co.",
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        cogs: 22.0,
-        shippingCost: 6.5,
-        adSpendPerUnit: 18.0,
-        returnLoss: 0.75,
-        monthlyVolume: 260,
-      },
-      {
-        productId: "demo-2",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        vendor: "Dongguan Opto Electronics",
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        cogs: 28.0,
-        shippingCost: 8.5,
-        adSpendPerUnit: 14.0,
-        returnLoss: 1.2,
-        monthlyVolume: 80,
-      },
-      {
-        productId: "demo-3",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        vendor: "Hangzhou Craftsmen Ltd.",
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        cogs: 12.0,
-        shippingCost: 6.2,
-        adSpendPerUnit: 8.0,
-        returnLoss: 0.3,
-        monthlyVolume: 120,
-      },
-      {
-        productId: "demo-4",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        vendor: "Suzhou Precision Metals",
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        cogs: 18.5,
-        shippingCost: 5.5,
-        adSpendPerUnit: 7.2,
-        returnLoss: 0.24,
-        monthlyVolume: 155,
-      },
-      {
-        productId: "demo-5",
-        title: "Mechanical Ergonomic Split Keyboard",
-        sku: "KEY-MECH-01",
-        vendor: "KeyPro Technology Co.",
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        cogs: 42.0,
-        shippingCost: 8.5,
-        adSpendPerUnit: 14.5,
-        returnLoss: 0.45,
-        monthlyVolume: 140,
-      },
-      {
-        productId: "demo-6",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        vendor: "Shenzhen Wire & Cable",
-        imageUrl: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=150&auto=format&fit=crop",
-        salePrice: 24.99,
-        cogs: 6.8,
-        shippingCost: 3.8,
-        adSpendPerUnit: 4.8,
-        returnLoss: 0.12,
-        monthlyVolume: 200,
-      },
-    ],
-    []
-  );
-
   // Compile Period Report Math (Doc Section 3 Waterfall)
   const reportData = useMemo(() => {
     const isBenchmark = selectedTab === 1;
@@ -145,7 +60,7 @@ export default function AutomatedProfitReports({ onNavigate }) {
     let totalReturnLoss = 0;
     let totalUnitsSold = 0;
 
-    const productBreakdown = defaultDemoProducts.map((p) => {
+    const productBreakdown = [].map((p) => {
       const salePrice = p.salePrice;
       const cogs = isBenchmark ? Number((p.cogs * 1.05).toFixed(2)) : p.cogs;
       const shipping = p.shippingCost;
@@ -245,7 +160,7 @@ export default function AutomatedProfitReports({ onNavigate }) {
       starDrivers,
       bleeders,
     };
-  }, [selectedTab, cadence, defaultDemoProducts]);
+  }, [selectedTab, cadence]);
 
   // Waterfall Line Items for reconciliation display
   const waterfallItems = useMemo(() => {
@@ -502,439 +417,443 @@ export default function AutomatedProfitReports({ onNavigate }) {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Automated Profit Reports..."
-          description="Reconciling daily, weekly, and monthly profit statements across all cost items."
-        />
-      ) : (
-        <>
-          <BlockStack gap="500">
-        {/* Dual Tab Navigation */}
-        <Card padding="0">
-          <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
-        </Card>
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Automated Profit Reports..."
+            description="Reconciling daily, weekly, and monthly profit statements across all cost items."
+          />
+        ) : (
+          <>
+            <BlockStack gap="500">
+              {/* Dual Tab Navigation */}
+              <Card padding="0">
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+              </Card>
 
-        {/* Cadence Pills & Schedule Alert Bar */}
-        <Card>
-          <InlineStack align="space-between" blockAlign="center" wrap gap="400">
-            <InlineStack gap="300" blockAlign="center" wrap>
-              <Text as="span" variant="bodySm" fontWeight="bold" tone="subdued">
-                REPORT CADENCE:
-              </Text>
-              <ButtonGroup variant="segmented">
-                {cadenceOptions.map((c) => (
-                  <Button
-                    key={c.id}
-                    pressed={cadence === c.id}
-                    variant={cadence === c.id ? "primary" : "secondary"}
-                    onClick={() => setCadence(c.id)}
-                  >
-                    {c.label}
-                  </Button>
-                ))}
-              </ButtonGroup>
-            </InlineStack>
-
-            <InlineStack gap="300" blockAlign="center" wrap>
-              <InlineStack gap="150" blockAlign="center">
-                <Icon source={NotificationIcon} tone="success" />
-                <Text as="span" variant="bodySm" tone="subdued">
-                  Next Scheduled Dispatch:{" "}
-                  <Text as="span" fontWeight="bold">
-                    {cadence === "daily"
-                      ? "Tomorrow at 8:00 AM"
-                      : cadence === "weekly"
-                        ? "Next Monday at 9:00 AM"
-                        : "1st of Month at 7:00 AM"}
-                  </Text>
-                </Text>
-              </InlineStack>
-              <Badge tone="info">Auto-Sync Active</Badge>
-            </InlineStack>
-          </InlineStack>
-        </Card>
-
-        {/* Top 4 KPI Metrics */}
-        <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" wrap>
-                <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
-                  TRUE NET TAKE-HOME PROFIT
-                </Text>
-                <Badge tone={reportData.trueNetProfit >= 0 ? "success" : "critical"}>
-                  {reportData.trueNetMarginPercent}% margin
-                </Badge>
-              </InlineStack>
-              <Text
-                as="p"
-                variant="headingXl"
-                tone={reportData.trueNetProfit >= 0 ? "success" : "critical"}
-              >
-                ${reportData.trueNetProfit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                After settling COGS, shipping, ad spend, merchant fees &amp; returns
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" wrap>
-                <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
-                  NET REALIZED SALES
-                </Text>
-                <Badge>-${reportData.totalDiscounts.toFixed(2)} discounts</Badge>
-              </InlineStack>
-              <Text as="p" variant="headingXl">
-                ${reportData.netSalesRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                Gross checkout sales: $
-                {reportData.totalGrossRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" wrap>
-                <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
-                  TOTAL LOADED COSTS
-                </Text>
-                <Badge tone="warning">5 Cost Pools</Badge>
-              </InlineStack>
-              <Text as="p" variant="headingXl" tone="critical">
-                -${reportData.totalOperatingCosts.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                {((reportData.totalOperatingCosts / (reportData.netSalesRevenue || 1)) * 100).toFixed(1)}% of net realized revenue
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" wrap>
-                <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
-                  PERIOD UNIT VOLUME
-                </Text>
-                <Badge tone="success">Active Velocity</Badge>
-              </InlineStack>
-              <Text as="p" variant="headingXl">
-                {reportData.totalUnitsSold.toLocaleString()} units
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                Avg net profit per unit: $
-                {(reportData.trueNetProfit / (reportData.totalUnitsSold || 1)).toFixed(2)}
-              </Text>
-            </BlockStack>
-          </Card>
-        </InlineGrid>
-
-        {/* Main Grid: Cost Waterfall Reconciliation (Left) & Star Drivers/Bleeders (Right) */}
-        <Layout>
-          <Layout.Section>
-            <Card padding="0">
-              <Box padding="400">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <BlockStack gap="050">
-                    <Text as="h2" variant="headingMd">
-                      Doc Section 3 Profit &amp; Loss Waterfall
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      True Net Profit = Net Sales - COGS - Shipping - Gateway - Ad CAC - Returns
-                    </Text>
-                  </BlockStack>
-                  <Badge>{cadence.toUpperCase()} RECONCILIATION</Badge>
-                </InlineStack>
-              </Box>
-              <Divider />
-              <DataTable
-                columnContentTypes={["text", "numeric", "numeric", "text"]}
-                headings={["Waterfall Line Item", "Amount ($)", "% Net Sales", "Audit Classification"]}
-                rows={waterfallRows}
-              />
-            </Card>
-          </Layout.Section>
-
-          <Layout.Section variant="oneThird">
-            <BlockStack gap="400">
-              {/* Star Drivers Card */}
+              {/* Cadence Pills & Schedule Alert Bar */}
               <Card>
-                <BlockStack gap="300">
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={StarIcon} tone="success" />
-                      </Box>
-                      <Text as="h3" variant="headingMd">
-                        Top Profit Contributors (Star Drivers)
-                      </Text>
-                    </InlineStack>
-                    <Text as="span" variant="bodyXs" tone="subdued" fontWeight="semibold">
-                      Highest $ Take-Home
+                <InlineStack align="space-between" blockAlign="center" wrap gap="400">
+                  <InlineStack gap="300" blockAlign="center" wrap>
+                    <Text as="span" variant="bodySm" fontWeight="bold" tone="subdued">
+                      REPORT CADENCE:
                     </Text>
+                    <ButtonGroup variant="segmented">
+                      {cadenceOptions.map((c) => (
+                        <Button
+                          key={c.id}
+                          pressed={cadence === c.id}
+                          variant={cadence === c.id ? "primary" : "secondary"}
+                          onClick={() => setCadence(c.id)}
+                        >
+                          {c.label}
+                        </Button>
+                      ))}
+                    </ButtonGroup>
                   </InlineStack>
 
+                  <InlineStack gap="300" blockAlign="center" wrap>
+                    <InlineStack gap="150" blockAlign="center">
+                      <Icon source={NotificationIcon} tone="success" />
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        Next Scheduled Dispatch:{" "}
+                        <Text as="span" fontWeight="bold">
+                          {cadence === "daily"
+                            ? "Tomorrow at 8:00 AM"
+                            : cadence === "weekly"
+                              ? "Next Monday at 9:00 AM"
+                              : "1st of Month at 7:00 AM"}
+                        </Text>
+                      </Text>
+                    </InlineStack>
+                    <Badge tone="info">Auto-Sync Active</Badge>
+                  </InlineStack>
+                </InlineStack>
+              </Card>
+
+              {/* Top 4 KPI Metrics */}
+              <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
+                <Card>
                   <BlockStack gap="200">
-                    {reportData.starDrivers.map((p, idx) => (
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
+                        TRUE NET TAKE-HOME PROFIT
+                      </Text>
+                      <Badge tone={reportData.trueNetProfit >= 0 ? "success" : "critical"}>
+                        {reportData.trueNetMarginPercent}% margin
+                      </Badge>
+                    </InlineStack>
+                    <Text
+                      as="p"
+                      variant="headingXl"
+                      tone={reportData.trueNetProfit >= 0 ? "success" : "critical"}
+                    >
+                      ${reportData.trueNetProfit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      After settling COGS, shipping, ad spend, merchant fees &amp; returns
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
+                        NET REALIZED SALES
+                      </Text>
+                      <Badge>-${reportData.totalDiscounts.toFixed(2)} discounts</Badge>
+                    </InlineStack>
+                    <Text as="p" variant="headingXl">
+                      ${reportData.netSalesRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Gross checkout sales: $
+                      {reportData.totalGrossRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
+                        TOTAL LOADED COSTS
+                      </Text>
+                      <Badge tone="warning">5 Cost Pools</Badge>
+                    </InlineStack>
+                    <Text as="p" variant="headingXl" tone="critical">
+                      -${reportData.totalOperatingCosts.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      {((reportData.totalOperatingCosts / (reportData.netSalesRevenue || 1)) * 100).toFixed(1)}% of net realized revenue
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
+                        PERIOD UNIT VOLUME
+                      </Text>
+                      <Badge tone="success">Active Velocity</Badge>
+                    </InlineStack>
+                    <Text as="p" variant="headingXl">
+                      {reportData.totalUnitsSold.toLocaleString()} units
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Avg net profit per unit: $
+                      {(reportData.trueNetProfit / (reportData.totalUnitsSold || 1)).toFixed(2)}
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* Main Grid: Cost Waterfall Reconciliation (Left) & Star Drivers/Bleeders (Right) */}
+              <Layout>
+                <Layout.Section>
+                  <Card padding="0">
+                    <Box padding="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                        <BlockStack gap="050">
+                          <Text as="h2" variant="headingMd">
+                            Doc Section 3 Profit &amp; Loss Waterfall
+                          </Text>
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            True Net Profit = Net Sales - COGS - Shipping - Gateway - Ad CAC - Returns
+                          </Text>
+                        </BlockStack>
+                        <Badge>{cadence.toUpperCase()} RECONCILIATION</Badge>
+                      </InlineStack>
+                    </Box>
+                    <Divider />
+                    <DataTable
+                      columnContentTypes={["text", "numeric", "numeric", "text"]}
+                      headings={["Waterfall Line Item", "Amount ($)", "% Net Sales", "Audit Classification"]}
+                      rows={waterfallRows}
+                    />
+                  </Card>
+                </Layout.Section>
+
+                <Layout.Section variant="oneThird">
+                  <BlockStack gap="400">
+                    {/* Star Drivers Card */}
+                    <Card>
+                      <BlockStack gap="300">
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
+                            <Box minWidth="20px">
+                              <Icon source={StarIcon} tone="success" />
+                            </Box>
+                            <Text as="h3" variant="headingMd">
+                              Top Profit Contributors (Star Drivers)
+                            </Text>
+                          </InlineStack>
+                          <Text as="span" variant="bodyXs" tone="subdued" fontWeight="semibold">
+                            Highest $ Take-Home
+                          </Text>
+                        </InlineStack>
+
+                        <BlockStack gap="200">
+                          {reportData.starDrivers.map((p, idx) => (
+                            <Box
+                              key={p.productId}
+                              background="bg-surface-secondary"
+                              padding="300"
+                              borderRadius="200"
+                              borderWidth="025"
+                              borderColor="border"
+                            >
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <InlineStack gap="200" blockAlign="center">
+                                  <Badge tone="success">#{idx + 1}</Badge>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                                      {p.title}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      SKU: {p.sku} • {p.unitsSold} units
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                                <BlockStack gap="050" inlineAlign="end">
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
+                                    +${p.netProfitTakeHome.toFixed(2)}
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="success" fontWeight="semibold">
+                                    {p.netMarginPercent}% margin
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      </BlockStack>
+                    </Card>
+
+                    {/* Profit Bleeders Card */}
+                    <Card>
+                      <BlockStack gap="300">
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
+                            <Box minWidth="20px">
+                              <Icon source={AlertTriangleIcon} tone="critical" />
+                            </Box>
+                            <Text as="h3" variant="headingMd">
+                              Lowest Margin Yields (Profit Bleeders)
+                            </Text>
+                          </InlineStack>
+                          <Text as="span" variant="bodyXs" tone="subdued" fontWeight="semibold">
+                            Needs Attention
+                          </Text>
+                        </InlineStack>
+
+                        <BlockStack gap="200">
+                          {reportData.bleeders.map((p) => (
+                            <Box
+                              key={p.productId}
+                              background="bg-surface-critical-secondary"
+                              padding="300"
+                              borderRadius="200"
+                              borderWidth="025"
+                              borderColor="border-critical"
+                            >
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <InlineStack gap="200" blockAlign="center">
+                                  <Badge tone="critical">!</Badge>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                                      {p.title}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      SKU: {p.sku} • {p.unitsSold} units
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                                <BlockStack gap="050" inlineAlign="end">
+                                  <Text
+                                    as="span"
+                                    variant="bodySm"
+                                    fontWeight="bold"
+                                    tone={p.netProfitTakeHome >= 0 ? "caution" : "critical"}
+                                  >
+                                    ${p.netProfitTakeHome.toFixed(2)}
+                                  </Text>
+                                  <Text
+                                    as="span"
+                                    variant="bodyXs"
+                                    tone={p.netMarginPercent > 10 ? "caution" : "critical"}
+                                    fontWeight="semibold"
+                                  >
+                                    {p.netMarginPercent}% margin
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+
+                        <Divider />
+                        <InlineStack align="end">
+                          <Button
+                            variant="plain"
+                            onClick={() => onNavigate && onNavigate("smart-pricing-advisor")}
+                          >
+                            Fix with Smart Pricing Advisor →
+                          </Button>
+                        </InlineStack>
+                      </BlockStack>
+                    </Card>
+                  </BlockStack>
+                </Layout.Section>
+              </Layout>
+
+              {/* Automated Delivery Schedule & Governance Playbook */}
+              <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
+                {/* Automated Schedule Card */}
+                <Card>
+                  <BlockStack gap="300">
+                    <InlineStack gap="200" blockAlign="center">
+                      <Icon source={CalendarIcon} tone="success" />
+                      <Text as="h2" variant="headingMd">
+                        Automated Report Schedule &amp; Alert Triggers
+                      </Text>
+                    </InlineStack>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Reports are automatically compiled and delivered to merchant executives. Never go into a weekend or month-end blind to cash margin erosion.
+                    </Text>
+
+                    <BlockStack gap="200">
                       <Box
-                        key={p.productId}
                         background="bg-surface-secondary"
                         padding="300"
                         borderRadius="200"
                         borderWidth="025"
                         borderColor="border"
                       >
-                        <InlineStack align="space-between" blockAlign="center" gap="200">
-                          <InlineStack gap="200" blockAlign="center">
-                            <Badge tone="success">#{idx + 1}</Badge>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodySm" fontWeight="semibold">
-                                {p.title}
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                SKU: {p.sku} • {p.unitsSold} units
-                              </Text>
-                            </BlockStack>
-                          </InlineStack>
-                          <BlockStack gap="050" inlineAlign="end">
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
-                              +${p.netProfitTakeHome.toFixed(2)}
-                            </Text>
-                            <Text as="span" variant="bodyXs" tone="success" fontWeight="semibold">
-                              {p.netMarginPercent}% margin
-                            </Text>
-                          </BlockStack>
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <Text as="span" variant="bodySm">
+                            <Text as="strong" fontWeight="bold">Daily Flash:</Text> Delivered at 8:00 AM daily
+                          </Text>
+                          <Badge tone="success">Active (Email &amp; Webhook)</Badge>
                         </InlineStack>
                       </Box>
-                    ))}
-                  </BlockStack>
-                </BlockStack>
-              </Card>
 
-              {/* Profit Bleeders Card */}
-              <Card>
-                <BlockStack gap="300">
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={AlertTriangleIcon} tone="critical" />
-                      </Box>
-                      <Text as="h3" variant="headingMd">
-                        Lowest Margin Yields (Profit Bleeders)
-                      </Text>
-                    </InlineStack>
-                    <Text as="span" variant="bodyXs" tone="subdued" fontWeight="semibold">
-                      Needs Attention
-                    </Text>
-                  </InlineStack>
-
-                  <BlockStack gap="200">
-                    {reportData.bleeders.map((p) => (
                       <Box
-                        key={p.productId}
-                        background="bg-surface-critical-secondary"
+                        background="bg-surface-secondary"
                         padding="300"
                         borderRadius="200"
                         borderWidth="025"
-                        borderColor="border-critical"
+                        borderColor="border"
                       >
-                        <InlineStack align="space-between" blockAlign="center" gap="200">
-                          <InlineStack gap="200" blockAlign="center">
-                            <Badge tone="critical">!</Badge>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodySm" fontWeight="semibold">
-                                {p.title}
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                SKU: {p.sku} • {p.unitsSold} units
-                              </Text>
-                            </BlockStack>
-                          </InlineStack>
-                          <BlockStack gap="050" inlineAlign="end">
-                            <Text
-                              as="span"
-                              variant="bodySm"
-                              fontWeight="bold"
-                              tone={p.netProfitTakeHome >= 0 ? "caution" : "critical"}
-                            >
-                              ${p.netProfitTakeHome.toFixed(2)}
-                            </Text>
-                            <Text
-                              as="span"
-                              variant="bodyXs"
-                              tone={p.netMarginPercent > 10 ? "caution" : "critical"}
-                              fontWeight="semibold"
-                            >
-                              {p.netMarginPercent}% margin
-                            </Text>
-                          </BlockStack>
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <Text as="span" variant="bodySm">
+                            <Text as="strong" fontWeight="bold">Weekly Brief:</Text> Delivered Mondays at 9:00 AM
+                          </Text>
+                          <Badge tone="success">Active (PDF &amp; CSV)</Badge>
                         </InlineStack>
                       </Box>
-                    ))}
+
+                      <Box
+                        background="bg-surface-secondary"
+                        padding="300"
+                        borderRadius="200"
+                        borderWidth="025"
+                        borderColor="border"
+                      >
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <Text as="span" variant="bodySm">
+                            <Text as="strong" fontWeight="bold">Monthly Statement:</Text> Delivered 1st of month at 7:00 AM
+                          </Text>
+                          <Badge tone="success">Active (Full Audit Pack)</Badge>
+                        </InlineStack>
+                      </Box>
+
+                      <Box
+                        background="bg-surface-caution-secondary"
+                        padding="300"
+                        borderRadius="200"
+                        borderWidth="025"
+                        borderColor="border-caution"
+                      >
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <Text as="span" variant="bodySm">
+                            <Text as="strong" fontWeight="bold">Margin Contraction Alert:</Text> Triggered when net margin drops &gt;15%
+                          </Text>
+                          <Badge tone="warning">Instant Push Alert</Badge>
+                        </InlineStack>
+                      </Box>
+                    </BlockStack>
                   </BlockStack>
+                </Card>
 
-                  <Divider />
-                  <InlineStack align="end">
-                    <Button
-                      variant="plain"
-                      onClick={() => onNavigate && onNavigate("smart-pricing-advisor")}
-                    >
-                      Fix with Smart Pricing Advisor →
-                    </Button>
-                  </InlineStack>
+              </InlineGrid>
+            </BlockStack>
+
+            {/* Audit SKU Breakdown Modal */}
+            <Modal
+              open={activeModalStatement}
+              onClose={() => setActiveModalStatement(false)}
+              size="large"
+              title="Per-Product Unit Economics & Profit Audit"
+              subtitle={`Detailed ${cadence} statement reconciling units sold, revenue, and all 5 cost pools per catalog SKU.`}
+              secondaryActions={[
+                {
+                  content: "Close Audit",
+                  onAction: () => setActiveModalStatement(false),
+                },
+              ]}
+            >
+              <Modal.Section>
+                <Box paddingInline={{ xs: "300", sm: "0" }}>
+                <BlockStack gap="300">
+                  <TextField
+                    label="Filter products"
+                    labelHidden
+                    placeholder="Filter by product title, SKU, or supplier vendor..."
+                    value={selectedProductSearch}
+                    onChange={setSelectedProductSearch}
+                    prefix={<Icon source={SearchIcon} />}
+                    clearButton
+                    onClearButtonClick={() => setSelectedProductSearch("")}
+                    autoComplete="off"
+                  />
+                  <Scrollable shadow>
+                    <DataTable
+                      columnContentTypes={[
+                        "text",
+                        "numeric",
+                        "numeric",
+                        "numeric",
+                        "numeric",
+                        "numeric",
+                        "numeric",
+                        "numeric",
+                      ]}
+                      headings={[
+                        "Product SKU & Title",
+                        "Units",
+                        "Net Sales",
+                        "COGS",
+                        "Ship + Gate",
+                        "Ad CAC",
+                        "Net Profit",
+                        "Margin %",
+                      ]}
+                      rows={modalBreakdownRows}
+                    />
+                  </Scrollable>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Displaying {filteredBreakdown.length} active SKUs reconciled in {cadence} statement.
+                  </Text>
                 </BlockStack>
-              </Card>
-            </BlockStack>
-          </Layout.Section>
-        </Layout>
-
-        {/* Automated Delivery Schedule & Governance Playbook */}
-        <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
-          {/* Automated Schedule Card */}
-          <Card>
-            <BlockStack gap="300">
-              <InlineStack gap="200" blockAlign="center">
-                <Icon source={CalendarIcon} tone="success" />
-                <Text as="h2" variant="headingMd">
-                  Automated Report Schedule &amp; Alert Triggers
-                </Text>
-              </InlineStack>
-              <Text as="p" variant="bodySm" tone="subdued">
-                Reports are automatically compiled and delivered to merchant executives. Never go into a weekend or month-end blind to cash margin erosion.
-              </Text>
-
-              <BlockStack gap="200">
-                <Box
-                  background="bg-surface-secondary"
-                  padding="300"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border"
-                >
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <Text as="span" variant="bodySm">
-                      <Text as="strong" fontWeight="bold">Daily Flash:</Text> Delivered at 8:00 AM daily
-                    </Text>
-                    <Badge tone="success">Active (Email &amp; Webhook)</Badge>
-                  </InlineStack>
                 </Box>
-
-                <Box
-                  background="bg-surface-secondary"
-                  padding="300"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border"
-                >
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <Text as="span" variant="bodySm">
-                      <Text as="strong" fontWeight="bold">Weekly Brief:</Text> Delivered Mondays at 9:00 AM
-                    </Text>
-                    <Badge tone="success">Active (PDF &amp; CSV)</Badge>
-                  </InlineStack>
-                </Box>
-
-                <Box
-                  background="bg-surface-secondary"
-                  padding="300"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border"
-                >
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <Text as="span" variant="bodySm">
-                      <Text as="strong" fontWeight="bold">Monthly Statement:</Text> Delivered 1st of month at 7:00 AM
-                    </Text>
-                    <Badge tone="success">Active (Full Audit Pack)</Badge>
-                  </InlineStack>
-                </Box>
-
-                <Box
-                  background="bg-surface-caution-secondary"
-                  padding="300"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border-caution"
-                >
-                  <InlineStack align="space-between" blockAlign="center" wrap>
-                    <Text as="span" variant="bodySm">
-                      <Text as="strong" fontWeight="bold">Margin Contraction Alert:</Text> Triggered when net margin drops &gt;15%
-                    </Text>
-                    <Badge tone="warning">Instant Push Alert</Badge>
-                  </InlineStack>
-                </Box>
-              </BlockStack>
-            </BlockStack>
-          </Card>
-
-        </InlineGrid>
-      </BlockStack>
-
-      {/* Audit SKU Breakdown Modal */}
-      <Modal
-        open={activeModalStatement}
-        onClose={() => setActiveModalStatement(false)}
-        size="large"
-        title="Per-Product Unit Economics & Profit Audit"
-        subtitle={`Detailed ${cadence} statement reconciling units sold, revenue, and all 5 cost pools per catalog SKU.`}
-        secondaryActions={[
-          {
-            content: "Close Audit",
-            onAction: () => setActiveModalStatement(false),
-          },
-        ]}
-      >
-        <Modal.Section>
-          <BlockStack gap="300">
-            <TextField
-              label="Filter products"
-              labelHidden
-              placeholder="Filter by product title, SKU, or supplier vendor..."
-              value={selectedProductSearch}
-              onChange={setSelectedProductSearch}
-              prefix={<Icon source={SearchIcon} />}
-              clearButton
-              onClearButtonClick={() => setSelectedProductSearch("")}
-              autoComplete="off"
-            />
-            <Scrollable shadow>
-              <DataTable
-                columnContentTypes={[
-                  "text",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                  "numeric",
-                ]}
-                headings={[
-                  "Product SKU & Title",
-                  "Units",
-                  "Net Sales",
-                  "COGS",
-                  "Ship + Gate",
-                  "Ad CAC",
-                  "Net Profit",
-                  "Margin %",
-                ]}
-                rows={modalBreakdownRows}
-              />
-            </Scrollable>
-            <Text as="p" variant="bodySm" tone="subdued">
-              Displaying {filteredBreakdown.length} active SKUs reconciled in {cadence} statement.
-            </Text>
-          </BlockStack>
-        </Modal.Section>
-      </Modal>
-        </>
-      )}
+              </Modal.Section>
+            </Modal>
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

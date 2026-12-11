@@ -1,7 +1,7 @@
 import { Outlet, useLoaderData, useRouteError, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider as ShopifyAppProvider } from "@shopify/shopify-app-react-router/react";
-import { AppProvider as PolarisAppProvider, Page } from "@shopify/polaris";
+import { AppProvider as PolarisAppProvider, Page, Box } from "@shopify/polaris";
 import enTranslations from "@shopify/polaris/locales/en.json";
 import { authenticate } from "../shopify.server";
 import PageLoadingState from "../components/PageLoadingState";
@@ -223,10 +223,12 @@ export default function App() {
 
         {isNavigating ? (
           <Page title={targetMeta.title} subtitle={targetMeta.subtitle}>
-            <PageLoadingState
-              title={targetMeta.loadingTitle}
-              description={targetMeta.loadingDesc}
-            />
+            <Box paddingInline={{ xs: "400", sm: "0" }}>
+              <PageLoadingState
+                title={targetMeta.loadingTitle}
+                description={targetMeta.loadingDesc}
+              />
+            </Box>
           </Page>
         ) : (
           <Outlet />

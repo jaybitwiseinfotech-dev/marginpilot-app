@@ -113,221 +113,9 @@ async function fetchForecastingData(shop) {
   return { merchantFormatted, compFormatted };
 }
 
-const DEFAULT_MERCHANT_CATALOG = [
-  {
-    productId: "prod_001",
-    title: "Wireless Ergonomic Mechanical Keyboard",
-    sku: "KB-WL-01",
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 129.99,
-    cogs: 42.0,
-    shippingCost: 8.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 14.5,
-    discountPerUnit: 5.0,
-    returnLoss: 0.45,
-    inventoryCount: 320,
-    monthlyRunRate: 140,
-    trendVelocity: 1.08,
-  },
-  {
-    productId: "prod_002",
-    title: "Ultra-Fast USB-C GaN Charger 100W",
-    sku: "CHG-100W",
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 69.99,
-    cogs: 22.0,
-    shippingCost: 6.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 24.0,
-    discountPerUnit: 12.0,
-    returnLoss: 1.13,
-    inventoryCount: 85,
-    monthlyRunRate: 260,
-    trendVelocity: 1.15,
-  },
-  {
-    productId: "prod_003",
-    title: "Anodized Aluminum Laptop Stand",
-    sku: "ACC-STND",
-    imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-    salePrice: 49.99,
-    cogs: 18.5,
-    shippingCost: 5.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 7.2,
-    discountPerUnit: 3.5,
-    returnLoss: 0.22,
-    inventoryCount: 410,
-    monthlyRunRate: 155,
-    trendVelocity: 1.02,
-  },
-  {
-    productId: "prod_004",
-    title: "Braided 4K DisplayPort to USB-C Cable",
-    sku: "CBL-4K-02",
-    imageUrl: "",
-    salePrice: 24.99,
-    cogs: 6.8,
-    shippingCost: 3.8,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 4.8,
-    discountPerUnit: 2.0,
-    returnLoss: 0.12,
-    inventoryCount: 650,
-    monthlyRunRate: 200,
-    trendVelocity: 0.98,
-  },
-  {
-    productId: "prod_005",
-    title: "Vegan Leather Desk Mat (Extended XXL)",
-    sku: "MAT-XXL",
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 34.99,
-    cogs: 12.0,
-    shippingCost: 6.2,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 11.0,
-    discountPerUnit: 7.5,
-    returnLoss: 0.45,
-    inventoryCount: 120,
-    monthlyRunRate: 95,
-    trendVelocity: 1.04,
-  },
-  {
-    productId: "prod_006",
-    title: "RGB Lightbar Screen Monitor Lamp",
-    sku: "LAMP-RGB",
-    imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-    salePrice: 54.99,
-    cogs: 28.0,
-    shippingCost: 8.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 16.5,
-    discountPerUnit: 8.0,
-    returnLoss: 1.7,
-    inventoryCount: 90,
-    monthlyRunRate: 60,
-    trendVelocity: 0.95,
-  },
-];
+const DEFAULT_MERCHANT_CATALOG = [];
 
-const DEFAULT_COMPETITOR_CATALOG = [
-  {
-    productId: "comp_001",
-    title: "Pro Ergonomic Board",
-    storeName: "DeskMaster Supply",
-    sku: "COMP-KB-01",
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 139.99,
-    cogs: 45.0,
-    shippingCost: 9.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 18.0,
-    discountPerUnit: 6.0,
-    returnLoss: 0.6,
-    inventoryCount: 999,
-    monthlyRunRate: 120,
-    trendVelocity: 1.04,
-  },
-  {
-    productId: "comp_002",
-    title: "GaN Fast Charger 100W",
-    storeName: "VoltTech Direct",
-    sku: "COMP-CHG-02",
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 64.99,
-    cogs: 24.0,
-    shippingCost: 7.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 19.5,
-    discountPerUnit: 9.0,
-    returnLoss: 1.2,
-    inventoryCount: 999,
-    monthlyRunRate: 290,
-    trendVelocity: 1.10,
-  },
-  {
-    productId: "comp_003",
-    title: "Aluminum Laptop Elevator",
-    storeName: "ErgoGear Prime",
-    sku: "COMP-STND-03",
-    imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-    salePrice: 52.0,
-    cogs: 19.0,
-    shippingCost: 6.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 9.0,
-    discountPerUnit: 4.0,
-    returnLoss: 0.3,
-    inventoryCount: 999,
-    monthlyRunRate: 140,
-    trendVelocity: 1.02,
-  },
-  {
-    productId: "comp_004",
-    title: "4K USB-C Braided Cable",
-    storeName: "CablePro Direct",
-    sku: "COMP-CBL-04",
-    imageUrl: "",
-    salePrice: 22.99,
-    cogs: 7.0,
-    shippingCost: 4.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 5.0,
-    discountPerUnit: 2.0,
-    returnLoss: 0.15,
-    inventoryCount: 999,
-    monthlyRunRate: 210,
-    trendVelocity: 0.99,
-  },
-  {
-    productId: "comp_005",
-    title: "XXL Desk Pad Leather",
-    storeName: "MinimalDesk Co",
-    sku: "COMP-MAT-05",
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 39.99,
-    cogs: 13.0,
-    shippingCost: 6.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 12.0,
-    discountPerUnit: 5.0,
-    returnLoss: 0.5,
-    inventoryCount: 999,
-    monthlyRunRate: 85,
-    trendVelocity: 1.03,
-  },
-  {
-    productId: "comp_006",
-    title: "RGB Monitor Lightbar",
-    storeName: "GlowTech Studio",
-    sku: "COMP-LAMP-06",
-    imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-    salePrice: 49.99,
-    cogs: 26.0,
-    shippingCost: 8.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 14.0,
-    discountPerUnit: 6.0,
-    returnLoss: 1.4,
-    inventoryCount: 999,
-    monthlyRunRate: 70,
-    trendVelocity: 0.96,
-  },
-];
+const DEFAULT_COMPETITOR_CATALOG = [];
 
 export default function SalesForecasting({ onNavigate }) {
   const [shop] = useState("test-demo-store.myshopify.com");
@@ -346,7 +134,7 @@ export default function SalesForecasting({ onNavigate }) {
   // Catalogs
   const [merchantCatalog, setMerchantCatalog] = useState(DEFAULT_MERCHANT_CATALOG);
   const [competitorCatalog, setCompetitorCatalog] = useState(DEFAULT_COMPETITOR_CATALOG);
-  const [selectedProductId, setSelectedProductId] = useState(DEFAULT_MERCHANT_CATALOG[0].productId);
+  const [selectedProductId, setSelectedProductId] = useState(DEFAULT_MERCHANT_CATALOG[0]?.productId || "");
 
   // Price Uplift Simulator Input per product
   const [simPriceChangeByProductId, setSimPriceChangeByProductId] = useState({});
@@ -657,7 +445,8 @@ export default function SalesForecasting({ onNavigate }) {
         },
       ]}
     >
-      {loading ? (
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {loading ? (
         <PageLoadingState
           title="Loading AI Sales Forecasting..."
           description="Synthesizing historical trends, sales velocity, and profit projections."
@@ -1317,6 +1106,7 @@ export default function SalesForecasting({ onNavigate }) {
           </Card>
         </BlockStack>
       )}
+      </Box>
     </Page>
   );
 }

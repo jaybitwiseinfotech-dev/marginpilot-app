@@ -36,196 +36,9 @@ import DollarField from "../components/DollarField";
 
 const BACKEND_URL = "http://localhost:5000";
 
-const DEFAULT_MERCHANT_SEEDS = [
-  {
-    productId: "merch-seed-1",
-    title: "Ultra-Fast USB-C GaN Charger 100W",
-    sku: "CHG-100W",
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 69.99,
-    cogs: 22.0,
-    packagingCost: 1.8,
-    handlingLabor: 1.2,
-    carrierDeficit: 2.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 24.0,
-    discountPerUnit: 12.0,
-    returnRate: 0.075,
-    returnCost: 15.0,
-  },
-  {
-    productId: "merch-seed-2",
-    title: 'Minimalist Matte Laptop Sleeve 14"',
-    sku: "SLV-MATTE-14",
-    imageUrl: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=150&auto=format&fit=crop",
-    salePrice: 34.5,
-    cogs: 8.5,
-    packagingCost: 1.4,
-    handlingLabor: 1.0,
-    carrierDeficit: 1.6,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 9.5,
-    discountPerUnit: 6.0,
-    returnRate: 0.045,
-    returnCost: 12.0,
-  },
-  {
-    productId: "merch-seed-3",
-    title: "Magnetic Wireless MagSafe Battery Pack",
-    sku: "MAG-PWR-10K",
-    imageUrl: "https://images.unsplash.com/photo-1609592807664-88484e55e42d?w=150&auto=format&fit=crop",
-    salePrice: 49.99,
-    cogs: 19.5,
-    packagingCost: 2.0,
-    handlingLabor: 1.4,
-    carrierDeficit: 2.4,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 18.0,
-    discountPerUnit: 15.0,
-    returnRate: 0.08,
-    returnCost: 16.0,
-  },
-  {
-    productId: "merch-seed-4",
-    title: "Ergonomic Memory Foam Wrist Rest",
-    sku: "WR-PAD-01",
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 19.99,
-    cogs: 4.2,
-    packagingCost: 1.1,
-    handlingLabor: 0.8,
-    carrierDeficit: 1.2,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 5.2,
-    discountPerUnit: 3.0,
-    returnRate: 0.02,
-    returnCost: 10.0,
-  },
-  {
-    productId: "merch-seed-5",
-    title: "Multi-Angle Aluminium Laptop Stand",
-    sku: "ALU-STND-05",
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 59.0,
-    cogs: 16.0,
-    packagingCost: 2.4,
-    handlingLabor: 1.5,
-    carrierDeficit: 2.8,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 11.0,
-    discountPerUnit: 4.0,
-    returnRate: 0.03,
-    returnCost: 14.0,
-  },
-];
+const DEFAULT_MERCHANT_SEEDS = [];
 
-const DEFAULT_COMPETITOR_SEEDS = [
-  {
-    productId: "comp-seed-1",
-    title: "GaN Fast Charger 100W",
-    competitorStore: "VoltTech Direct",
-    merchantTitle: "Ultra-Fast USB-C GaN Charger 100W",
-    merchantSku: "CHG-100W",
-    sku: "COMP-CHG-100W",
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 64.99,
-    cogs: 24.0,
-    packagingCost: 1.8,
-    handlingLabor: 1.2,
-    carrierDeficit: 2.0,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 19.5,
-    discountPerUnit: 9.0,
-    returnRate: 0.08,
-    returnCost: 15.0,
-  },
-  {
-    productId: "comp-seed-2",
-    title: 'Minimalist Matte Laptop Sleeve 14"',
-    competitorStore: "CaseCraft Co.",
-    merchantTitle: 'Minimalist Matte Laptop Sleeve 14"',
-    merchantSku: "SLV-MATTE-14",
-    sku: "COMP-SLV-14",
-    imageUrl: "https://images.unsplash.com/photo-1544816155-12df9643f363?w=150&auto=format&fit=crop",
-    salePrice: 38.0,
-    cogs: 9.5,
-    packagingCost: 1.5,
-    handlingLabor: 1.0,
-    carrierDeficit: 1.8,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 10.5,
-    discountPerUnit: 4.5,
-    returnRate: 0.05,
-    returnCost: 12.0,
-  },
-  {
-    productId: "comp-seed-3",
-    title: "MagSafe 10K Battery Bank",
-    competitorStore: "PowerCore Direct",
-    merchantTitle: "Magnetic Wireless MagSafe Battery Pack",
-    merchantSku: "MAG-PWR-10K",
-    sku: "COMP-MAG-10K",
-    imageUrl: "https://images.unsplash.com/photo-1609592807664-88484e55e42d?w=150&auto=format&fit=crop",
-    salePrice: 44.99,
-    cogs: 18.0,
-    packagingCost: 2.2,
-    handlingLabor: 1.5,
-    carrierDeficit: 2.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 14.0,
-    discountPerUnit: 8.0,
-    returnRate: 0.06,
-    returnCost: 16.0,
-  },
-  {
-    productId: "comp-seed-4",
-    title: "Foam Wrist Support Pad",
-    competitorStore: "ErgoComfort Co",
-    merchantTitle: "Ergonomic Memory Foam Wrist Rest",
-    merchantSku: "WR-PAD-01",
-    sku: "COMP-WR-PAD",
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 22.0,
-    cogs: 5.0,
-    packagingCost: 1.2,
-    handlingLabor: 0.8,
-    carrierDeficit: 1.5,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 6.0,
-    discountPerUnit: 2.5,
-    returnRate: 0.02,
-    returnCost: 10.0,
-  },
-  {
-    productId: "comp-seed-5",
-    title: "Aluminum Laptop Elevator",
-    competitorStore: "ErgoGear Prime",
-    merchantTitle: "Multi-Angle Aluminium Laptop Stand",
-    merchantSku: "ALU-STND-05",
-    sku: "COMP-ALU-STND",
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 52.0,
-    cogs: 19.0,
-    packagingCost: 2.5,
-    handlingLabor: 1.5,
-    carrierDeficit: 3.2,
-    gatewayRate: 0.029,
-    gatewayFixed: 0.3,
-    adSpendPerUnit: 9.0,
-    discountPerUnit: 4.0,
-    returnRate: 0.04,
-    returnCost: 14.0,
-  },
-];
+const DEFAULT_COMPETITOR_SEEDS = [];
 
 async function fetchHiddenCostSummaryData(shop) {
   let savedItems = [];
@@ -372,7 +185,7 @@ export default function HiddenCostDetector() {
     return (
       list.find((p) => p.productId === selectedId) ||
       list[0] ||
-      (selectedTab === 0 ? DEFAULT_MERCHANT_SEEDS[0] : DEFAULT_COMPETITOR_SEEDS[0])
+      null
     );
   }, [selectedTab, merchantCatalog, competitorCatalog, selectedMerchantProductId, selectedCompetitorProductId]);
 
@@ -1102,7 +915,7 @@ export default function HiddenCostDetector() {
   return (
     <Page
       fullWidth
-      title="MarginPilot AI — Hidden Cost Detector"
+      title="MarginPilot AI - Hidden Cost Detector"
       subtitle="Surfaces invisible shipping deficits, packaging, processor take-rates, ad CAC, and return losses for Merchant Own Store and Competitor Store products."
       secondaryActions={[
         {
@@ -1112,970 +925,978 @@ export default function HiddenCostDetector() {
         },
       ]}
     >
-      {loading ? (
-        <PageLoadingState
-          title="Loading Hidden Cost Detector..."
-          description="Auditing invisible shipping deficits, processor take-rates, ad CAC, and return losses."
-        />
-      ) : (
-        <BlockStack gap="500">
-          {/* Dual-Tab Navigation: Merchant Own Store Products vs Competitor Store Product */}
-          <Card padding="0">
-            <Tabs
-              tabs={tabs}
-              selected={selectedTab}
-              onSelect={(idx) => {
-                setSelectedTab(idx);
-                setSearchTerm("");
-              }}
-            />
-          </Card>
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {loading ? (
+          <PageLoadingState
+            title="Loading Hidden Cost Detector..."
+            description="Auditing invisible shipping deficits, processor take-rates, ad CAC, and return losses."
+          />
+        ) : (
+          <BlockStack gap="500">
+            {/* Dual-Tab Navigation: Merchant Own Store Products vs Competitor Store Product */}
+            <Card padding="0">
+              <Tabs
+                tabs={tabs}
+                selected={selectedTab}
+                onSelect={(idx) => {
+                  setSelectedTab(idx);
+                  setSearchTerm("");
+                }}
+              />
+            </Card>
 
-          {/* Doc Concept Banner */}
-          <Banner
-            tone="info"
-            title="What Hidden Cost Detector Does (From App Specification)"
-          >
-            <Text as="p" variant="bodyMd">
-              Identifies shipping deficits, transaction fees, packaging, labor, ad CAC, discounts, and return costs — the hidden drains that rarely appear on standard Shopify sales reports. Inspects the true margin gap for{" "}
-              <Text as="span" fontWeight="bold">
-                {selectedTab === 0 ? "Merchant Own Store Products" : "Competitor Store Products"}
+            {/* Doc Concept Banner */}
+            <Banner
+              tone="info"
+              title="What Hidden Cost Detector Does (From App Specification)"
+            >
+              <Text as="p" variant="bodyMd">
+                Identifies shipping deficits, transaction fees, packaging, labor, ad CAC, discounts, and return costs - the hidden drains that rarely appear on standard Shopify sales reports. Inspects the true margin gap for{" "}
+                <Text as="span" fontWeight="bold">
+                  {selectedTab === 0 ? "Merchant Own Store Products" : "Competitor Store Products"}
+                </Text>
+                . Click any product in the list below to load its full profile into the inspector.
               </Text>
-              . Click any product in the list below to load its full profile into the inspector.
-            </Text>
-          </Banner>
+            </Banner>
 
-          {/* Top Audit KPI Cards (Reflective of Active Section) */}
-          <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
-            <Card>
-              <BlockStack gap="100">
-                <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  {selectedTab === 0 ? "TOTAL HIDDEN DRAIN (OWN STORE)" : "TOTAL COMPETITOR HIDDEN DRAIN"}
-                </Text>
-                <Text as="p" variant="headingLg" tone="critical">
-                  ${summary.totalHiddenDrain.toFixed(2)}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Eats {summary.profitErosion}% of apparent profit across {summary.totalCatalog}{" "}
-                  {selectedTab === 0 ? "saved SKUs" : "competitor items"}
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  {selectedTab === 0 ? "REPORTED VS TRUE MARGIN" : "COMPETITOR APPARENT VS TRUE MARGIN"}
-                </Text>
-                <InlineStack gap="200" blockAlign="baseline">
-                  <Text as="span" variant="headingMd" tone="subdued">
-                    {summary.avgApparentMargin}%
+            {/* Top Audit KPI Cards (Reflective of Active Section) */}
+            <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    {selectedTab === 0 ? "TOTAL HIDDEN DRAIN (OWN STORE)" : "TOTAL COMPETITOR HIDDEN DRAIN"}
                   </Text>
-                  <Text as="span" variant="bodyMd" tone="subdued">
-                    →
-                  </Text>
-                  <Text
-                    as="span"
-                    variant="headingLg"
-                    tone={summary.avgTrueMargin > 15 ? "success" : "critical"}
-                  >
-                    {summary.avgTrueMargin}%
-                  </Text>
-                </InlineStack>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {selectedTab === 0
-                    ? "Shopify apparent margin vs. true net margin"
-                    : "Rival apparent margin vs. true pocketed net"}
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  {selectedTab === 0 ? "CRITICAL LEAKAGE SKUS" : "CRITICAL LEAKAGE COMPETITORS"}
-                </Text>
-                <Text as="p" variant="headingLg" tone="critical">
-                  {summary.criticalCount}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  &gt;25% hidden drain or negative true profit
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  {selectedTab === 0 ? "LARGEST DRAIN CULPRIT" : "LARGEST COMPETITOR DRAIN"}
-                </Text>
-                <Text as="p" variant="headingMd" tone="info">
-                  {summary.largestCulprit}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Dominant hidden cost category
-                </Text>
-              </BlockStack>
-            </Card>
-          </InlineGrid>
-
-          {/* Worked Example from Spec Section 3 */}
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                <Text as="h2" variant="headingMd">
-                  The Margin Illusion: Where Does the Profit Actually Go?
-                </Text>
-                <Badge tone="info">Spec Worked Example ($50 Sale Price)</Badge>
-              </InlineStack>
-
-              <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                  <BlockStack gap="200">
-                    <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
-                      1. SHOPIFY REPORT (WHAT YOU SEE)
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      Sale Price: <Text as="span" fontWeight="bold">$50.00</Text>
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      Less Product Cost (COGS): <Text as="span" fontWeight="bold">-$18.00</Text>
-                    </Text>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" fontWeight="bold">
-                        Apparent Profit:
-                      </Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold" tone="info">
-                        $32.00 (64% Gross)
-                      </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Standard sales reports make this product look highly profitable.
-                    </Text>
-                  </BlockStack>
-
-                  <BlockStack gap="150">
-                    <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
-                      2. HIDDEN COSTS (WHAT IS HIDDEN)
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      • Shipping deficit (carrier vs charged): <Text as="span" fontWeight="bold">-$9.50</Text>
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      • Payment transaction fees: <Text as="span" fontWeight="bold">-$1.75</Text>
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      • Packaging &amp; handling labor: <Text as="span" fontWeight="bold">-$3.00</Text>
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      • Advertising CAC expense: <Text as="span" fontWeight="bold">-$12.00</Text>
-                    </Text>
-                    <Text as="p" variant="bodySm">
-                      • Promo discounts &amp; returns: <Text as="span" fontWeight="bold">-$2.75</Text>
-                    </Text>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" fontWeight="bold">
-                        Total Hidden Leak:
-                      </Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
-                        -$29.00
-                      </Text>
-                    </InlineStack>
-                  </BlockStack>
-
-                  <BlockStack gap="200">
-                    <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
-                      3. TRUE NET PROFIT (WHAT YOU KEEP)
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Apparent Profit: $32.00
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="critical">
-                      Less Hidden Costs: -$29.00
-                    </Text>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" fontWeight="bold">
-                        True Net Profit:
-                      </Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
-                        $3.00 (6% Net)
-                      </Text>
-                    </InlineStack>
-                    <Banner tone="critical">
-                      <Text as="p" variant="bodySm" fontWeight="semibold">
-                        $29.00 Hidden Profit Gap (90.6% of apparent profit evaporated!)
-                      </Text>
-                    </Banner>
-                  </BlockStack>
-                </InlineGrid>
-              </Box>
-            </BlockStack>
-          </Card>
-
-          {/* Interactive Hidden Cost Inspector & Fee Breakdown */}
-          <div ref={inspectorRef} id="hidden-cost-inspector">
-            <Card>
-              <BlockStack gap="400">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                  <BlockStack gap="100">
-                    <InlineStack gap="200" blockAlign="center" wrap>
-                      <Badge
-                        tone={selectedTab === 0 ? "info" : "warning"}
-                        icon={selectedTab === 0 ? StoreIcon : ProductIcon}
-                      >
-                        {selectedTab === 0 ? "Merchant Own Store" : "Competitor Store"}
-                      </Badge>
-                      <Text as="h2" variant="headingMd">
-                        {selectedTab === 0
-                          ? "Merchant SKU Hidden Cost Inspector & Fee Breakdown"
-                          : "Competitor Store Hidden Cost Inspector & Fee Breakdown"}
-                      </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      {selectedTab === 0
-                        ? "Inspect the invisible cost footprint for any saved product in your store based on Merchant Own Store Calculation."
-                        : "Simulate and inspect the hidden operational fee burden of competitor store products configured in Competitor Store Calculation."}
-                    </Text>
-                  </BlockStack>
-
-                  {currentCatalog.length > 0 && (
-                    <InlineStack gap="200" blockAlign="center">
-                      <Text as="span" variant="bodySm" fontWeight="semibold">
-                        {selectedTab === 0 ? "Select Saved SKU:" : "Select Competitor SKU:"}
-                      </Text>
-                      <Select
-                        label="Select SKU"
-                        labelHidden
-                        options={productSelectOptions}
-                        value={activeProduct.productId}
-                        onChange={(val) => {
-                          const found = currentCatalog.find((p) => p.productId === val);
-                          if (found) handleSelectProduct(found);
-                        }}
-                      />
-                    </InlineStack>
-                  )}
-                </InlineStack>
-
-                {currentCatalog.length === 0 ? (
-                  <Box background="bg-surface-secondary" padding="500" borderRadius="200">
-                    <Text as="p" variant="bodyMd" tone="subdued" alignment="center">
-                      {selectedTab === 0
-                        ? "No saved products available to audit. Please save a product profile in the AI Profit Calculator first."
-                        : "No competitor store products found. Add a competitor profile under Competitor Store Calculation in the AI Profit Calculator."}
-                    </Text>
-                  </Box>
-                ) : (
-                  <BlockStack gap="400">
-                    {/* Active product banner */}
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                        <InlineStack gap="300" blockAlign="center" wrap={false}>
-                          {activeProduct.imageUrl ? (
-                            <Thumbnail source={activeProduct.imageUrl} alt={activeProduct.title} size="small" />
-                          ) : (
-                            <Box background="bg-surface" padding="200" borderRadius="200">
-                              <Icon source={selectedTab === 0 ? PackageIcon : ProductIcon} tone="subdued" />
-                            </Box>
-                          )}
-                          <BlockStack gap="050">
-                            <InlineStack gap="200" blockAlign="center" wrap>
-                              <Text as="span" variant="bodyMd" fontWeight="bold">
-                                Auditing: {activeProduct.title}
-                              </Text>
-                              {activeProduct.competitorStore && (
-                                <Badge tone="warning">{activeProduct.competitorStore}</Badge>
-                              )}
-                              <Badge>{`SKU: ${activeProduct.sku}`}</Badge>
-                              <Badge tone={selectedTab === 0 ? "success" : "warning"}>
-                                {selectedTab === 0 ? "Merchant Own Store" : "Competitor Store"}
-                              </Badge>
-                            </InlineStack>
-                            {activeProduct.merchantTitle && (
-                              <Text as="p" variant="bodySm" tone="subdued">
-                                Benchmarked against Own SKU:{" "}
-                                <Text as="span" fontWeight="bold">
-                                  {activeProduct.merchantSku}
-                                </Text>{" "}
-                                ({activeProduct.merchantTitle})
-                              </Text>
-                            )}
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Sale Price: <Text as="span" fontWeight="bold">${calc.price.toFixed(2)}</Text> | Base COGS:{" "}
-                              <Text as="span" fontWeight="bold">${calc.cogs.toFixed(2)}</Text> | Apparent Profit:{" "}
-                              <Text as="span" fontWeight="bold">
-                                ${calc.apparentProfit.toFixed(2)} ({calc.apparentMarginPercent}%)
-                              </Text>
-                            </Text>
-                          </BlockStack>
-                        </InlineStack>
-
-                        <Badge tone={riskBadgeTone(calc.riskLevel)}>
-                          {riskBadgeLabel(calc.riskLevel, "CRITICAL RISK")}
-                        </Badge>
-                      </InlineStack>
-                    </Box>
-
-                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
-                      {/* Left: Input Levers */}
-                      <BlockStack gap="300">
-                        <Text as="h3" variant="headingSm">
-                          Itemized Operational Costs (Per Unit)
-                        </Text>
-                        <InlineGrid columns={2} gap="300">
-                          <DollarField
-                            label="Box & Packaging ($)"
-                            step={0.1}
-                            value={skuInputs.packagingCost}
-                            onChange={(val) => updateSkuInput("packagingCost", val)}
-                            error={costInputErrors.packagingCost}
-                            helpText="Box, mailer, tape"
-                            autoComplete="off"
-                          />
-                          <DollarField
-                            label="Packing Labor ($)"
-                            step={0.1}
-                            value={skuInputs.handlingLabor}
-                            onChange={(val) => updateSkuInput("handlingLabor", val)}
-                            error={costInputErrors.handlingLabor}
-                            helpText="Fulfillment labor"
-                            autoComplete="off"
-                          />
-                          <DollarField
-                            label="Carrier Deficit ($)"
-                            step={0.1}
-                            value={skuInputs.carrierDeficit}
-                            onChange={(val) => updateSkuInput("carrierDeficit", val)}
-                            error={costInputErrors.carrierDeficit}
-                            helpText="Carrier minus charged"
-                            autoComplete="off"
-                          />
-                          <PercentageRateField
-                            label="Gateway Rate (%)"
-                            step={0.1}
-                            value={skuInputs.gatewayRate}
-                            onChange={(val) => updateSkuInput("gatewayRate", val)}
-                            error={costInputErrors.gatewayRate}
-                            helpText="Processor % fee (e.g. 2.9 for 2.9%)"
-                          />
-                          <DollarField
-                            label="Ad CAC Expense ($)"
-                            step={0.5}
-                            value={skuInputs.adSpendPerUnit}
-                            onChange={(val) => updateSkuInput("adSpendPerUnit", val)}
-                            error={costInputErrors.adSpendPerUnit}
-                            helpText="Marketing CAC per unit"
-                            autoComplete="off"
-                          />
-                          <DollarField
-                            label="Discounts & Promo ($)"
-                            step={0.5}
-                            value={skuInputs.discountPerUnit}
-                            onChange={(val) => updateSkuInput("discountPerUnit", val)}
-                            error={costInputErrors.discountPerUnit}
-                            helpText="Average markdown"
-                            autoComplete="off"
-                          />
-                          <PercentageRateField
-                            label="Return Rate (%)"
-                            step={0.1}
-                            value={skuInputs.returnRate}
-                            onChange={(val) => updateSkuInput("returnRate", val)}
-                            error={costInputErrors.returnRate}
-                            helpText="Return / refund rate (e.g. 6 for 6%)"
-                          />
-                          <DollarField
-                            label="Return Cost ($)"
-                            step={1}
-                            value={skuInputs.returnCost}
-                            onChange={(val) => updateSkuInput("returnCost", val)}
-                            error={costInputErrors.returnCost}
-                            helpText="Processing cost / unit"
-                            autoComplete="off"
-                          />
-                        </InlineGrid>
-                      </BlockStack>
-
-                      {/* Right: Outcome Card */}
-                      <Box
-                        background={
-                          calc.riskLevel === "low"
-                            ? "bg-surface-success"
-                            : calc.riskLevel === "moderate"
-                            ? "bg-surface-warning"
-                            : "bg-surface-critical"
-                        }
-                        padding="400"
-                        borderRadius="200"
-                      >
-                        <BlockStack gap="400">
-                          <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                            <Text as="h3" variant="headingSm">
-                              True Loaded Profit Outcome
-                            </Text>
-                            <Badge tone={riskBadgeTone(calc.riskLevel)}>
-                              {`${calc.hiddenRatio}% HIDDEN DRAIN`}
-                            </Badge>
-                          </InlineStack>
-
-                          <InlineStack gap="200" blockAlign="baseline" wrap>
-                            <Text
-                              as="span"
-                              variant="headingXl"
-                              tone={calc.trueProfit > 0 ? "success" : "critical"}
-                            >
-                              ${Math.max(0, calc.trueProfit).toFixed(2)}
-                            </Text>
-                            <Text
-                              as="span"
-                              variant="headingSm"
-                              tone={calc.trueProfit > 0 ? "success" : "critical"}
-                            >
-                              ({Math.max(0, calc.trueMargin)}% Net Margin)
-                            </Text>
-                          </InlineStack>
-
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            Apparent Profit: <Text as="span" fontWeight="bold">${calc.apparentProfit.toFixed(2)}</Text> | Hidden Leak:{" "}
-                            <Text as="span" fontWeight="bold">-${calc.totalHidden.toFixed(2)}</Text> ({calc.profitErosion}% eroded)
-                          </Text>
-
-                          {/* Waterfall absorption bar */}
-                          <BlockStack gap="200">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">
-                              Revenue Absorption Waterfall ({calc.hiddenRatio}% Hidden Drain)
-                            </Text>
-                            <ProgressBar
-                              progress={Math.min(100, Math.max(0, calc.hiddenRatio))}
-                              tone={calc.riskLevel === "low" ? "success" : "critical"}
-                              size="medium"
-                            />
-                            <InlineStack gap="150" wrap>
-                              <Badge tone="info">{`COGS ${calc.pct(calc.cogs)}%`}</Badge>
-                              <Badge>{`Packaging ${calc.pct(calc.packagingAndHandling)}%`}</Badge>
-                              <Badge tone="warning">{`Shipping Gap ${calc.pct(calc.shipDeficit)}%`}</Badge>
-                              <Badge>{`Gateway ${calc.pct(calc.gatewayFee)}%`}</Badge>
-                              <Badge tone="critical">{`Returns ${calc.pct(calc.returnLoss)}%`}</Badge>
-                            </InlineStack>
-                          </BlockStack>
-
-                          {/* Diagnostic Alerts */}
-                          {calc.diagnosticAlerts.length > 0 && (
-                            <Box background="bg-surface" padding="300" borderRadius="200">
-                              <BlockStack gap="100">
-                                <Text as="p" variant="bodySm" fontWeight="bold">
-                                  Detected Leakage Points:
-                                </Text>
-                                {calc.diagnosticAlerts.map((msg, i) => (
-                                  <Text key={i} as="p" variant="bodySm" tone="subdued">
-                                    • {msg}
-                                  </Text>
-                                ))}
-                              </BlockStack>
-                            </Box>
-                          )}
-
-                          <Button variant="primary" fullWidth onClick={handleSaveSkuOverride}>
-                            {selectedTab === 0
-                              ? "Save SKU Hidden Cost Profile"
-                              : "Save Competitor Hidden Cost Profile"}
-                          </Button>
-
-                          {saveStatus && (
-                            <Banner tone="success" onDismiss={() => setSaveStatus("")}>
-                              <Text as="p" variant="bodySm">
-                                {saveStatus}
-                              </Text>
-                            </Banner>
-                          )}
-                        </BlockStack>
-                      </Box>
-                    </InlineGrid>
-                  </BlockStack>
-                )}
-              </BlockStack>
-            </Card>
-          </div>
-
-          {/* Catalog Matrix */}
-          <Card padding="0">
-            <Box padding="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <BlockStack gap="050">
-                  <Text as="h2" variant="headingMd">
-                    {selectedTab === 0
-                      ? "Catalog Hidden Cost Vulnerability Matrix — Merchant Own Store Products"
-                      : "Competitor Hidden Cost Vulnerability Matrix — Competitor Store Product"}
+                  <Text as="p" variant="headingLg" tone="critical">
+                    ${summary.totalHiddenDrain.toFixed(2)}
                   </Text>
                   <Text as="p" variant="bodySm" tone="subdued">
-                    {selectedTab === 0
-                      ? `Displays saved products from the AI Profit Calculator (${auditedCatalog.length} products). Click any product in the list to load it into the inspector above.`
-                      : `Displays competitor products evaluated by loaded hidden costs (${auditedCatalog.length} products). Click any product in the list to load it into the inspector above.`}
+                    Eats {summary.profitErosion}% of apparent profit across {summary.totalCatalog}{" "}
+                    {selectedTab === 0 ? "saved SKUs" : "competitor items"}
                   </Text>
                 </BlockStack>
+              </Card>
 
-                <InlineStack gap="300" wrap>
-                  <Box minWidth="210px">
-                    <TextField
-                      label="Search products"
-                      labelHidden
-                      placeholder={
-                        selectedTab === 0 ? "Search saved products..." : "Search competitor store or SKU..."
-                      }
-                      value={searchTerm}
-                      onChange={setSearchTerm}
-                      prefix={<Icon source={SearchIcon} />}
-                      clearButton
-                      onClearButtonClick={() => setSearchTerm("")}
-                      autoComplete="off"
-                    />
-                  </Box>
-                  <Select
-                    label="Vulnerability filter"
-                    labelHidden
-                    options={riskFilterOptions}
-                    value={riskFilter}
-                    onChange={setRiskFilter}
-                  />
-                </InlineStack>
-              </InlineStack>
-            </Box>
-
-            {filteredCatalog.length === 0 ? (
-              <Box padding="600">
-                <EmptyState heading="No products found" image="">
-                  <Text as="p" variant="bodyMd" tone="subdued">
-                    {auditedCatalog.length === 0
-                      ? selectedTab === 0
-                        ? "No saved products found in AI Profit Calculator. Save a product profile in the AI Profit Calculator first."
-                        : "No competitor store products found. Add a competitor profile under Competitor Store Calculation in the AI Profit Calculator."
-                      : "No products match the search filter."}
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    {selectedTab === 0 ? "REPORTED VS TRUE MARGIN" : "COMPETITOR APPARENT VS TRUE MARGIN"}
                   </Text>
-                </EmptyState>
-              </Box>
-            ) : (
-              <IndexTable
-                resourceName={{ singular: "product", plural: "products" }}
-                itemCount={filteredCatalog.length}
-                selectable={false}
-                headings={[
-                  { title: selectedTab === 0 ? "Product / SKU" : "Competitor Product & Store" },
-                  { title: "Price" },
-                  { title: "COGS" },
-                  { title: "Apparent Profit" },
-                  { title: "Packaging" },
-                  { title: "Shipping Gap" },
-                  { title: "Gateway" },
-                  { title: "Ad & Promo" },
-                  { title: "Returns" },
-                  { title: "Hidden Drain" },
-                  { title: "True Net Profit" },
-                  { title: "Status" },
-                  { title: "Action" },
-                ]}
-              >
-                {filteredCatalog.map((p, index) => {
-                  const isSelected = p.productId === activeProduct.productId;
-                  return (
-                    <IndexTable.Row
-                      id={p.productId}
-                      key={p.productId}
-                      position={index}
-                      selected={isSelected}
-                      onClick={() => handleSelectProduct(p)}
+                  <InlineStack gap="200" blockAlign="baseline">
+                    <Text as="span" variant="headingMd" tone="subdued">
+                      {summary.avgApparentMargin}%
+                    </Text>
+                    <Text as="span" variant="bodyMd" tone="subdued">
+                      →
+                    </Text>
+                    <Text
+                      as="span"
+                      variant="headingLg"
+                      tone={summary.avgTrueMargin > 15 ? "success" : "critical"}
                     >
-                      <IndexTable.Cell>
-                        <InlineStack gap="300" blockAlign="center" wrap={false}>
-                          {p.imageUrl ? (
-                            <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-                          ) : (
-                            <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                              <Icon source={selectedTab === 0 ? PackageIcon : ProductIcon} tone="subdued" />
-                            </Box>
-                          )}
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyMd" fontWeight="bold">
-                              {p.title}
-                            </Text>
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {p.competitorStore ? (
-                                <Text as="span" fontWeight="bold" tone="caution">
-                                  {p.competitorStore} •{" "}
-                                </Text>
-                              ) : null}
-                              SKU: {p.sku}
-                              {p.merchantSku ? ` (vs ${p.merchantSku})` : ""}
-                            </Text>
-                          </BlockStack>
-                        </InlineStack>
-                      </IndexTable.Cell>
+                      {summary.avgTrueMargin}%
+                    </Text>
+                  </InlineStack>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {selectedTab === 0
+                      ? "Shopify apparent margin vs. true net margin"
+                      : "Rival apparent margin vs. true pocketed net"}
+                  </Text>
+                </BlockStack>
+              </Card>
 
-                      <IndexTable.Cell>
-                        <Text as="span" fontWeight="semibold">
-                          ${p.salePrice.toFixed(2)}
-                        </Text>
-                      </IndexTable.Cell>
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    {selectedTab === 0 ? "CRITICAL LEAKAGE SKUS" : "CRITICAL LEAKAGE COMPETITORS"}
+                  </Text>
+                  <Text as="p" variant="headingLg" tone="critical">
+                    {summary.criticalCount}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    &gt;25% hidden drain or negative true profit
+                  </Text>
+                </BlockStack>
+              </Card>
 
-                      <IndexTable.Cell>${p.cogs.toFixed(2)}</IndexTable.Cell>
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="span" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    {selectedTab === 0 ? "LARGEST DRAIN CULPRIT" : "LARGEST COMPETITOR DRAIN"}
+                  </Text>
+                  <Text as="p" variant="headingMd" tone="info">
+                    {summary.largestCulprit}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Dominant hidden cost category
+                  </Text>
+                </BlockStack>
+              </Card>
+            </InlineGrid>
 
-                      <IndexTable.Cell>
-                        <Text as="span" tone="subdued" fontWeight="semibold">
-                          ${p.apparentProfit.toFixed(2)} ({p.apparentMarginPercent}%)
-                        </Text>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>${(p.packagingCost + p.handlingLabor).toFixed(2)}</IndexTable.Cell>
-                      <IndexTable.Cell>${p.carrierDeficit.toFixed(2)}</IndexTable.Cell>
-                      <IndexTable.Cell>${p.gatewayFee.toFixed(2)}</IndexTable.Cell>
-                      <IndexTable.Cell>${((p.adSpendPerUnit || 0) + (p.discountPerUnit || 0)).toFixed(2)}</IndexTable.Cell>
-                      <IndexTable.Cell>${p.amortizedReturnLoss.toFixed(2)}</IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <Text
-                          as="span"
-                          fontWeight="bold"
-                          tone={p.hiddenRatio > 25 ? "critical" : p.hiddenRatio > 15 ? "caution" : "subdued"}
-                        >
-                          ${p.totalHiddenCost.toFixed(2)} ({p.hiddenRatio}%)
-                        </Text>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <Text
-                          as="span"
-                          fontWeight="bold"
-                          tone={p.trueNetProfit > 0 ? "success" : "critical"}
-                        >
-                          ${p.trueNetProfit.toFixed(2)} ({p.trueMarginPercent}%)
-                        </Text>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <Badge tone={riskBadgeTone(p.riskLevel)}>
-                          {riskBadgeLabel(p.riskLevel, "CRITICAL LEAK")}
-                        </Badge>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <div onClick={(e) => e.stopPropagation()}>
-                          <InlineStack gap="150" wrap={false}>
-                            <Button
-                              size="slim"
-                              icon={EditIcon}
-                              onClick={() => handleOpenEdit(p)}
-                            >
-                              Edit
-                            </Button>
-                            <Button
-                              size="slim"
-                              tone="critical"
-                              icon={DeleteIcon}
-                              onClick={() => handleOpenDelete(p)}
-                            >
-                              Delete
-                            </Button>
-                            <Button
-                              size="slim"
-                              variant={isSelected ? "primary" : "secondary"}
-                              onClick={() => handleSelectProduct(p)}
-                            >
-                              {isSelected
-                                ? "Inspecting"
-                                : selectedTab === 0
-                                ? "Inspect SKU"
-                                : "Inspect Competitor"}
-                            </Button>
-                          </InlineStack>
-                        </div>
-                      </IndexTable.Cell>
-                    </IndexTable.Row>
-                  );
-                })}
-              </IndexTable>
-            )}
-          </Card>
-
-          {/* Settings Modal */}
-          <Modal
-            open={isSettingsOpen}
-            onClose={() => setIsSettingsOpen(false)}
-            title="Store-wide Hidden Cost Default Rates"
-            primaryAction={{
-              content: "Save Defaults",
-              onAction: handleSaveStoreDefaults,
-            }}
-            secondaryActions={[
-              {
-                content: "Cancel",
-                onAction: () => setIsSettingsOpen(false),
-              },
-            ]}
-          >
-            <Modal.Section>
+            {/* Worked Example from Spec Section 3 */}
+            <Card>
               <BlockStack gap="400">
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Configure baseline defaults for operational expenses that do not appear in product supplier invoices.
-                </Text>
+                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                  <Text as="h2" variant="headingMd">
+                    The Margin Illusion: Where Does the Profit Actually Go?
+                  </Text>
+                  <Badge tone="info">Spec Worked Example ($50 Sale Price)</Badge>
+                </InlineStack>
 
-                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                  <DollarField
-                    label="Default Packaging ($)"
-                    step={0.1}
-                    value={settings.defaultPackagingCost}
-                    onChange={(val) => setSettings({ ...settings, defaultPackagingCost: val })}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Default Handling Labor ($)"
-                    step={0.1}
-                    value={settings.defaultHandlingLabor}
-                    onChange={(val) => setSettings({ ...settings, defaultHandlingLabor: val })}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Carrier Deficit ($)"
-                    step={0.1}
-                    value={settings.defaultCarrierDeficit}
-                    onChange={(val) => setSettings({ ...settings, defaultCarrierDeficit: val })}
-                    autoComplete="off"
-                  />
-                  <PercentageRateField
-                    label="Gateway Rate (%)"
-                    step={0.1}
-                    value={settings.defaultGatewayRate}
-                    onChange={(val) => setSettings({ ...settings, defaultGatewayRate: val })}
-                    helpText="e.g. 2.9 for 2.9%"
-                  />
-                  <PercentageRateField
-                    label="Return Rate (%)"
-                    step={0.1}
-                    value={settings.defaultReturnRate}
-                    onChange={(val) => setSettings({ ...settings, defaultReturnRate: val })}
-                    helpText="e.g. 6 for 6%"
-                  />
-                  <DollarField
-                    label="Return Processing Cost ($)"
-                    step={1}
-                    value={settings.defaultReturnProcessingCost}
-                    onChange={(val) => setSettings({ ...settings, defaultReturnProcessingCost: val })}
-                    autoComplete="off"
-                  />
-                </InlineGrid>
+                <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                  <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
+                    <BlockStack gap="200">
+                      <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
+                        1. SHOPIFY REPORT (WHAT YOU SEE)
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        Sale Price: <Text as="span" fontWeight="bold">$50.00</Text>
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        Less Product Cost (COGS): <Text as="span" fontWeight="bold">-$18.00</Text>
+                      </Text>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" fontWeight="bold">
+                          Apparent Profit:
+                        </Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="info">
+                          $32.00 (64% Gross)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Standard sales reports make this product look highly profitable.
+                      </Text>
+                    </BlockStack>
+
+                    <BlockStack gap="150">
+                      <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
+                        2. HIDDEN COSTS (WHAT IS HIDDEN)
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        • Shipping deficit (carrier vs charged): <Text as="span" fontWeight="bold">-$9.50</Text>
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        • Payment transaction fees: <Text as="span" fontWeight="bold">-$1.75</Text>
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        • Packaging &amp; handling labor: <Text as="span" fontWeight="bold">-$3.00</Text>
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        • Advertising CAC expense: <Text as="span" fontWeight="bold">-$12.00</Text>
+                      </Text>
+                      <Text as="p" variant="bodySm">
+                        • Promo discounts &amp; returns: <Text as="span" fontWeight="bold">-$2.75</Text>
+                      </Text>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" fontWeight="bold">
+                          Total Hidden Leak:
+                        </Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
+                          -$29.00
+                        </Text>
+                      </InlineStack>
+                    </BlockStack>
+
+                    <BlockStack gap="200">
+                      <Text as="h3" variant="bodySm" fontWeight="bold" tone="subdued">
+                        3. TRUE NET PROFIT (WHAT YOU KEEP)
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Apparent Profit: $32.00
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="critical">
+                        Less Hidden Costs: -$29.00
+                      </Text>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" fontWeight="bold">
+                          True Net Profit:
+                        </Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
+                          $3.00 (6% Net)
+                        </Text>
+                      </InlineStack>
+                      <Banner tone="critical">
+                        <Text as="p" variant="bodySm" fontWeight="semibold">
+                          $29.00 Hidden Profit Gap (90.6% of apparent profit evaporated!)
+                        </Text>
+                      </Banner>
+                    </BlockStack>
+                  </InlineGrid>
+                </Box>
               </BlockStack>
-            </Modal.Section>
-          </Modal>
+            </Card>
 
-          {/* Edit Product / Competitor Modal */}
-          <Modal
-            open={Boolean(editModalOpen && editData && editModalCalc)}
-            onClose={() => setEditModalOpen(false)}
-            title={
-              editData
-                ? editData.isCompetitor
-                  ? `Edit Competitor Hidden Costs — ${editData.title}`
-                  : `Edit Hidden Cost Profile — ${editData.title}`
-                : "Edit Hidden Cost Profile"
-            }
-            size="large"
-            primaryAction={{
-              content: "Save Changes",
-              onAction: handleSaveEdit,
-            }}
-            secondaryActions={[
-              {
-                content: "Cancel",
-                onAction: () => setEditModalOpen(false),
-              },
-            ]}
-          >
-            {editData && editModalCalc && (
+            {/* Interactive Hidden Cost Inspector & Fee Breakdown */}
+            <div ref={inspectorRef} id="hidden-cost-inspector">
+              <Card>
+                <BlockStack gap="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    <BlockStack gap="100">
+                      <InlineStack gap="200" blockAlign="center" wrap>
+                        <Badge
+                          tone={selectedTab === 0 ? "info" : "warning"}
+                          icon={selectedTab === 0 ? StoreIcon : ProductIcon}
+                        >
+                          {selectedTab === 0 ? "Merchant Own Store" : "Competitor Store"}
+                        </Badge>
+                        <Text as="h2" variant="headingMd">
+                          {selectedTab === 0
+                            ? "Merchant SKU Hidden Cost Inspector & Fee Breakdown"
+                            : "Competitor Store Hidden Cost Inspector & Fee Breakdown"}
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {selectedTab === 0
+                          ? "Inspect the invisible cost footprint for any saved product in your store based on Merchant Own Store Calculation."
+                          : "Simulate and inspect the hidden operational fee burden of competitor store products configured in Competitor Store Calculation."}
+                      </Text>
+                    </BlockStack>
+
+                    {currentCatalog.length > 0 && (
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                          {selectedTab === 0 ? "Select Saved SKU:" : "Select Competitor SKU:"}
+                        </Text>
+                        <Select
+                          label="Select SKU"
+                          labelHidden
+                          options={productSelectOptions}
+                          value={activeProduct.productId}
+                          onChange={(val) => {
+                            const found = currentCatalog.find((p) => p.productId === val);
+                            if (found) handleSelectProduct(found);
+                          }}
+                        />
+                      </InlineStack>
+                    )}
+                  </InlineStack>
+
+                  {currentCatalog.length === 0 ? (
+                    <Box background="bg-surface-secondary" padding="500" borderRadius="200">
+                      <Text as="p" variant="bodyMd" tone="subdued" alignment="center">
+                        {selectedTab === 0
+                          ? "No saved products available to audit. Please save a product profile in the AI Profit Calculator first."
+                          : "No competitor store products found. Add a competitor profile under Competitor Store Calculation in the AI Profit Calculator."}
+                      </Text>
+                    </Box>
+                  ) : (
+                    <BlockStack gap="400">
+                      {/* Active product banner */}
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                          <InlineStack gap="300" blockAlign="center" wrap={false}>
+                            {activeProduct.imageUrl ? (
+                              <Thumbnail source={activeProduct.imageUrl} alt={activeProduct.title} size="small" />
+                            ) : (
+                              <Box background="bg-surface" padding="200" borderRadius="200">
+                                <Icon source={selectedTab === 0 ? PackageIcon : ProductIcon} tone="subdued" />
+                              </Box>
+                            )}
+                            <BlockStack gap="050">
+                              <InlineStack gap="200" blockAlign="center" wrap>
+                                <Text as="span" variant="bodyMd" fontWeight="bold">
+                                  Auditing: {activeProduct.title}
+                                </Text>
+                                {activeProduct.competitorStore && (
+                                  <Badge tone="warning">{activeProduct.competitorStore}</Badge>
+                                )}
+                                <Badge>{`SKU: ${activeProduct.sku}`}</Badge>
+                                <Badge tone={selectedTab === 0 ? "success" : "warning"}>
+                                  {selectedTab === 0 ? "Merchant Own Store" : "Competitor Store"}
+                                </Badge>
+                              </InlineStack>
+                              {activeProduct.merchantTitle && (
+                                <Text as="p" variant="bodySm" tone="subdued">
+                                  Benchmarked against Own SKU:{" "}
+                                  <Text as="span" fontWeight="bold">
+                                    {activeProduct.merchantSku}
+                                  </Text>{" "}
+                                  ({activeProduct.merchantTitle})
+                                </Text>
+                              )}
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                Sale Price: <Text as="span" fontWeight="bold">${calc.price.toFixed(2)}</Text> | Base COGS:{" "}
+                                <Text as="span" fontWeight="bold">${calc.cogs.toFixed(2)}</Text> | Apparent Profit:{" "}
+                                <Text as="span" fontWeight="bold">
+                                  ${calc.apparentProfit.toFixed(2)} ({calc.apparentMarginPercent}%)
+                                </Text>
+                              </Text>
+                            </BlockStack>
+                          </InlineStack>
+
+                          <Badge tone={riskBadgeTone(calc.riskLevel)}>
+                            {riskBadgeLabel(calc.riskLevel, "CRITICAL RISK")}
+                          </Badge>
+                        </InlineStack>
+                      </Box>
+
+                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
+                        {/* Left: Input Levers */}
+                        <BlockStack gap="300">
+                          <Text as="h3" variant="headingSm">
+                            Itemized Operational Costs (Per Unit)
+                          </Text>
+                          <InlineGrid columns={2} gap="300">
+                            <DollarField
+                              label="Box & Packaging ($)"
+                              step={0.1}
+                              value={skuInputs.packagingCost}
+                              onChange={(val) => updateSkuInput("packagingCost", val)}
+                              error={costInputErrors.packagingCost}
+                              helpText="Box, mailer, tape"
+                              autoComplete="off"
+                            />
+                            <DollarField
+                              label="Packing Labor ($)"
+                              step={0.1}
+                              value={skuInputs.handlingLabor}
+                              onChange={(val) => updateSkuInput("handlingLabor", val)}
+                              error={costInputErrors.handlingLabor}
+                              helpText="Fulfillment labor"
+                              autoComplete="off"
+                            />
+                            <DollarField
+                              label="Carrier Deficit ($)"
+                              step={0.1}
+                              value={skuInputs.carrierDeficit}
+                              onChange={(val) => updateSkuInput("carrierDeficit", val)}
+                              error={costInputErrors.carrierDeficit}
+                              helpText="Carrier minus charged"
+                              autoComplete="off"
+                            />
+                            <PercentageRateField
+                              label="Gateway Rate (%)"
+                              step={0.1}
+                              value={skuInputs.gatewayRate}
+                              onChange={(val) => updateSkuInput("gatewayRate", val)}
+                              error={costInputErrors.gatewayRate}
+                              helpText="Processor % fee (e.g. 2.9 for 2.9%)"
+                            />
+                            <DollarField
+                              label="Ad CAC Expense ($)"
+                              step={0.5}
+                              value={skuInputs.adSpendPerUnit}
+                              onChange={(val) => updateSkuInput("adSpendPerUnit", val)}
+                              error={costInputErrors.adSpendPerUnit}
+                              helpText="Marketing CAC per unit"
+                              autoComplete="off"
+                            />
+                            <DollarField
+                              label="Discounts & Promo ($)"
+                              step={0.5}
+                              value={skuInputs.discountPerUnit}
+                              onChange={(val) => updateSkuInput("discountPerUnit", val)}
+                              error={costInputErrors.discountPerUnit}
+                              helpText="Average markdown"
+                              autoComplete="off"
+                            />
+                            <PercentageRateField
+                              label="Return Rate (%)"
+                              step={0.1}
+                              value={skuInputs.returnRate}
+                              onChange={(val) => updateSkuInput("returnRate", val)}
+                              error={costInputErrors.returnRate}
+                              helpText="Return / refund rate (e.g. 6 for 6%)"
+                            />
+                            <DollarField
+                              label="Return Cost ($)"
+                              step={1}
+                              value={skuInputs.returnCost}
+                              onChange={(val) => updateSkuInput("returnCost", val)}
+                              error={costInputErrors.returnCost}
+                              helpText="Processing cost / unit"
+                              autoComplete="off"
+                            />
+                          </InlineGrid>
+                        </BlockStack>
+
+                        {/* Right: Outcome Card */}
+                        <Box
+                          background={
+                            calc.riskLevel === "low"
+                              ? "bg-surface-success"
+                              : calc.riskLevel === "moderate"
+                                ? "bg-surface-warning"
+                                : "bg-surface-critical"
+                          }
+                          padding="400"
+                          borderRadius="200"
+                        >
+                          <BlockStack gap="400">
+                            <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                              <Text as="h3" variant="headingSm">
+                                True Loaded Profit Outcome
+                              </Text>
+                              <Badge tone={riskBadgeTone(calc.riskLevel)}>
+                                {`${calc.hiddenRatio}% HIDDEN DRAIN`}
+                              </Badge>
+                            </InlineStack>
+
+                            <InlineStack gap="200" blockAlign="baseline" wrap>
+                              <Text
+                                as="span"
+                                variant="headingXl"
+                                tone={calc.trueProfit > 0 ? "success" : "critical"}
+                              >
+                                ${Math.max(0, calc.trueProfit).toFixed(2)}
+                              </Text>
+                              <Text
+                                as="span"
+                                variant="headingSm"
+                                tone={calc.trueProfit > 0 ? "success" : "critical"}
+                              >
+                                ({Math.max(0, calc.trueMargin)}% Net Margin)
+                              </Text>
+                            </InlineStack>
+
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Apparent Profit: <Text as="span" fontWeight="bold">${calc.apparentProfit.toFixed(2)}</Text> | Hidden Leak:{" "}
+                              <Text as="span" fontWeight="bold">-${calc.totalHidden.toFixed(2)}</Text> ({calc.profitErosion}% eroded)
+                            </Text>
+
+                            {/* Waterfall absorption bar */}
+                            <BlockStack gap="200">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">
+                                Revenue Absorption Waterfall ({calc.hiddenRatio}% Hidden Drain)
+                              </Text>
+                              <ProgressBar
+                                progress={Math.min(100, Math.max(0, calc.hiddenRatio))}
+                                tone={calc.riskLevel === "low" ? "success" : "critical"}
+                                size="medium"
+                              />
+                              <InlineStack gap="150" wrap>
+                                <Badge tone="info">{`COGS ${calc.pct(calc.cogs)}%`}</Badge>
+                                <Badge>{`Packaging ${calc.pct(calc.packagingAndHandling)}%`}</Badge>
+                                <Badge tone="warning">{`Shipping Gap ${calc.pct(calc.shipDeficit)}%`}</Badge>
+                                <Badge>{`Gateway ${calc.pct(calc.gatewayFee)}%`}</Badge>
+                                <Badge tone="critical">{`Returns ${calc.pct(calc.returnLoss)}%`}</Badge>
+                              </InlineStack>
+                            </BlockStack>
+
+                            {/* Diagnostic Alerts */}
+                            {calc.diagnosticAlerts.length > 0 && (
+                              <Box background="bg-surface" padding="300" borderRadius="200">
+                                <BlockStack gap="100">
+                                  <Text as="p" variant="bodySm" fontWeight="bold">
+                                    Detected Leakage Points:
+                                  </Text>
+                                  {calc.diagnosticAlerts.map((msg, i) => (
+                                    <Text key={i} as="p" variant="bodySm" tone="subdued">
+                                      • {msg}
+                                    </Text>
+                                  ))}
+                                </BlockStack>
+                              </Box>
+                            )}
+
+                            <Button variant="primary" fullWidth onClick={handleSaveSkuOverride}>
+                              {selectedTab === 0
+                                ? "Save SKU Hidden Cost Profile"
+                                : "Save Competitor Hidden Cost Profile"}
+                            </Button>
+
+                            {saveStatus && (
+                              <Banner tone="success" onDismiss={() => setSaveStatus("")}>
+                                <Text as="p" variant="bodySm">
+                                  {saveStatus}
+                                </Text>
+                              </Banner>
+                            )}
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+                    </BlockStack>
+                  )}
+                </BlockStack>
+              </Card>
+            </div>
+
+            {/* Catalog Matrix */}
+            <Card padding="0">
+              <Box padding="400">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <BlockStack gap="050">
+                    <Text as="h2" variant="headingMd">
+                      {selectedTab === 0
+                        ? "Catalog Hidden Cost Vulnerability Matrix - Merchant Own Store Products"
+                        : "Competitor Hidden Cost Vulnerability Matrix - Competitor Store Product"}
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      {selectedTab === 0
+                        ? `Displays saved products from the AI Profit Calculator (${auditedCatalog.length} products). Click any product in the list to load it into the inspector above.`
+                        : `Displays competitor products evaluated by loaded hidden costs (${auditedCatalog.length} products). Click any product in the list to load it into the inspector above.`}
+                    </Text>
+                  </BlockStack>
+
+                  <InlineStack gap="300" wrap>
+                    <Box minWidth="210px">
+                      <TextField
+                        label="Search products"
+                        labelHidden
+                        placeholder={
+                          selectedTab === 0 ? "Search saved products..." : "Search competitor store or SKU..."
+                        }
+                        value={searchTerm}
+                        onChange={setSearchTerm}
+                        prefix={<Icon source={SearchIcon} />}
+                        clearButton
+                        onClearButtonClick={() => setSearchTerm("")}
+                        autoComplete="off"
+                      />
+                    </Box>
+                    <Select
+                      label="Vulnerability filter"
+                      labelHidden
+                      options={riskFilterOptions}
+                      value={riskFilter}
+                      onChange={setRiskFilter}
+                    />
+                  </InlineStack>
+                </InlineStack>
+              </Box>
+
+              {filteredCatalog.length === 0 ? (
+                <Box padding="600">
+                  <EmptyState heading="No products found" image="">
+                    <Text as="p" variant="bodyMd" tone="subdued">
+                      {auditedCatalog.length === 0
+                        ? selectedTab === 0
+                          ? "No saved products found in AI Profit Calculator. Save a product profile in the AI Profit Calculator first."
+                          : "No competitor store products found. Add a competitor profile under Competitor Store Calculation in the AI Profit Calculator."
+                        : "No products match the search filter."}
+                    </Text>
+                  </EmptyState>
+                </Box>
+              ) : (
+                <IndexTable
+                  resourceName={{ singular: "product", plural: "products" }}
+                  itemCount={filteredCatalog.length}
+                  selectable={false}
+                  headings={[
+                    { title: selectedTab === 0 ? "Product / SKU" : "Competitor Product & Store" },
+                    { title: "Price" },
+                    { title: "COGS" },
+                    { title: "Apparent Profit" },
+                    { title: "Packaging" },
+                    { title: "Shipping Gap" },
+                    { title: "Gateway" },
+                    { title: "Ad & Promo" },
+                    { title: "Returns" },
+                    { title: "Hidden Drain" },
+                    { title: "True Net Profit" },
+                    { title: "Status" },
+                    { title: "Action" },
+                  ]}
+                >
+                  {filteredCatalog.map((p, index) => {
+                    const isSelected = p.productId === activeProduct.productId;
+                    return (
+                      <IndexTable.Row
+                        id={p.productId}
+                        key={p.productId}
+                        position={index}
+                        selected={isSelected}
+                        onClick={() => handleSelectProduct(p)}
+                      >
+                        <IndexTable.Cell>
+                          <InlineStack gap="300" blockAlign="center" wrap={false}>
+                            {p.imageUrl ? (
+                              <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
+                            ) : (
+                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                <Icon source={selectedTab === 0 ? PackageIcon : ProductIcon} tone="subdued" />
+                              </Box>
+                            )}
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyMd" fontWeight="bold">
+                                {p.title}
+                              </Text>
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                {p.competitorStore ? (
+                                  <Text as="span" fontWeight="bold" tone="caution">
+                                    {p.competitorStore} •{" "}
+                                  </Text>
+                                ) : null}
+                                SKU: {p.sku}
+                                {p.merchantSku ? ` (vs ${p.merchantSku})` : ""}
+                              </Text>
+                            </BlockStack>
+                          </InlineStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Text as="span" fontWeight="semibold">
+                            ${p.salePrice.toFixed(2)}
+                          </Text>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>${p.cogs.toFixed(2)}</IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Text as="span" tone="subdued" fontWeight="semibold">
+                            ${p.apparentProfit.toFixed(2)} ({p.apparentMarginPercent}%)
+                          </Text>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>${(p.packagingCost + p.handlingLabor).toFixed(2)}</IndexTable.Cell>
+                        <IndexTable.Cell>${p.carrierDeficit.toFixed(2)}</IndexTable.Cell>
+                        <IndexTable.Cell>${p.gatewayFee.toFixed(2)}</IndexTable.Cell>
+                        <IndexTable.Cell>${((p.adSpendPerUnit || 0) + (p.discountPerUnit || 0)).toFixed(2)}</IndexTable.Cell>
+                        <IndexTable.Cell>${p.amortizedReturnLoss.toFixed(2)}</IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Text
+                            as="span"
+                            fontWeight="bold"
+                            tone={p.hiddenRatio > 25 ? "critical" : p.hiddenRatio > 15 ? "caution" : "subdued"}
+                          >
+                            ${p.totalHiddenCost.toFixed(2)} ({p.hiddenRatio}%)
+                          </Text>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Text
+                            as="span"
+                            fontWeight="bold"
+                            tone={p.trueNetProfit > 0 ? "success" : "critical"}
+                          >
+                            ${p.trueNetProfit.toFixed(2)} ({p.trueMarginPercent}%)
+                          </Text>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <Badge tone={riskBadgeTone(p.riskLevel)}>
+                            {riskBadgeLabel(p.riskLevel, "CRITICAL LEAK")}
+                          </Badge>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <InlineStack gap="150" wrap={false}>
+                              <Button
+                                size="slim"
+                                icon={EditIcon}
+                                onClick={() => handleOpenEdit(p)}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="slim"
+                                tone="critical"
+                                icon={DeleteIcon}
+                                onClick={() => handleOpenDelete(p)}
+                              >
+                                Delete
+                              </Button>
+                              <Button
+                                size="slim"
+                                variant={isSelected ? "primary" : "secondary"}
+                                onClick={() => handleSelectProduct(p)}
+                              >
+                                {isSelected
+                                  ? "Inspecting"
+                                  : selectedTab === 0
+                                    ? "Inspect SKU"
+                                    : "Inspect Competitor"}
+                              </Button>
+                            </InlineStack>
+                          </div>
+                        </IndexTable.Cell>
+                      </IndexTable.Row>
+                    );
+                  })}
+                </IndexTable>
+              )}
+            </Card>
+
+            {/* Settings Modal */}
+            <Modal
+              open={isSettingsOpen}
+              onClose={() => setIsSettingsOpen(false)}
+              title="Store-wide Hidden Cost Default Rates"
+              primaryAction={{
+                content: "Save Defaults",
+                onAction: handleSaveStoreDefaults,
+              }}
+              secondaryActions={[
+                {
+                  content: "Cancel",
+                  onAction: () => setIsSettingsOpen(false),
+                },
+              ]}
+            >
               <Modal.Section>
+                <Box paddingInline={{ xs: "300", sm: "0" }}>
                 <BlockStack gap="400">
                   <Text as="p" variant="bodySm" tone="subdued">
-                    Adjust unit price, supplier cost, and hidden fee factors for this SKU. MarginPilot recalculates true net pocket margin in real-time.
+                    Configure baseline defaults for operational expenses that do not appear in product supplier invoices.
                   </Text>
 
-                  {/* Live Real-Time Recalculated Metric Strip */}
-                  <Banner tone={riskBadgeTone(editModalCalc.riskLevel)}>
-                    <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                      <BlockStack gap="050">
-                        <Text as="span" variant="bodySm" fontWeight="bold">
-                          STATUS: {editModalCalc.riskLevel.toUpperCase()}
-                        </Text>
-                        <Text as="span" variant="headingSm">
-                          True Net: ${editModalCalc.trueNetProfit.toFixed(2)} ({editModalCalc.trueMarginPercent}%)
-                        </Text>
-                      </BlockStack>
-                      <BlockStack gap="050" inlineAlign="end">
-                        <Text as="span" variant="bodySm">
-                          Apparent: <Text as="span" fontWeight="bold">${editModalCalc.apparentProfit.toFixed(2)}</Text> ({editModalCalc.apparentMarginPercent}%)
-                        </Text>
-                        <Text as="span" variant="bodySm">
-                          Hidden Drain: <Text as="span" fontWeight="bold">${editModalCalc.totalHidden.toFixed(2)}</Text> ({editModalCalc.hiddenRatio}%)
-                        </Text>
-                      </BlockStack>
-                    </InlineStack>
-                  </Banner>
-
                   <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                    {editData.isCompetitor ? (
-                      <>
-                        <TextField
-                          label="Competitor Store"
-                          value={editData.competitorStore}
-                          onChange={(val) => setEditData({ ...editData, competitorStore: val })}
-                          autoComplete="off"
-                        />
-                        <TextField
-                          label="Product Title"
-                          value={editData.title}
-                          onChange={(val) => setEditData({ ...editData, title: val })}
-                          autoComplete="off"
-                        />
-                      </>
-                    ) : (
-                      <>
-                        <TextField
-                          label="Product Title"
-                          value={editData.title}
-                          onChange={(val) => setEditData({ ...editData, title: val })}
-                          autoComplete="off"
-                        />
-                        <TextField
-                          label="SKU"
-                          value={editData.sku}
-                          onChange={(val) => setEditData({ ...editData, sku: val })}
-                          autoComplete="off"
-                        />
-                      </>
-                    )}
-
                     <DollarField
-                      label="Sale Price ($)"
-                      step={0.01}
-                      value={editData.salePrice}
-                      onChange={(val) => setEditData({ ...editData, salePrice: val })}
-                      autoComplete="off"
-                    />
-                    <DollarField
-                      label="COGS / Supplier Cost ($)"
-                      step={0.01}
-                      value={editData.cogs}
-                      onChange={(val) => setEditData({ ...editData, cogs: val })}
-                      autoComplete="off"
-                    />
-                    <DollarField
-                      label="Packaging Material ($)"
+                      label="Default Packaging ($)"
                       step={0.1}
-                      value={editData.packagingCost}
-                      onChange={(val) => setEditData({ ...editData, packagingCost: val })}
+                      value={settings.defaultPackagingCost}
+                      onChange={(val) => setSettings({ ...settings, defaultPackagingCost: val })}
                       autoComplete="off"
                     />
                     <DollarField
-                      label="Handling Labor ($)"
+                      label="Default Handling Labor ($)"
                       step={0.1}
-                      value={editData.handlingLabor}
-                      onChange={(val) => setEditData({ ...editData, handlingLabor: val })}
+                      value={settings.defaultHandlingLabor}
+                      onChange={(val) => setSettings({ ...settings, defaultHandlingLabor: val })}
                       autoComplete="off"
                     />
                     <DollarField
-                      label="Shipping Deficit / Gap ($)"
+                      label="Carrier Deficit ($)"
                       step={0.1}
-                      value={editData.carrierDeficit}
-                      onChange={(val) => setEditData({ ...editData, carrierDeficit: val })}
+                      value={settings.defaultCarrierDeficit}
+                      onChange={(val) => setSettings({ ...settings, defaultCarrierDeficit: val })}
                       autoComplete="off"
                     />
                     <PercentageRateField
                       label="Gateway Rate (%)"
                       step={0.1}
-                      value={editData.gatewayRate}
-                      onChange={(val) => setEditData({ ...editData, gatewayRate: val })}
+                      value={settings.defaultGatewayRate}
+                      onChange={(val) => setSettings({ ...settings, defaultGatewayRate: val })}
                       helpText="e.g. 2.9 for 2.9%"
-                    />
-                    <DollarField
-                      label="Ad Spend / CAC Per Unit ($)"
-                      step={0.5}
-                      value={editData.adSpendPerUnit}
-                      onChange={(val) => setEditData({ ...editData, adSpendPerUnit: val })}
-                      autoComplete="off"
-                    />
-                    <DollarField
-                      label="Discount / Promo Per Unit ($)"
-                      step={0.5}
-                      value={editData.discountPerUnit}
-                      onChange={(val) => setEditData({ ...editData, discountPerUnit: val })}
-                      autoComplete="off"
                     />
                     <PercentageRateField
                       label="Return Rate (%)"
                       step={0.1}
-                      value={editData.returnRate}
-                      onChange={(val) => setEditData({ ...editData, returnRate: val })}
+                      value={settings.defaultReturnRate}
+                      onChange={(val) => setSettings({ ...settings, defaultReturnRate: val })}
                       helpText="e.g. 6 for 6%"
                     />
                     <DollarField
                       label="Return Processing Cost ($)"
                       step={1}
-                      value={editData.returnCost}
-                      onChange={(val) => setEditData({ ...editData, returnCost: val })}
+                      value={settings.defaultReturnProcessingCost}
+                      onChange={(val) => setSettings({ ...settings, defaultReturnProcessingCost: val })}
                       autoComplete="off"
                     />
                   </InlineGrid>
                 </BlockStack>
+                </Box>
               </Modal.Section>
-            )}
-          </Modal>
+            </Modal>
 
-          {/* Delete Confirmation Modal */}
-          <Modal
-            open={Boolean(deleteModalOpen && deleteItem)}
-            onClose={() => {
-              setDeleteModalOpen(false);
-              setDeleteItem(null);
-            }}
-            title="Delete Hidden Cost Profile"
-            primaryAction={{
-              content: "Delete Profile",
-              destructive: true,
-              onAction: handleConfirmDelete,
-            }}
-            secondaryActions={[
-              {
-                content: "Cancel",
-                onAction: () => {
-                  setDeleteModalOpen(false);
-                  setDeleteItem(null);
+            {/* Edit Product / Competitor Modal */}
+            <Modal
+              open={Boolean(editModalOpen && editData && editModalCalc)}
+              onClose={() => setEditModalOpen(false)}
+              title={
+                editData
+                  ? editData.isCompetitor
+                    ? `Edit Competitor Hidden Costs - ${editData.title}`
+                    : `Edit Hidden Cost Profile - ${editData.title}`
+                  : "Edit Hidden Cost Profile"
+              }
+              size="large"
+              primaryAction={{
+                content: "Save Changes",
+                onAction: handleSaveEdit,
+              }}
+              secondaryActions={[
+                {
+                  content: "Cancel",
+                  onAction: () => setEditModalOpen(false),
                 },
-              },
-            ]}
-          >
-            {deleteItem && (
-              <Modal.Section>
-                <BlockStack gap="300">
-                  <Banner tone="critical">
-                    <BlockStack gap="100">
-                      <Text as="p" variant="bodyMd" fontWeight="bold">
-                        Are you sure you want to delete {deleteItem.title}?
-                      </Text>
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        {deleteItem.competitorStore
-                          ? `Competitor store: ${deleteItem.competitorStore}`
-                          : `SKU: ${deleteItem.sku || "N/A"}`}
-                      </Text>
-                    </BlockStack>
-                  </Banner>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    This will remove the product and all associated SKU-level hidden cost overrides from the Hidden Cost Detector.
-                  </Text>
-                </BlockStack>
-              </Modal.Section>
-            )}
-          </Modal>
-        </BlockStack>
-      )}
+              ]}
+            >
+              {editData && editModalCalc && (
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="400">
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Adjust unit price, supplier cost, and hidden fee factors for this SKU. MarginPilot recalculates true net pocket margin in real-time.
+                    </Text>
+
+                    {/* Live Real-Time Recalculated Metric Strip */}
+                    <Banner tone={riskBadgeTone(editModalCalc.riskLevel)}>
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                        <BlockStack gap="050">
+                          <Text as="span" variant="bodySm" fontWeight="bold">
+                            STATUS: {editModalCalc.riskLevel.toUpperCase()}
+                          </Text>
+                          <Text as="span" variant="headingSm">
+                            True Net: ${editModalCalc.trueNetProfit.toFixed(2)} ({editModalCalc.trueMarginPercent}%)
+                          </Text>
+                        </BlockStack>
+                        <BlockStack gap="050" inlineAlign="end">
+                          <Text as="span" variant="bodySm">
+                            Apparent: <Text as="span" fontWeight="bold">${editModalCalc.apparentProfit.toFixed(2)}</Text> ({editModalCalc.apparentMarginPercent}%)
+                          </Text>
+                          <Text as="span" variant="bodySm">
+                            Hidden Drain: <Text as="span" fontWeight="bold">${editModalCalc.totalHidden.toFixed(2)}</Text> ({editModalCalc.hiddenRatio}%)
+                          </Text>
+                        </BlockStack>
+                      </InlineStack>
+                    </Banner>
+
+                    <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                      {editData.isCompetitor ? (
+                        <>
+                          <TextField
+                            label="Competitor Store"
+                            value={editData.competitorStore}
+                            onChange={(val) => setEditData({ ...editData, competitorStore: val })}
+                            autoComplete="off"
+                          />
+                          <TextField
+                            label="Product Title"
+                            value={editData.title}
+                            onChange={(val) => setEditData({ ...editData, title: val })}
+                            autoComplete="off"
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <TextField
+                            label="Product Title"
+                            value={editData.title}
+                            onChange={(val) => setEditData({ ...editData, title: val })}
+                            autoComplete="off"
+                          />
+                          <TextField
+                            label="SKU"
+                            value={editData.sku}
+                            onChange={(val) => setEditData({ ...editData, sku: val })}
+                            autoComplete="off"
+                          />
+                        </>
+                      )}
+
+                      <DollarField
+                        label="Sale Price ($)"
+                        step={0.01}
+                        value={editData.salePrice}
+                        onChange={(val) => setEditData({ ...editData, salePrice: val })}
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="COGS / Supplier Cost ($)"
+                        step={0.01}
+                        value={editData.cogs}
+                        onChange={(val) => setEditData({ ...editData, cogs: val })}
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Packaging Material ($)"
+                        step={0.1}
+                        value={editData.packagingCost}
+                        onChange={(val) => setEditData({ ...editData, packagingCost: val })}
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Handling Labor ($)"
+                        step={0.1}
+                        value={editData.handlingLabor}
+                        onChange={(val) => setEditData({ ...editData, handlingLabor: val })}
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Shipping Deficit / Gap ($)"
+                        step={0.1}
+                        value={editData.carrierDeficit}
+                        onChange={(val) => setEditData({ ...editData, carrierDeficit: val })}
+                        autoComplete="off"
+                      />
+                      <PercentageRateField
+                        label="Gateway Rate (%)"
+                        step={0.1}
+                        value={editData.gatewayRate}
+                        onChange={(val) => setEditData({ ...editData, gatewayRate: val })}
+                        helpText="e.g. 2.9 for 2.9%"
+                      />
+                      <DollarField
+                        label="Ad Spend / CAC Per Unit ($)"
+                        step={0.5}
+                        value={editData.adSpendPerUnit}
+                        onChange={(val) => setEditData({ ...editData, adSpendPerUnit: val })}
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Discount / Promo Per Unit ($)"
+                        step={0.5}
+                        value={editData.discountPerUnit}
+                        onChange={(val) => setEditData({ ...editData, discountPerUnit: val })}
+                        autoComplete="off"
+                      />
+                      <PercentageRateField
+                        label="Return Rate (%)"
+                        step={0.1}
+                        value={editData.returnRate}
+                        onChange={(val) => setEditData({ ...editData, returnRate: val })}
+                        helpText="e.g. 6 for 6%"
+                      />
+                      <DollarField
+                        label="Return Processing Cost ($)"
+                        step={1}
+                        value={editData.returnCost}
+                        onChange={(val) => setEditData({ ...editData, returnCost: val })}
+                        autoComplete="off"
+                      />
+                    </InlineGrid>
+                  </BlockStack>
+                  </Box>
+                </Modal.Section>
+              )}
+            </Modal>
+
+            {/* Delete Confirmation Modal */}
+            <Modal
+              open={Boolean(deleteModalOpen && deleteItem)}
+              onClose={() => {
+                setDeleteModalOpen(false);
+                setDeleteItem(null);
+              }}
+              title="Delete Hidden Cost Profile"
+              primaryAction={{
+                content: "Delete Profile",
+                destructive: true,
+                onAction: handleConfirmDelete,
+              }}
+              secondaryActions={[
+                {
+                  content: "Cancel",
+                  onAction: () => {
+                    setDeleteModalOpen(false);
+                    setDeleteItem(null);
+                  },
+                },
+              ]}
+            >
+              {deleteItem && (
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="300">
+                    <Banner tone="critical">
+                      <BlockStack gap="100">
+                        <Text as="p" variant="bodyMd" fontWeight="bold">
+                          Are you sure you want to delete {deleteItem.title}?
+                        </Text>
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          {deleteItem.competitorStore
+                            ? `Competitor store: ${deleteItem.competitorStore}`
+                            : `SKU: ${deleteItem.sku || "N/A"}`}
+                        </Text>
+                      </BlockStack>
+                    </Banner>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      This will remove the product and all associated SKU-level hidden cost overrides from the Hidden Cost Detector.
+                    </Text>
+                  </BlockStack>
+                  </Box>
+                </Modal.Section>
+              )}
+            </Modal>
+          </BlockStack>
+        )}
+      </Box>
     </Page>
   );
 }

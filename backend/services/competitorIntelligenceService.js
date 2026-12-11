@@ -77,44 +77,6 @@ function calculateProductBenchmark(product) {
 }
 
 /**
- * Seed realistic competitor benchmarks if a product has none yet.
- */
-function generateSeedCompetitors(title, myPrice) {
-  const price = parseFloat(myPrice) || 50;
-  const variance = price * 0.08;
-
-  return [
-    {
-      name: "Amazon Marketplace",
-      url: "https://amazon.com",
-      price: Math.round((price - variance * 0.7) * 100) / 100,
-      shipping: 0,
-      inStock: true,
-      isSample: true,
-      lastChecked: new Date(),
-    },
-    {
-      name: "Direct Rival Store",
-      url: "https://competitor-shop.com",
-      price: Math.round((price + variance * 0.5) * 100) / 100,
-      shipping: 4.99,
-      inStock: true,
-      isSample: true,
-      lastChecked: new Date(Date.now() - 3600000 * 4),
-    },
-    {
-      name: "Walmart Online",
-      url: "https://walmart.com",
-      price: Math.round(price * 100) / 100,
-      shipping: 0,
-      inStock: true,
-      isSample: true,
-      lastChecked: new Date(Date.now() - 3600000 * 12),
-    },
-  ];
-}
-
-/**
  * Sync products from saved ProductCostProfile into CompetitorTracker.
  */
 async function syncFromSavedProfiles(shop) {
@@ -132,7 +94,6 @@ async function syncFromSavedProfiles(shop) {
     let tracker = trackerMap.get(profile.productId);
 
     if (!tracker) {
-      const seedCompetitors = generateSeedCompetitors(profile.title, profile.salePrice);
       tracker = new CompetitorTracker({
         shop,
         productId: profile.productId,
@@ -145,17 +106,8 @@ async function syncFromSavedProfiles(shop) {
         totalCost: profile.totalCost,
         netProfit: profile.netProfit,
         marginPercent: profile.marginPercent,
-        competitors: seedCompetitors,
-        priceHistory: [
-          {
-            date: new Date(Date.now() - 86400000 * 3),
-            competitorName: "Amazon Marketplace",
-            oldPrice: Math.round((profile.salePrice + 3) * 100) / 100,
-            newPrice: seedCompetitors[0].price,
-            changeAmount: Math.round((seedCompetitors[0].price - (profile.salePrice + 3)) * 100) / 100,
-            changeType: "drop",
-          },
-        ],
+        competitors: [],
+        priceHistory: [],
       });
       tracker.benchmark = calculateProductBenchmark(tracker);
       await tracker.save();

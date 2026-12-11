@@ -242,74 +242,6 @@ export default function ProductProfitabilityRanking() {
   // Cost breakdown modal state
   const [activeModalProduct, setActiveModalProduct] = useState(null);
 
-  // Fallback demo/seed products if merchant hasn't saved cost profiles yet
-  const defaultDemoProfiles = useMemo(() => [
-    {
-      productId: "demo-1",
-      title: "Ultra-Light Carbon Ergonomic Chair",
-      sku: "ULC-CHAIR-01",
-      imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-      salePrice: 199.00,
-      cogs: 68.00,
-      shippingCost: 18.50,
-      gatewayFee: 6.07,
-      adSpendPerUnit: 22.00,
-      discountPerUnit: 10.00,
-      returnLoss: 4.80,
-      netProfit: 69.63,
-      netMarginPercent: 35.0,
-      monthlyVolume: 45,
-    },
-    {
-      productId: "demo-2",
-      title: "Smart Ambient LED Desk Lamp",
-      sku: "SAL-LAMP-02",
-      imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-      salePrice: 79.00,
-      cogs: 28.50,
-      shippingCost: 8.50,
-      gatewayFee: 2.59,
-      adSpendPerUnit: 14.00,
-      discountPerUnit: 5.00,
-      returnLoss: 2.20,
-      netProfit: 18.21,
-      netMarginPercent: 23.1,
-      monthlyVolume: 80,
-    },
-    {
-      productId: "demo-3",
-      title: "Wireless Mechanical Keyboard",
-      sku: "WMK-KEY-03",
-      imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-      salePrice: 110.00,
-      cogs: 48.00,
-      shippingCost: 10.50,
-      gatewayFee: 3.49,
-      adSpendPerUnit: 24.00,
-      discountPerUnit: 12.00,
-      returnLoss: 3.50,
-      netProfit: 8.51,
-      netMarginPercent: 7.7,
-      monthlyVolume: 60,
-    },
-    {
-      productId: "demo-4",
-      title: "Dual Monitor Gas Spring Arm",
-      sku: "DMG-ARM-04",
-      imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-      salePrice: 65.00,
-      cogs: 34.00,
-      shippingCost: 14.00,
-      gatewayFee: 2.19,
-      adSpendPerUnit: 18.00,
-      discountPerUnit: 8.00,
-      returnLoss: 3.20,
-      netProfit: -14.39,
-      netMarginPercent: -22.1,
-      monthlyVolume: 50,
-    },
-  ], []);
-
   // Merge and calculate full ranked list
   const rankedItems = useMemo(() => {
     // 1. Determine raw product base
@@ -419,13 +351,6 @@ export default function ProductProfitabilityRanking() {
           };
         });
       });
-    } else {
-      // Use demo seed list
-      rawList = defaultDemoProfiles.map((d) => ({
-        ...d,
-        collectionIds: [],
-        totalCost: Number((d.cogs + d.shippingCost + d.gatewayFee + d.adSpendPerUnit + d.discountPerUnit + d.returnLoss).toFixed(2)),
-      }));
     }
 
     // 2. Classify Tiers and Recommendations
@@ -525,7 +450,7 @@ export default function ProductProfitabilityRanking() {
       rank: index + 1,
       ...item,
     }));
-  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, defaultDemoProfiles, searchValue, selectedCollection, selectedTier, sortBy, starMinThreshold, healthyMinThreshold, bleederMaxThreshold]);
+  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, searchValue, selectedCollection, selectedTier, sortBy, starMinThreshold, healthyMinThreshold, bleederMaxThreshold]);
 
   // Overall catalog summary KPIs
   const summary = useMemo(() => {
@@ -1023,191 +948,192 @@ export default function ProductProfitabilityRanking() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Product Profitability Ranking..."
-          description="Ranking catalog net margins, revenue tiers, and profit champions."
-        />
-      ) : (
-        <>
-          <BlockStack gap="500">
-            {/* Profit Leakage / Margin Drag Alert Banner */}
-            {summary.bleederCount > 0 && (
-              <Banner
-                title={`${summary.bleederCount} Product(s) Losing Money (Margin Drag Detected)`}
-                tone="critical"
-              >
-                <Text as="p" variant="bodyMd">
-                  These products return negative profit after shipping, payment fees, marketing spend, and returns are deducted.
-                  Every unit sold erodes store margins. Review their prices immediately in the <strong>Smart Pricing Advisor</strong> or reduce discounts.
-                </Text>
-              </Banner>
-            )}
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Product Profitability Ranking..."
+            description="Ranking catalog net margins, revenue tiers, and profit champions."
+          />
+        ) : (
+          <>
+            <BlockStack gap="500">
+              {/* Profit Leakage / Margin Drag Alert Banner */}
+              {summary.bleederCount > 0 && (
+                <Banner
+                  title={`${summary.bleederCount} Product(s) Losing Money (Margin Drag Detected)`}
+                  tone="critical"
+                >
+                  <Text as="p" variant="bodyMd">
+                    These products return negative profit after shipping, payment fees, marketing spend, and returns are deducted.
+                    Every unit sold erodes store margins. Review their prices immediately in the <strong>Smart Pricing Advisor</strong> or reduce discounts.
+                  </Text>
+                </Banner>
+              )}
 
-            {/* 1. Executive Summary KPI Grid */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-              {/* Card 1: Top Profit Driver */}
-              <Card>
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text variant="subheadingMd" tone="subdued" as="span">
-                      #1 Profit Driver
-                    </Text>
-                    <Badge tone="success" size="small">
-                      Rank #1
-                    </Badge>
-                  </InlineStack>
-                  {summary.topProduct ? (
+              {/* 1. Executive Summary KPI Grid */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                {/* Card 1: Top Profit Driver */}
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center">
+                      <Text variant="subheadingMd" tone="subdued" as="span">
+                        #1 Profit Driver
+                      </Text>
+                      <Badge tone="success" size="small">
+                        Rank #1
+                      </Badge>
+                    </InlineStack>
+                    {summary.topProduct ? (
+                      <BlockStack gap="100">
+                        <Text variant="headingLg" fontWeight="bold" as="h3">
+                          ${summary.topProduct.netProfit.toFixed(2)}
+                          <Text as="span" variant="bodyMd" fontWeight="regular" tone="subdued">
+                            {" "}/ unit ({summary.topProduct.netMarginPercent.toFixed(1)}%)
+                          </Text>
+                        </Text>
+                        <Text variant="bodySm" tone="subdued" as="span" truncate>
+                          {summary.topProduct.title}
+                        </Text>
+                      </BlockStack>
+                    ) : (
+                      <Text variant="bodyMd" tone="subdued">No products audited</Text>
+                    )}
+                  </BlockStack>
+                </Card>
+
+                {/* Card 2: Catalog Average Net Margin */}
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center">
+                      <Text variant="subheadingMd" tone="subdued" as="span">
+                        Catalog Avg Margin
+                      </Text>
+                      <Badge tone={summary.avgMargin >= 20 ? "success" : summary.avgMargin >= 10 ? "info" : "warning"} size="small">
+                        {summary.avgMargin >= 20 ? "Healthy" : "Moderate"}
+                      </Badge>
+                    </InlineStack>
                     <BlockStack gap="100">
                       <Text variant="headingLg" fontWeight="bold" as="h3">
-                        ${summary.topProduct.netProfit.toFixed(2)}
-                        <Text as="span" variant="bodyMd" fontWeight="regular" tone="subdued">
-                          {" "}/ unit ({summary.topProduct.netMarginPercent.toFixed(1)}%)
-                        </Text>
+                        {summary.avgMargin.toFixed(1)}%
                       </Text>
-                      <Text variant="bodySm" tone="subdued" as="span" truncate>
-                        {summary.topProduct.title}
+                      <Text variant="bodySm" tone="subdued" as="span">
+                        Avg profit: ${summary.avgProfit.toFixed(2)} per unit
                       </Text>
                     </BlockStack>
-                  ) : (
-                    <Text variant="bodyMd" tone="subdued">No products audited</Text>
-                  )}
-                </BlockStack>
-              </Card>
-
-              {/* Card 2: Catalog Average Net Margin */}
-              <Card>
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text variant="subheadingMd" tone="subdued" as="span">
-                      Catalog Avg Margin
-                    </Text>
-                    <Badge tone={summary.avgMargin >= 20 ? "success" : summary.avgMargin >= 10 ? "info" : "warning"} size="small">
-                      {summary.avgMargin >= 20 ? "Healthy" : "Moderate"}
-                    </Badge>
-                  </InlineStack>
-                  <BlockStack gap="100">
-                    <Text variant="headingLg" fontWeight="bold" as="h3">
-                      {summary.avgMargin.toFixed(1)}%
-                    </Text>
-                    <Text variant="bodySm" tone="subdued" as="span">
-                      Avg profit: ${summary.avgProfit.toFixed(2)} per unit
-                    </Text>
                   </BlockStack>
-                </BlockStack>
-              </Card>
+                </Card>
 
-              {/* Card 3: Margin Draggers & Vulnerable Items */}
+                {/* Card 3: Margin Draggers & Vulnerable Items */}
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center">
+                      <Text variant="subheadingMd" tone="subdued" as="span">
+                        Margin Draggers
+                      </Text>
+                      <Badge tone={summary.bleederCount > 0 ? "critical" : "success"} size="small">
+                        {summary.bleederCount > 0 ? "Action Required" : "All Profitable"}
+                      </Badge>
+                    </InlineStack>
+                    <BlockStack gap="100">
+                      <Text
+                        variant="headingLg"
+                        fontWeight="bold"
+                        as="h3"
+                        tone={summary.bleederCount > 0 ? "critical" : undefined}
+                      >
+                        {summary.bleederCount + summary.lowMarginCount} Products
+                      </Text>
+                      <Text variant="bodySm" tone="subdued" as="span">
+                        {summary.bleederCount} losing money, {summary.lowMarginCount} low-margin
+                      </Text>
+                    </BlockStack>
+                  </BlockStack>
+                </Card>
+
+                {/* Card 4: Est. Realized Monthly Profit */}
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center">
+                      <Text variant="subheadingMd" tone="subdued" as="span">
+                        Est. Monthly Profit
+                      </Text>
+                      <Badge tone="info" size="small">
+                        {summary.totalProducts} Audited
+                      </Badge>
+                    </InlineStack>
+                    <BlockStack gap="100">
+                      <Text variant="headingLg" fontWeight="bold" as="h3">
+                        ${summary.totalMonthlyProfit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      </Text>
+                      <Text variant="bodySm" tone="subdued" as="span">
+                        Across estimated catalog volume
+                      </Text>
+                    </BlockStack>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* 2. Strategic Tier Distribution Overview */}
               <Card>
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text variant="subheadingMd" tone="subdued" as="span">
-                      Margin Draggers
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                    <Text variant="headingMd" as="h2">
+                      Profitability Tiers &amp; Strategic Actions
                     </Text>
-                    <Badge tone={summary.bleederCount > 0 ? "critical" : "success"} size="small">
-                      {summary.bleederCount > 0 ? "Action Required" : "All Profitable"}
-                    </Badge>
-                  </InlineStack>
-                  <BlockStack gap="100">
-                    <Text
-                      variant="headingLg"
-                      fontWeight="bold"
-                      as="h3"
-                      tone={summary.bleederCount > 0 ? "critical" : undefined}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleApplyTierThresholds();
+                      }}
                     >
-                      {summary.bleederCount + summary.lowMarginCount} Products
-                    </Text>
-                    <Text variant="bodySm" tone="subdued" as="span">
-                      {summary.bleederCount} losing money, {summary.lowMarginCount} low-margin
-                    </Text>
-                  </BlockStack>
-                </BlockStack>
-              </Card>
-
-              {/* Card 4: Est. Realized Monthly Profit */}
-              <Card>
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Text variant="subheadingMd" tone="subdued" as="span">
-                      Est. Monthly Profit
-                    </Text>
-                    <Badge tone="info" size="small">
-                      {summary.totalProducts} Audited
-                    </Badge>
-                  </InlineStack>
-                  <BlockStack gap="100">
-                    <Text variant="headingLg" fontWeight="bold" as="h3">
-                      ${summary.totalMonthlyProfit.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </Text>
-                    <Text variant="bodySm" tone="subdued" as="span">
-                      Across estimated catalog volume
-                    </Text>
-                  </BlockStack>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* 2. Strategic Tier Distribution Overview */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <Text variant="headingMd" as="h2">
-                    Profitability Tiers &amp; Strategic Actions
-                  </Text>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleApplyTierThresholds();
-                    }}
-                  >
-                    <InlineStack gap="200" blockAlign="end" wrap>
-                      <Box minWidth="115px" maxWidth="115px">
-                        <PercentageField
-                          label="Star Min (%)"
-                          max={100}
-                          value={starThresholdInput}
-                          onChange={setStarThresholdInput}
-                          autoComplete="off"
-                        />
-                      </Box>
-                      <Box minWidth="120px" maxWidth="120px">
-                        <PercentageField
-                          label="Healthy Min (%)"
-                          max={100}
-                          value={healthyThresholdInput}
-                          onChange={setHealthyThresholdInput}
-                          autoComplete="off"
-                        />
-                      </Box>
-                      <Box minWidth="125px" maxWidth="125px">
-                        <PercentageField
-                          label="Bleeder Below (%)"
-                          max={100}
-                          value={bleederThresholdInput}
-                          onChange={setBleederThresholdInput}
-                          autoComplete="off"
-                        />
-                      </Box>
-                      <InlineStack gap="200" blockAlign="center">
-                        <Button variant="primary" size="slim" submit>
-                          Apply
-                        </Button>
-                        {(starThresholdInput !== "30" ||
-                          healthyThresholdInput !== "15" ||
-                          bleederThresholdInput !== "0" ||
-                          appliedTierThresholds.star !== 30 ||
-                          appliedTierThresholds.healthy !== 15 ||
-                          appliedTierThresholds.bleeder !== 0) && (
-                            <Button
-                              size="slim"
-                              onClick={() => {
-                                setStarThresholdInput("30");
-                                setHealthyThresholdInput("15");
-                                setBleederThresholdInput("0");
-                                setAppliedTierThresholds({ star: 30, healthy: 15, bleeder: 0 });
-                                if (typeof window !== "undefined") {
-                                  try {
-                                    window.localStorage.removeItem(tierStorageKey);
+                      <InlineStack gap="200" blockAlign="end" wrap>
+                        <Box minWidth="115px" maxWidth="115px">
+                          <PercentageField
+                            label="Star Min (%)"
+                            max={100}
+                            value={starThresholdInput}
+                            onChange={setStarThresholdInput}
+                            autoComplete="off"
+                          />
+                        </Box>
+                        <Box minWidth="120px" maxWidth="120px">
+                          <PercentageField
+                            label="Healthy Min (%)"
+                            max={100}
+                            value={healthyThresholdInput}
+                            onChange={setHealthyThresholdInput}
+                            autoComplete="off"
+                          />
+                        </Box>
+                        <Box minWidth="125px" maxWidth="125px">
+                          <PercentageField
+                            label="Bleeder Below (%)"
+                            max={100}
+                            value={bleederThresholdInput}
+                            onChange={setBleederThresholdInput}
+                            autoComplete="off"
+                          />
+                        </Box>
+                        <InlineStack gap="200" blockAlign="center">
+                          <Button variant="primary" size="slim" submit>
+                            Apply
+                          </Button>
+                          {(starThresholdInput !== "30" ||
+                            healthyThresholdInput !== "15" ||
+                            bleederThresholdInput !== "0" ||
+                            appliedTierThresholds.star !== 30 ||
+                            appliedTierThresholds.healthy !== 15 ||
+                            appliedTierThresholds.bleeder !== 0) && (
+                              <Button
+                                size="slim"
+                                onClick={() => {
+                                  setStarThresholdInput("30");
+                                  setHealthyThresholdInput("15");
+                                  setBleederThresholdInput("0");
+                                  setAppliedTierThresholds({ star: 30, healthy: 15, bleeder: 0 });
+                                  if (typeof window !== "undefined") {
+                                    try {
+                                      window.localStorage.removeItem(tierStorageKey);
                                     } catch (err) {
                                       console.warn("Could not clear tier thresholds:", err);
                                     }
@@ -1217,489 +1143,492 @@ export default function ProductProfitabilityRanking() {
                                 Reset
                               </Button>
                             )}
+                        </InlineStack>
                       </InlineStack>
-                    </InlineStack>
-                  </form>
-                </InlineStack>
-
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                  {/* Star Tier */}
-                  <Box
-                    background={selectedTier === "STAR" ? "bg-surface-selected" : "bg-surface-secondary"}
-                    padding="200"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor={selectedTier === "STAR" ? "border-focus" : "border"}
-                  >
-                    <Button
-                      variant="tertiary"
-                      fullWidth
-                      textAlign="left"
-                      pressed={selectedTier === "STAR"}
-                      onClick={() => setSelectedTier(selectedTier === "STAR" ? "ALL" : "STAR")}
-                    >
-                      <BlockStack gap="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <InlineStack gap="150" blockAlign="center">
-                            <Icon source={StarIcon} tone="success" />
-                            <Text variant="bodyMd" fontWeight="bold" as="span">
-                              Star Drivers ({summary.starCount})
-                            </Text>
-                          </InlineStack>
-                          <Badge tone="success" size="small">&ge; {starMinThreshold}%</Badge>
-                        </InlineStack>
-                        <Text variant="caption" tone="subdued">
-                          Action: Scale marketing & ad spend. High return per order.
-                        </Text>
-                      </BlockStack>
-                    </Button>
-                  </Box>
-
-                  {/* Healthy Tier */}
-                  <Box
-                    background={selectedTier === "HEALTHY" ? "bg-surface-selected" : "bg-surface-secondary"}
-                    padding="200"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor={selectedTier === "HEALTHY" ? "border-focus" : "border"}
-                  >
-                    <Button
-                      variant="tertiary"
-                      fullWidth
-                      textAlign="left"
-                      pressed={selectedTier === "HEALTHY"}
-                      onClick={() => setSelectedTier(selectedTier === "HEALTHY" ? "ALL" : "HEALTHY")}
-                    >
-                      <BlockStack gap="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <InlineStack gap="150" blockAlign="center">
-                            <Icon source={CheckCircleIcon} tone="info" />
-                            <Text variant="bodyMd" fontWeight="bold" as="span">
-                              Healthy Margin ({summary.healthyCount})
-                            </Text>
-                          </InlineStack>
-                          <Badge tone="info" size="small">{healthyMinThreshold}% - {starMinThreshold}%</Badge>
-                        </InlineStack>
-                        <Text variant="caption" tone="subdued">
-                          Action: Protect margins. Keep supplier and fulfillment costs stable.
-                        </Text>
-                      </BlockStack>
-                    </Button>
-                  </Box>
-
-                  {/* Low Margin Tier */}
-                  <Box
-                    background={selectedTier === "LOW_MARGIN" ? "bg-surface-selected" : "bg-surface-secondary"}
-                    padding="200"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor={selectedTier === "LOW_MARGIN" ? "border-focus" : "border"}
-                  >
-                    <Button
-                      variant="tertiary"
-                      fullWidth
-                      textAlign="left"
-                      pressed={selectedTier === "LOW_MARGIN"}
-                      onClick={() => setSelectedTier(selectedTier === "LOW_MARGIN" ? "ALL" : "LOW_MARGIN")}
-                    >
-                      <BlockStack gap="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <InlineStack gap="150" blockAlign="center">
-                            <Icon source={AlertCircleIcon} tone="warning" />
-                            <Text variant="bodyMd" fontWeight="bold" as="span">
-                              Low Margin ({summary.lowMarginCount})
-                            </Text>
-                          </InlineStack>
-                          <Badge tone="warning" size="small">{bleederMaxThreshold}% - {healthyMinThreshold}%</Badge>
-                        </InlineStack>
-                        <Text variant="caption" tone="subdued">
-                          Action: Optimize packaging, shipping deficit, and small price adjustments.
-                        </Text>
-                      </BlockStack>
-                    </Button>
-                  </Box>
-
-                  {/* Bleeder Tier */}
-                  <Box
-                    background={selectedTier === "BLEEDER" ? "bg-surface-selected" : "bg-surface-secondary"}
-                    padding="200"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor={selectedTier === "BLEEDER" ? "border-focus" : "border"}
-                  >
-                    <Button
-                      variant="tertiary"
-                      fullWidth
-                      textAlign="left"
-                      pressed={selectedTier === "BLEEDER"}
-                      onClick={() => setSelectedTier(selectedTier === "BLEEDER" ? "ALL" : "BLEEDER")}
-                    >
-                      <BlockStack gap="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <InlineStack gap="150" blockAlign="center">
-                            <Icon source={AlertTriangleIcon} tone="critical" />
-                            <Text variant="bodyMd" fontWeight="bold" as="span" tone="critical">
-                              Profit Bleeders ({summary.bleederCount})
-                            </Text>
-                          </InlineStack>
-                          <Badge tone="critical" size="small">&lt; {bleederMaxThreshold}%</Badge>
-                        </InlineStack>
-                        <Text variant="caption" tone="subdued">
-                          Action: Urgent reprice via Smart Advisor or eliminate discounts.
-                        </Text>
-                      </BlockStack>
-                    </Button>
-                  </Box>
-                </InlineGrid>
-              </BlockStack>
-            </Card>
-
-            {/* 2b. At-a-Glance Priority Order: Marketing Investment vs Margin Drag */}
-            {rankedItems.length > 0 && (
-              <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                <Card>
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text variant="headingSm" as="h3" tone="success">
-                        Deserves More Marketing Investment
-                      </Text>
-                      <Badge tone="success">Top Profit Drivers</Badge>
-                    </InlineStack>
-                    {summary.topDrivers.length > 0 ? (
-                      <BlockStack gap="200">
-                        {summary.topDrivers.map((item, idx) => (
-                          <Box key={`top-${item.productId}-${idx}`} background="bg-surface-success-subdued" padding="250" borderRadius="200">
-                            <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                              <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                <Thumbnail
-                                  source={item.imageUrl || ProductIcon}
-                                  alt={item.title}
-                                  size="small"
-                                />
-                                <BlockStack gap="050">
-                                  <Text variant="bodySm" fontWeight="bold" as="span">
-                                    #{idx + 1} {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="span">
-                                    Profit: +${item.netProfit.toFixed(2)}/unit &bull; Margin: {item.netMarginPercent.toFixed(1)}%
-                                  </Text>
-                                </BlockStack>
-                              </InlineStack>
-                              <Button size="slim" onClick={() => setActiveModalProduct(item)}>
-                                Breakdown
-                              </Button>
-                            </InlineStack>
-                          </Box>
-                        ))}
-                      </BlockStack>
-                    ) : (
-                      <Text variant="bodySm" tone="subdued" as="p">
-                        No profitable products found in the current filter.
-                      </Text>
-                    )}
-                  </BlockStack>
-                </Card>
-
-                <Card>
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text variant="headingSm" as="h3" tone="critical">
-                        Quietly Dragging on Margin
-                      </Text>
-                      <Badge tone={summary.marginDraggers.length > 0 ? "critical" : "success"}>
-                        {summary.marginDraggers.length > 0 ? "Needs Attention" : "No Margin Drag"}
-                      </Badge>
-                    </InlineStack>
-                    {summary.marginDraggers.length > 0 ? (
-                      <BlockStack gap="200">
-                        {summary.marginDraggers.map((item, idx) => (
-                          <Box
-                            key={`drag-${item.productId}-${idx}`}
-                            background={item.netProfit <= 0 ? "bg-surface-critical-subdued" : "bg-surface-warning-subdued"}
-                            padding="250"
-                            borderRadius="200"
-                          >
-                            <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                              <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                <Thumbnail
-                                  source={item.imageUrl || ProductIcon}
-                                  alt={item.title}
-                                  size="small"
-                                />
-                                <BlockStack gap="050">
-                                  <Text variant="bodySm" fontWeight="bold" as="span">
-                                    {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
-                                  </Text>
-                                  <Text variant="bodyXs" tone={item.netProfit <= 0 ? "critical" : "caution"} as="span">
-                                    {item.netProfit <= 0
-                                      ? `-$${Math.abs(item.netProfit).toFixed(2)}/unit`
-                                      : `+$${item.netProfit.toFixed(2)}/unit`} &bull; Margin: {item.netMarginPercent.toFixed(1)}%
-                                  </Text>
-                                </BlockStack>
-                              </InlineStack>
-                              <Button
-                                size="slim"
-                                variant={item.netProfit <= 0 ? "primary" : "secondary"}
-                                tone={item.netProfit <= 0 ? "critical" : undefined}
-                                onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(item.sku || item.productId)}`)}
-                              >
-                                {item.netProfit <= 0 ? "Fix Price" : "Optimize"}
-                              </Button>
-                            </InlineStack>
-                          </Box>
-                        ))}
-                      </BlockStack>
-                    ) : (
-                      <Text variant="bodySm" tone="subdued" as="p">
-                        All filtered products maintain healthy margins (&ge; 15%).
-                      </Text>
-                    )}
-                  </BlockStack>
-                </Card>
-              </InlineGrid>
-            )}
-
-            {/* 3. Search, Filters & Controls Card */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                  <TextField
-                    label="Search Products or SKU"
-                    value={searchValue}
-                    onChange={setSearchValue}
-                    placeholder="e.g. Chair, SKU-101"
-                    prefix={<Icon source={SearchIcon} tone="subdued" />}
-                    clearButton
-                    onClearButtonClick={() => setSearchValue("")}
-                    autoComplete="off"
-                  />
-
-                  <Select
-                    label="Filter by Collection"
-                    options={collectionOptions}
-                    value={selectedCollection}
-                    onChange={setSelectedCollection}
-                  />
-
-                  <Select
-                    label="Profitability Tier"
-                    options={tierOptions}
-                    value={selectedTier}
-                    onChange={setSelectedTier}
-                  />
-
-                  <Select
-                    label="Sort Order"
-                    options={sortOptions}
-                    value={sortBy}
-                    onChange={setSortBy}
-                  />
-                </InlineGrid>
-
-                {/* Active Filters Clear Button */}
-                {(searchValue || selectedCollection !== "ALL" || selectedTier !== "ALL") && (
-                  <InlineStack align="end">
-                    <Button
-                      variant="plain"
-                      onClick={() => {
-                        setSearchValue("");
-                        setSelectedCollection("ALL");
-                        setSelectedTier("ALL");
-                      }}
-                    >
-                      Reset all filters
-                    </Button>
-                  </InlineStack>
-                )}
-              </BlockStack>
-            </Card>
-
-            {/* 4. Full Product Profitability Ranking IndexTable */}
-            <Card padding="0">
-              {mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "product", plural: "products" }}
-                  itemCount={paginatedRankedItems.length}
-                  headings={[
-                    { title: "Rank" },
-                    { title: "Product" },
-                    { title: "Price" },
-                    { title: "Loaded Costs" },
-                    { title: "Net Profit" },
-                    { title: "Net Margin" },
-                    { title: "Strategic Action" },
-                    { title: "Actions" },
-                  ]}
-                  selectable={false}
-                >
-                  {rowMarkup}
-                </IndexTable>
-              ) : rankedItems.length > 0 ? (
-                <Box padding="400">
-                  <BlockStack gap="300">
-                    {mobileCardMarkup}
-                  </BlockStack>
-                </Box>
-              ) : (
-                <Box padding="600">
-                  <Text tone="subdued" alignment="center" as="p">
-                    No products match the current filters.
-                  </Text>
-                </Box>
-              )}
-              <ListPagination
-                page={rankedPage}
-                totalPages={rankedTotalPages}
-                totalItems={rankedTotalItems}
-                onPageChange={setRankedPage}
-              />
-            </Card>
-
-          </BlockStack>
-
-          {/* 5. Detailed Waterfall Cost Breakdown Modal */}
-          {activeModalProduct && (
-            <Modal
-              open={Boolean(activeModalProduct)}
-              onClose={() => setActiveModalProduct(null)}
-              title={`Profit Breakdown: ${activeModalProduct.title}`}
-              primaryAction={{
-                content: "Reprice with Smart Pricing Advisor",
-                onAction: () => {
-                  const pid = activeModalProduct.productId;
-                  setActiveModalProduct(null);
-                  navigate(`/app/smart-pricing-advisor?productId=${encodeURIComponent(pid)}`);
-                },
-              }}
-              secondaryActions={[
-                {
-                  content: "Close",
-                  onAction: () => setActiveModalProduct(null),
-                },
-              ]}
-            >
-              <Modal.Section>
-                <BlockStack gap="400">
-                  {/* Product header in modal */}
-                  <InlineStack gap="300" blockAlign="center">
-                    {activeModalProduct.imageUrl ? (
-                      <Thumbnail source={activeModalProduct.imageUrl} alt={activeModalProduct.title} size="medium" />
-                    ) : (
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <Icon source={ProductIcon} tone="subdued" />
-                      </Box>
-                    )}
-                    <BlockStack gap="050">
-                      <Text variant="headingMd" as="h4">
-                        {activeModalProduct.title}
-                      </Text>
-                      <Text variant="caption" tone="subdued" as="span">
-                        SKU: {activeModalProduct.sku} | Rank #{activeModalProduct.rank} in Catalog
-                      </Text>
-                      <div>
-                        <Badge tone={activeModalProduct.badgeTone}>
-                          {activeModalProduct.tierLabel}
-                        </Badge>
-                      </div>
-                    </BlockStack>
+                    </form>
                   </InlineStack>
 
-                  <Divider />
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                    {/* Star Tier */}
+                    <Box
+                      background={selectedTier === "STAR" ? "bg-surface-selected" : "bg-surface-secondary"}
+                      padding="200"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor={selectedTier === "STAR" ? "border-focus" : "border"}
+                    >
+                      <Button
+                        variant="tertiary"
+                        fullWidth
+                        textAlign="left"
+                        pressed={selectedTier === "STAR"}
+                        onClick={() => setSelectedTier(selectedTier === "STAR" ? "ALL" : "STAR")}
+                      >
+                        <BlockStack gap="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <InlineStack gap="150" blockAlign="center">
+                              <Icon source={StarIcon} tone="success" />
+                              <Text variant="bodyMd" fontWeight="bold" as="span">
+                                Star Drivers ({summary.starCount})
+                              </Text>
+                            </InlineStack>
+                            <Badge tone="success" size="small">&ge; {starMinThreshold}%</Badge>
+                          </InlineStack>
+                          <Text variant="caption" tone="subdued">
+                            Action: Scale marketing & ad spend. High return per order.
+                          </Text>
+                        </BlockStack>
+                      </Button>
+                    </Box>
 
-                  {/* Worked Example Style Breakdown */}
-                  <Text variant="headingSm" as="h4">
-                    Unit Economics Waterfall (Per Unit)
-                  </Text>
+                    {/* Healthy Tier */}
+                    <Box
+                      background={selectedTier === "HEALTHY" ? "bg-surface-selected" : "bg-surface-secondary"}
+                      padding="200"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor={selectedTier === "HEALTHY" ? "border-focus" : "border"}
+                    >
+                      <Button
+                        variant="tertiary"
+                        fullWidth
+                        textAlign="left"
+                        pressed={selectedTier === "HEALTHY"}
+                        onClick={() => setSelectedTier(selectedTier === "HEALTHY" ? "ALL" : "HEALTHY")}
+                      >
+                        <BlockStack gap="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <InlineStack gap="150" blockAlign="center">
+                              <Icon source={CheckCircleIcon} tone="info" />
+                              <Text variant="bodyMd" fontWeight="bold" as="span">
+                                Healthy Margin ({summary.healthyCount})
+                              </Text>
+                            </InlineStack>
+                            <Badge tone="info" size="small">{healthyMinThreshold}% - {starMinThreshold}%</Badge>
+                          </InlineStack>
+                          <Text variant="caption" tone="subdued">
+                            Action: Protect margins. Keep supplier and fulfillment costs stable.
+                          </Text>
+                        </BlockStack>
+                      </Button>
+                    </Box>
 
-                  <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                    <BlockStack gap="200">
-                      <InlineStack align="space-between">
-                        <Text variant="bodyMd" fontWeight="bold">Customer Sale Price</Text>
-                        <Text variant="bodyMd" fontWeight="bold">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                      </InlineStack>
+                    {/* Low Margin Tier */}
+                    <Box
+                      background={selectedTier === "LOW_MARGIN" ? "bg-surface-selected" : "bg-surface-secondary"}
+                      padding="200"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor={selectedTier === "LOW_MARGIN" ? "border-focus" : "border"}
+                    >
+                      <Button
+                        variant="tertiary"
+                        fullWidth
+                        textAlign="left"
+                        pressed={selectedTier === "LOW_MARGIN"}
+                        onClick={() => setSelectedTier(selectedTier === "LOW_MARGIN" ? "ALL" : "LOW_MARGIN")}
+                      >
+                        <BlockStack gap="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <InlineStack gap="150" blockAlign="center">
+                              <Icon source={AlertCircleIcon} tone="warning" />
+                              <Text variant="bodyMd" fontWeight="bold" as="span">
+                                Low Margin ({summary.lowMarginCount})
+                              </Text>
+                            </InlineStack>
+                            <Badge tone="warning" size="small">{bleederMaxThreshold}% - {healthyMinThreshold}%</Badge>
+                          </InlineStack>
+                          <Text variant="caption" tone="subdued">
+                            Action: Optimize packaging, shipping deficit, and small price adjustments.
+                          </Text>
+                        </BlockStack>
+                      </Button>
+                    </Box>
 
-                      <Divider />
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Product Cost (COGS / Supplier)</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Shipping</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      {activeModalProduct.pkgLabor > 0 && (
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" tone="subdued">less: Packaging &amp; Handling Labor</Text>
-                          <Text variant="bodySm" tone="critical">-${activeModalProduct.pkgLabor.toFixed(2)}</Text>
-                        </InlineStack>
-                      )}
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Payment & Gateway Fees</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Advertising / CAC Expense</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Discounts & Promo Reductions</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">less: Amortized Returns Loss</Text>
-                        <Text variant="bodySm" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <Divider />
-
-                      <InlineStack align="space-between">
-                        <Text variant="bodyMd" fontWeight="bold">Total Cost Deductions</Text>
-                        <Text variant="bodyMd" fontWeight="bold">-${activeModalProduct.totalCost.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <Divider />
-
-                      <InlineStack align="space-between">
-                        <Text
-                          variant="headingMd"
-                          fontWeight="bold"
-                          tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
-                        >
-                          Actual Realized Net Profit
-                        </Text>
-                        <Text
-                          variant="headingMd"
-                          fontWeight="bold"
-                          tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
-                        >
-                          ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent.toFixed(1)}%)
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
-                  </Box>
-
-                  {/* AI Strategic Advice Banner */}
-                  <Banner
-                    title={`AI Recommendation: ${activeModalProduct.strategicFocus}`}
-                    tone={activeModalProduct.badgeTone}
-                  >
-                    <Text as="p" variant="bodyMd">
-                      {activeModalProduct.recommendedAction}
-                    </Text>
-                  </Banner>
+                    {/* Bleeder Tier */}
+                    <Box
+                      background={selectedTier === "BLEEDER" ? "bg-surface-selected" : "bg-surface-secondary"}
+                      padding="200"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor={selectedTier === "BLEEDER" ? "border-focus" : "border"}
+                    >
+                      <Button
+                        variant="tertiary"
+                        fullWidth
+                        textAlign="left"
+                        pressed={selectedTier === "BLEEDER"}
+                        onClick={() => setSelectedTier(selectedTier === "BLEEDER" ? "ALL" : "BLEEDER")}
+                      >
+                        <BlockStack gap="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <InlineStack gap="150" blockAlign="center">
+                              <Icon source={AlertTriangleIcon} tone="critical" />
+                              <Text variant="bodyMd" fontWeight="bold" as="span" tone="critical">
+                                Profit Bleeders ({summary.bleederCount})
+                              </Text>
+                            </InlineStack>
+                            <Badge tone="critical" size="small">&lt; {bleederMaxThreshold}%</Badge>
+                          </InlineStack>
+                          <Text variant="caption" tone="subdued">
+                            Action: Urgent reprice via Smart Advisor or eliminate discounts.
+                          </Text>
+                        </BlockStack>
+                      </Button>
+                    </Box>
+                  </InlineGrid>
                 </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </>
-      )}
+              </Card>
+
+              {/* 2b. At-a-Glance Priority Order: Marketing Investment vs Margin Drag */}
+              {rankedItems.length > 0 && (
+                <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                  <Card>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text variant="headingSm" as="h3" tone="success">
+                          Deserves More Marketing Investment
+                        </Text>
+                        <Badge tone="success">Top Profit Drivers</Badge>
+                      </InlineStack>
+                      {summary.topDrivers.length > 0 ? (
+                        <BlockStack gap="200">
+                          {summary.topDrivers.map((item, idx) => (
+                            <Box key={`top-${item.productId}-${idx}`} background="bg-surface-success-subdued" padding="250" borderRadius="200">
+                              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                                <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                  <Thumbnail
+                                    source={item.imageUrl || ProductIcon}
+                                    alt={item.title}
+                                    size="small"
+                                  />
+                                  <BlockStack gap="050">
+                                    <Text variant="bodySm" fontWeight="bold" as="span">
+                                      #{idx + 1} {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
+                                    </Text>
+                                    <Text variant="bodyXs" tone="subdued" as="span">
+                                      Profit: +${item.netProfit.toFixed(2)}/unit &bull; Margin: {item.netMarginPercent.toFixed(1)}%
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                                <Button size="slim" onClick={() => setActiveModalProduct(item)}>
+                                  Breakdown
+                                </Button>
+                              </InlineStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      ) : (
+                        <Text variant="bodySm" tone="subdued" as="p">
+                          No profitable products found in the current filter.
+                        </Text>
+                      )}
+                    </BlockStack>
+                  </Card>
+
+                  <Card>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text variant="headingSm" as="h3" tone="critical">
+                          Quietly Dragging on Margin
+                        </Text>
+                        <Badge tone={summary.marginDraggers.length > 0 ? "critical" : "success"}>
+                          {summary.marginDraggers.length > 0 ? "Needs Attention" : "No Margin Drag"}
+                        </Badge>
+                      </InlineStack>
+                      {summary.marginDraggers.length > 0 ? (
+                        <BlockStack gap="200">
+                          {summary.marginDraggers.map((item, idx) => (
+                            <Box
+                              key={`drag-${item.productId}-${idx}`}
+                              background={item.netProfit <= 0 ? "bg-surface-critical-subdued" : "bg-surface-warning-subdued"}
+                              padding="250"
+                              borderRadius="200"
+                            >
+                              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                                <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                  <Thumbnail
+                                    source={item.imageUrl || ProductIcon}
+                                    alt={item.title}
+                                    size="small"
+                                  />
+                                  <BlockStack gap="050">
+                                    <Text variant="bodySm" fontWeight="bold" as="span">
+                                      {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
+                                    </Text>
+                                    <Text variant="bodyXs" tone={item.netProfit <= 0 ? "critical" : "caution"} as="span">
+                                      {item.netProfit <= 0
+                                        ? `-$${Math.abs(item.netProfit).toFixed(2)}/unit`
+                                        : `+$${item.netProfit.toFixed(2)}/unit`} &bull; Margin: {item.netMarginPercent.toFixed(1)}%
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                                <Button
+                                  size="slim"
+                                  variant={item.netProfit <= 0 ? "primary" : "secondary"}
+                                  tone={item.netProfit <= 0 ? "critical" : undefined}
+                                  onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(item.sku || item.productId)}`)}
+                                >
+                                  {item.netProfit <= 0 ? "Fix Price" : "Optimize"}
+                                </Button>
+                              </InlineStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      ) : (
+                        <Text variant="bodySm" tone="subdued" as="p">
+                          All filtered products maintain healthy margins (&ge; 15%).
+                        </Text>
+                      )}
+                    </BlockStack>
+                  </Card>
+                </InlineGrid>
+              )}
+
+              {/* 3. Search, Filters & Controls Card */}
+              <Card>
+                <BlockStack gap="300">
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                    <TextField
+                      label="Search Products or SKU"
+                      value={searchValue}
+                      onChange={setSearchValue}
+                      placeholder="e.g. Chair, SKU-101"
+                      prefix={<Icon source={SearchIcon} tone="subdued" />}
+                      clearButton
+                      onClearButtonClick={() => setSearchValue("")}
+                      autoComplete="off"
+                    />
+
+                    <Select
+                      label="Filter by Collection"
+                      options={collectionOptions}
+                      value={selectedCollection}
+                      onChange={setSelectedCollection}
+                    />
+
+                    <Select
+                      label="Profitability Tier"
+                      options={tierOptions}
+                      value={selectedTier}
+                      onChange={setSelectedTier}
+                    />
+
+                    <Select
+                      label="Sort Order"
+                      options={sortOptions}
+                      value={sortBy}
+                      onChange={setSortBy}
+                    />
+                  </InlineGrid>
+
+                  {/* Active Filters Clear Button */}
+                  {(searchValue || selectedCollection !== "ALL" || selectedTier !== "ALL") && (
+                    <InlineStack align="end">
+                      <Button
+                        variant="plain"
+                        onClick={() => {
+                          setSearchValue("");
+                          setSelectedCollection("ALL");
+                          setSelectedTier("ALL");
+                        }}
+                      >
+                        Reset all filters
+                      </Button>
+                    </InlineStack>
+                  )}
+                </BlockStack>
+              </Card>
+
+              {/* 4. Full Product Profitability Ranking IndexTable */}
+              <Card padding="0">
+                {mdUp ? (
+                  <IndexTable
+                    resourceName={{ singular: "product", plural: "products" }}
+                    itemCount={paginatedRankedItems.length}
+                    headings={[
+                      { title: "Rank" },
+                      { title: "Product" },
+                      { title: "Price" },
+                      { title: "Loaded Costs" },
+                      { title: "Net Profit" },
+                      { title: "Net Margin" },
+                      { title: "Strategic Action" },
+                      { title: "Actions" },
+                    ]}
+                    selectable={false}
+                  >
+                    {rowMarkup}
+                  </IndexTable>
+                ) : rankedItems.length > 0 ? (
+                  <Box padding="400">
+                    <BlockStack gap="300">
+                      {mobileCardMarkup}
+                    </BlockStack>
+                  </Box>
+                ) : (
+                  <Box padding="600">
+                    <Text tone="subdued" alignment="center" as="p">
+                      No products match the current filters.
+                    </Text>
+                  </Box>
+                )}
+                <ListPagination
+                  page={rankedPage}
+                  totalPages={rankedTotalPages}
+                  totalItems={rankedTotalItems}
+                  onPageChange={setRankedPage}
+                />
+              </Card>
+
+            </BlockStack>
+
+            {/* 5. Detailed Waterfall Cost Breakdown Modal */}
+            {activeModalProduct && (
+              <Modal
+                open={Boolean(activeModalProduct)}
+                onClose={() => setActiveModalProduct(null)}
+                title={`Profit Breakdown: ${activeModalProduct.title}`}
+                primaryAction={{
+                  content: "Reprice with Smart Pricing Advisor",
+                  onAction: () => {
+                    const pid = activeModalProduct.productId;
+                    setActiveModalProduct(null);
+                    navigate(`/app/smart-pricing-advisor?productId=${encodeURIComponent(pid)}`);
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: () => setActiveModalProduct(null),
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="400">
+                    {/* Product header in modal */}
+                    <InlineStack gap="300" blockAlign="center">
+                      {activeModalProduct.imageUrl ? (
+                        <Thumbnail source={activeModalProduct.imageUrl} alt={activeModalProduct.title} size="medium" />
+                      ) : (
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <Icon source={ProductIcon} tone="subdued" />
+                        </Box>
+                      )}
+                      <BlockStack gap="050">
+                        <Text variant="headingMd" as="h4">
+                          {activeModalProduct.title}
+                        </Text>
+                        <Text variant="caption" tone="subdued" as="span">
+                          SKU: {activeModalProduct.sku} | Rank #{activeModalProduct.rank} in Catalog
+                        </Text>
+                        <div>
+                          <Badge tone={activeModalProduct.badgeTone}>
+                            {activeModalProduct.tierLabel}
+                          </Badge>
+                        </div>
+                      </BlockStack>
+                    </InlineStack>
+
+                    <Divider />
+
+                    {/* Worked Example Style Breakdown */}
+                    <Text variant="headingSm" as="h4">
+                      Unit Economics Waterfall (Per Unit)
+                    </Text>
+
+                    <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                      <BlockStack gap="200">
+                        <InlineStack align="space-between">
+                          <Text variant="bodyMd" fontWeight="bold">Customer Sale Price</Text>
+                          <Text variant="bodyMd" fontWeight="bold">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <Divider />
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Product Cost (COGS / Supplier)</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Shipping</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        {activeModalProduct.pkgLabor > 0 && (
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" tone="subdued">less: Packaging &amp; Handling Labor</Text>
+                            <Text variant="bodySm" tone="critical">-${activeModalProduct.pkgLabor.toFixed(2)}</Text>
+                          </InlineStack>
+                        )}
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Payment & Gateway Fees</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Advertising / CAC Expense</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Discounts & Promo Reductions</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" tone="subdued">less: Amortized Returns Loss</Text>
+                          <Text variant="bodySm" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <Divider />
+
+                        <InlineStack align="space-between">
+                          <Text variant="bodyMd" fontWeight="bold">Total Cost Deductions</Text>
+                          <Text variant="bodyMd" fontWeight="bold">-${activeModalProduct.totalCost.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <Divider />
+
+                        <InlineStack align="space-between">
+                          <Text
+                            variant="headingMd"
+                            fontWeight="bold"
+                            tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
+                          >
+                            Actual Realized Net Profit
+                          </Text>
+                          <Text
+                            variant="headingMd"
+                            fontWeight="bold"
+                            tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
+                          >
+                            ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent.toFixed(1)}%)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
+
+                    {/* AI Strategic Advice Banner */}
+                    <Banner
+                      title={`AI Recommendation: ${activeModalProduct.strategicFocus}`}
+                      tone={activeModalProduct.badgeTone}
+                    >
+                      <Text as="p" variant="bodyMd">
+                        {activeModalProduct.recommendedAction}
+                      </Text>
+                    </Banner>
+                  </BlockStack>
+                  </Box>
+                </Modal.Section>
+              </Modal>
+            )}
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

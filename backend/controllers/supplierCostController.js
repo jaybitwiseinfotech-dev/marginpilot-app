@@ -2,135 +2,6 @@ const ProductCost = require("../models/ProductCostProfile");
 const { analyzeCatalogSupplierCosts } = require("../services/supplierCostService");
 const { calculateProfit } = require("../services/profitCalculatorService");
 
-// Default demo products with supplier cost histories
-const DEMO_SUPPLIER_PRODUCTS = [
-  {
-    productId: "demo-1",
-    title: "Ultra-Fast USB-C GaN Charger 100W",
-    sku: "CHG-100W",
-    category: "Electronics",
-    supplierName: "Shenzhen PowerTech Co.",
-    supplierLeadTimeDays: 14,
-    minimumOrderQty: 100,
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 69.99,
-    previousCost: 18.5,
-    currentCost: 22.0,
-    shippingCost: 6.5,
-    adSpendPerUnit: 18.0,
-    returnLoss: 0.75,
-    monthlyVolume: 260,
-    history: [
-      { date: "2026-03-10", cost: 18.5, note: "Spring Bulk Order PO-1049" },
-      { date: "2026-09-01", cost: 22.0, note: "Semiconductor & GaN raw material price increase" },
-    ],
-  },
-  {
-    productId: "demo-2",
-    title: "RGB Lightbar Screen Monitor Lamp",
-    sku: "LAMP-RGB",
-    category: "Accessories",
-    supplierName: "Dongguan Opto Electronics",
-    supplierLeadTimeDays: 21,
-    minimumOrderQty: 50,
-    imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-    salePrice: 54.99,
-    previousCost: 22.0,
-    currentCost: 28.0,
-    shippingCost: 8.5,
-    adSpendPerUnit: 14.0,
-    returnLoss: 1.2,
-    monthlyVolume: 80,
-    history: [
-      { date: "2026-02-14", cost: 22.0, note: "Initial production batch PO-890" },
-      { date: "2026-08-15", cost: 28.0, note: "Aluminum casing and LED chip price revision (+27.3%)" },
-    ],
-  },
-  {
-    productId: "demo-3",
-    title: "Vegan Leather Desk Mat (Extended XXL)",
-    sku: "MAT-XXL",
-    category: "Office",
-    supplierName: "Hangzhou Craftsmen Ltd.",
-    supplierLeadTimeDays: 10,
-    minimumOrderQty: 150,
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 34.99,
-    previousCost: 11.0,
-    currentCost: 12.0,
-    shippingCost: 6.2,
-    adSpendPerUnit: 8.0,
-    returnLoss: 0.3,
-    monthlyVolume: 120,
-    history: [
-      { date: "2026-05-01", cost: 11.0, note: "Volume contract PO-202" },
-      { date: "2026-10-10", cost: 12.0, note: "Packaging box and polyurethane cost adjustment (+9.1%)" },
-    ],
-  },
-  {
-    productId: "demo-4",
-    title: "Anodized Aluminum Laptop Stand",
-    sku: "ACC-STND",
-    category: "Accessories",
-    supplierName: "Suzhou Precision Metals",
-    supplierLeadTimeDays: 15,
-    minimumOrderQty: 80,
-    imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-    salePrice: 49.99,
-    previousCost: 18.5,
-    currentCost: 18.5,
-    shippingCost: 5.5,
-    adSpendPerUnit: 7.2,
-    returnLoss: 0.24,
-    monthlyVolume: 155,
-    history: [
-      { date: "2026-04-12", cost: 18.5, note: "Annual locked contract PO-310 (Stable price)" },
-    ],
-  },
-  {
-    productId: "demo-5",
-    title: "Mechanical Ergonomic Split Keyboard",
-    sku: "KEY-MECH-01",
-    category: "Electronics",
-    supplierName: "KeyPro Technology Co.",
-    supplierLeadTimeDays: 30,
-    minimumOrderQty: 40,
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 129.99,
-    previousCost: 38.0,
-    currentCost: 42.0,
-    shippingCost: 8.5,
-    adSpendPerUnit: 14.5,
-    returnLoss: 0.45,
-    monthlyVolume: 140,
-    history: [
-      { date: "2026-01-20", cost: 38.0, note: "Master PO-500" },
-      { date: "2026-07-22", cost: 42.0, note: "Cherry MX compatible switch cost adjustment (+10.5%)" },
-    ],
-  },
-  {
-    productId: "demo-6",
-    title: "Braided 4K DisplayPort to USB-C Cable",
-    sku: "CBL-4K-02",
-    category: "Accessories",
-    supplierName: "Shenzhen Wire & Cable",
-    supplierLeadTimeDays: 7,
-    minimumOrderQty: 300,
-    imageUrl: "",
-    salePrice: 24.99,
-    previousCost: 7.5,
-    currentCost: 6.8,
-    shippingCost: 3.8,
-    adSpendPerUnit: 4.8,
-    returnLoss: 0.12,
-    monthlyVolume: 200,
-    history: [
-      { date: "2026-03-01", cost: 7.5, note: "Initial order PO-110" },
-      { date: "2026-09-15", cost: 6.8, note: "Volume tier discount achieved (-9.3% cost reduction!)" },
-    ],
-  },
-];
-
 /**
  * GET /api/supplier-costs
  * Retrieves supplier cost analysis across products for a given shop
@@ -169,10 +40,6 @@ async function getSupplierCosts(req, res) {
       } catch (dbErr) {
         console.warn("[SupplierCost] DB query fallback:", dbErr.message);
       }
-    }
-
-    if (!products.length) {
-      products = DEMO_SUPPLIER_PRODUCTS;
     }
 
     const result = analyzeCatalogSupplierCosts(products);
@@ -370,5 +237,4 @@ module.exports = {
   getSupplierCosts,
   updateProductSupplierCost,
   applyBulkSupplierCostUpdates,
-  DEMO_SUPPLIER_PRODUCTS,
 };

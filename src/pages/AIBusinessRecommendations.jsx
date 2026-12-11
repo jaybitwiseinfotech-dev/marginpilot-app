@@ -94,194 +94,7 @@ const SORT_OPTIONS = [
   { label: "Trapped Capital Liberated", value: "capital_desc" },
 ];
 
-const FALLBACK_DEMO_ITEMS = [
-  {
-    id: "rec-discontinue-demo-2",
-    productId: "demo-2",
-    sku: "LAMP-RGB",
-    productTitle: "RGB Lightbar Screen Monitor Lamp",
-    imageUrl:
-      "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-    actionType: "Discontinue Product",
-    pillar: "DISCONTINUE_PRODUCT",
-    pillarLabel: "Catalog Rationalization",
-    urgency: "CRITICAL_ACTION",
-    urgencyLabel: "Critical Action",
-    urgencyTone: "critical",
-    title: "Discontinue RGB Lightbar Screen Monitor Lamp & liquidate 410 remaining units",
-    summary:
-      "This SKU loses money (-$1.50/unit, -2.7% net margin) while supplier COGS rose to $28.00. Raising price to break-even ($58.18) would exceed competitor pricing ($54.99), and 30-day demand is declining -16%.",
-    signals5Pillar: {
-      profit: "-2.7% margin (-$120/mo on $4,399 rev)",
-      cost: "COGS $28.00 (+$6.00 hike), loaded $56.49",
-      pricing: "Retail $54.99 vs break-even $58.18",
-      competitor: "Market Rival $54.99",
-      forecasting: "-16% demand trend (67 units/30d, 154d stock)",
-    },
-    actionSteps: [
-      "Pause all paid ad spend ($16.00/unit) on LAMP-RGB immediately to stop negative-ROAS cash burn.",
-      "Run a final 20% clearance markdown ($43.99) to convert 410 units into ~$18,036 cash.",
-      "Archive SKU in Shopify once stock hits zero and reallocate budget to top-tier profit winners.",
-    ],
-    projectedMonthlyProfitLift: 1442.88,
-    projectedMarginLiftPoints: 7.2,
-    trappedCapitalLiberated: 11480,
-    targetModule: "/app/product-profitability-ranking",
-    targetModuleLabel: "Product Profitability Ranking",
-    ctaText: "Review in Profitability Ranking",
-    crossSignals: [
-      { module: "Profit", signal: "-2.7% margin (-$1.50/u)" },
-      { module: "Cost", signal: "COGS $28.00 (+$6.00)" },
-      { module: "Pricing", signal: "Break-even $58.18" },
-      { module: "Competitor", signal: "Rival $54.99" },
-      { module: "Forecasting", signal: "-16% trend, 154d stock" },
-    ],
-    waterfallBefore: {
-      price: 54.99,
-      cogs: 28.0,
-      shipping: 8.5,
-      gateway: 1.89,
-      adSpend: 16.0,
-      returnLoss: 2.1,
-      profit: -1.5,
-      margin: -2.7,
-    },
-    waterfallAfter: {
-      price: 54.99,
-      cogs: 28.0,
-      shipping: 8.5,
-      gateway: 1.89,
-      adSpend: 0,
-      returnLoss: 2.1,
-      profit: 14.5,
-      margin: 26.4,
-    },
-  },
-  {
-    id: "rec-price-demo-1",
-    productId: "demo-1",
-    sku: "CHG-100W",
-    productTitle: "Ultra-Fast USB-C GaN Charger 100W",
-    imageUrl:
-      "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    actionType: "Raise Price",
-    pillar: "PRICE_OPTIMIZATION",
-    pillarLabel: "Pricing Optimization",
-    urgency: "HIGH_LEVERAGE",
-    urgencyLabel: "High Leverage",
-    urgencyTone: "warning",
-    title: "Raise price from $69.99 to $73.89 (+$3.90/unit)",
-    summary:
-      "You are underpriced by $5.00 vs. competitors ($74.99) while carrying a 29.2% net margin. With +12% rising demand (291 units/mo), raising price to $73.89 still undercuts rivals and adds +$1,089/mo.",
-    signals5Pillar: {
-      profit: "29.2% margin ($5,307/mo on $18,197 rev)",
-      cost: "COGS $22.00 (+$3.50 hike), loaded $49.58",
-      pricing: "Retail $69.99 vs break-even $51.06",
-      competitor: "Market Rival $74.99",
-      forecasting: "+12% demand trend (291 units/30d, 39d stock)",
-    },
-    actionSteps: [
-      "Update retail price for CHG-100W from $69.99 to $73.89.",
-      "Monitor conversion rate for 7 days; you remain $1.10 below the competitor ceiling ($74.99).",
-      "Expands net margin from 29.2% to 32.7% (+3.5 pts).",
-    ],
-    projectedMonthlyProfitLift: 1089.5,
-    projectedMarginLiftPoints: 3.5,
-    targetModule: "/app/smart-pricing-advisor",
-    targetModuleLabel: "Smart Pricing Advisor",
-    ctaText: "Apply in Smart Pricing Advisor",
-    crossSignals: [
-      { module: "Profit", signal: "29.2% → 32.7% margin" },
-      { module: "Cost", signal: "Loaded cost $49.58" },
-      { module: "Pricing", signal: "Target $73.89" },
-      { module: "Competitor", signal: "Rival at $74.99" },
-      { module: "Forecasting", signal: "291 units/30d (+12%)" },
-    ],
-    waterfallBefore: {
-      price: 69.99,
-      cogs: 22.0,
-      shipping: 6.5,
-      gateway: 2.33,
-      adSpend: 18.0,
-      returnLoss: 0.75,
-      profit: 20.41,
-      margin: 29.2,
-    },
-    waterfallAfter: {
-      price: 73.89,
-      cogs: 22.0,
-      shipping: 6.5,
-      gateway: 2.44,
-      adSpend: 18.0,
-      returnLoss: 0.75,
-      profit: 24.2,
-      margin: 32.7,
-    },
-  },
-  {
-    id: "rec-supplier-demo-1",
-    productId: "demo-1",
-    sku: "CHG-100W",
-    productTitle: "Ultra-Fast USB-C GaN Charger 100W",
-    imageUrl:
-      "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    actionType: "Renegotiate Supplier",
-    pillar: "SUPPLIER_RENEGOTIATION",
-    pillarLabel: "Supplier Cost Defense",
-    urgency: "CRITICAL_ACTION",
-    urgencyLabel: "Critical Action",
-    urgencyTone: "critical",
-    title: "Renegotiate +$3.50/unit wholesale hike with Shenzhen PowerTech Co.",
-    summary:
-      "Supplier raised COGS from $18.50 to $22.00 (+18.9%), draining $910/mo. Forecast projects 873 units over 90 days—use that PO volume to lock a lower tier rate instead of absorbing the hike.",
-    signals5Pillar: {
-      profit: "29.2% margin ($5,307/mo on $18,197 rev)",
-      cost: "COGS $22.00 (+$3.50 hike), loaded $49.58",
-      pricing: "Retail $69.99 vs break-even $51.06",
-      competitor: "Market Rival $74.99",
-      forecasting: "+12% demand trend (291 units/30d, 39d stock)",
-    },
-    actionSteps: [
-      "Commit to a 90-day Purchase Order of 873 units (based on AI Sales Forecast) to negotiate COGS back toward $18.50.",
-      "Request dual-source quotes if Shenzhen PowerTech Co. refuses to roll back at least 50% of the +$3.50 increase.",
-      "If wholesale stays at $22.00, pair with a $73.49 retail adjustment.",
-    ],
-    negotiationScript:
-      "Hi Shenzhen PowerTech Co., our 90-day demand forecast for Ultra-Fast USB-C GaN Charger 100W (CHG-100W) is 873 units. At the new $22.00 unit cost, our retail margin compresses against the $74.99 market ceiling. If we lock a 873-unit PO commitment today, can you revert our tier price to $18.50?",
-    projectedMonthlyProfitLift: 910,
-    projectedMarginLiftPoints: 5.0,
-    targetModule: "/app/supplier-cost-tracker",
-    targetModuleLabel: "Supplier Cost Tracker",
-    ctaText: "Audit in Supplier Cost Tracker",
-    crossSignals: [
-      { module: "Profit", signal: "29.2% net margin" },
-      { module: "Cost", signal: "+$3.50 COGS creep" },
-      { module: "Pricing", signal: "Retail $69.99" },
-      { module: "Competitor", signal: "Rival $74.99" },
-      { module: "Forecasting", signal: "873 units / 90d PO leverage" },
-    ],
-    waterfallBefore: {
-      price: 69.99,
-      cogs: 22.0,
-      shipping: 6.5,
-      gateway: 2.33,
-      adSpend: 18.0,
-      returnLoss: 0.75,
-      profit: 20.41,
-      margin: 29.2,
-    },
-    waterfallAfter: {
-      price: 69.99,
-      cogs: 18.5,
-      shipping: 6.5,
-      gateway: 2.33,
-      adSpend: 18.0,
-      returnLoss: 0.75,
-      profit: 23.91,
-      margin: 34.2,
-    },
-  },
-];
+const FALLBACK_DEMO_ITEMS = [];
 
 function formatCurrency(value, decimals = 2) {
   const num = Number(value || 0);
@@ -596,7 +409,7 @@ export default function AIBusinessRecommendations({ onNavigate }) {
     } catch {
       setActionBanner({
         tone: "warning",
-        message: "Copy failed — please select and copy the script manually.",
+        message: "Copy failed - please select and copy the script manually.",
       });
     }
   }, []);
@@ -733,12 +546,14 @@ export default function AIBusinessRecommendations({ onNavigate }) {
     return (
       <Page
         title="AI Business Recommendations"
-        subtitle="Turns everything MarginPilot has calculated — Profit, Cost, Pricing, Competitor, and Forecasting — into prioritized actions you can execute right now."
+        subtitle="Turns everything MarginPilot has calculated - Profit, Cost, Pricing, Competitor, and Forecasting - into prioritized actions you can execute right now."
       >
-        <PageLoadingState
-          title="Synthesizing 5-Pillar Business Recommendations..."
-          description="Combining profit margins, cost hikes, pricing floors, competitor benchmarks, and demand forecasts."
-        />
+        <Box paddingInline={{ xs: "400", sm: "0" }}>
+          <PageLoadingState
+            title="Synthesizing 5-Pillar Business Recommendations..."
+            description="Combining profit margins, cost hikes, pricing floors, competitor benchmarks, and demand forecasts."
+          />
+        </Box>
       </Page>
     );
   }
@@ -746,7 +561,7 @@ export default function AIBusinessRecommendations({ onNavigate }) {
   return (
     <Page
       title="AI Business Recommendations"
-      subtitle="Turns everything MarginPilot has calculated — Profit, Cost, Pricing, Competitor, and Forecasting — into prioritized actions you can execute right now."
+      subtitle="Turns everything MarginPilot has calculated - Profit, Cost, Pricing, Competitor, and Forecasting - into prioritized actions you can execute right now."
       secondaryActions={[
         {
           content: "Export Action Plan (CSV)",
@@ -756,405 +571,406 @@ export default function AIBusinessRecommendations({ onNavigate }) {
         },
       ]}
     >
-      <BlockStack gap="500">
-        {backendNotice && (
-          <Banner tone="info" title="Standalone Demo Mode" onDismiss={() => setBackendNotice(null)}>
-            <p>{backendNotice}</p>
-          </Banner>
-        )}
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        <BlockStack gap="500">
+          {backendNotice && (
+            <Banner tone="info" title="Standalone Demo Mode" onDismiss={() => setBackendNotice(null)}>
+              <p>{backendNotice}</p>
+            </Banner>
+          )}
 
-        {actionBanner && (
-          <Banner
-            tone={actionBanner.tone}
-            title={actionBanner.message}
-            onDismiss={() => setActionBanner(null)}
-          />
-        )}
+          {actionBanner && (
+            <Banner
+              tone={actionBanner.tone}
+              title={actionBanner.message}
+              onDismiss={() => setActionBanner(null)}
+            />
+          )}
 
-        {/* 5-Pillar Synthesis Banner */}
-        <Card>
-          <BlockStack gap="300">
-            <InlineStack align="space-between" blockAlign="center" wrap>
-              <InlineStack gap="200" blockAlign="center">
-                <Icon source={LightbulbIcon} tone="info" />
-                <Text as="h2" variant="headingMd">
-                  Full-Picture Decision Engine (No Single-Metric Guesswork)
-                </Text>
-              </InlineStack>
-              <Badge tone="info">5 Pillars Connected</Badge>
-            </InlineStack>
-            <Text as="p" variant="bodySm" tone="subdued">
-              Every recommendation cross-checks all five intelligence modules before suggesting a
-              price hike, supplier renegotiation, discount block, stockout reorder, or SKU sunset.
-            </Text>
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 5 }} gap="200">
-              {[
-                { name: "1. Profit", desc: "Net unit profit, margin %, ad CAC, return loss", tone: "success" },
-                { name: "2. Cost", desc: "COGS, supplier hikes, shipping, gateway, trapped cash", tone: "warning" },
-                { name: "3. Pricing", desc: "Retail vs. break-even floor & max safe discount", tone: "info" },
-                { name: "4. Competitor", desc: "Rival price ceiling, margin gap & stockouts", tone: "attention" },
-                { name: "5. Forecasting", desc: "30/90-day demand velocity & stockout runway", tone: "magic" },
-              ].map((pillar) => (
-                <Box
-                  key={pillar.name}
-                  background="bg-surface-secondary"
-                  padding="250"
-                  borderRadius="200"
-                >
-                  <BlockStack gap="100">
-                    <Badge tone={pillar.tone}>{pillar.name}</Badge>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      {pillar.desc}
-                    </Text>
-                  </BlockStack>
-                </Box>
-              ))}
-            </InlineGrid>
-          </BlockStack>
-        </Card>
-
-        {/* Executive KPI Grid */}
-        <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+          {/* 5-Pillar Synthesis Banner */}
           <Card>
-            <BlockStack gap="100">
-              <Text as="span" variant="bodySm" tone="subdued">
-                Recoverable Monthly Profit
-              </Text>
-              <Text as="p" variant="headingXl" tone="success">
-                +{formatCurrency(metrics.activeMonthlyProfit, 0)}/mo
-              </Text>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                Annualized: +{formatCurrency(metrics.activeAnnualProfit, 0)}/yr
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="100">
-              <Text as="span" variant="bodySm" tone="subdued">
-                Critical Actions Pending
-              </Text>
-              <InlineStack gap="200" blockAlign="center">
-                <Text
-                  as="p"
-                  variant="headingXl"
-                  tone={metrics.activeCritical > 0 ? "critical" : "success"}
-                >
-                  {metrics.activeCritical}
-                </Text>
-                {metrics.activeCritical > 0 && <Badge tone="critical">Immediate</Badge>}
-              </InlineStack>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                {metrics.activeHighLeverage} high-leverage · {metrics.activeGrowth} growth
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="100">
-              <Text as="span" variant="bodySm" tone="subdued">
-                Trapped Capital & Margin Lift
-              </Text>
-              <Text as="p" variant="headingXl">
-                {formatCurrency(metrics.activeTrappedCapital, 0)}
-              </Text>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                Avg. projected lift: +{metrics.avgMarginLift} margin pts
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="150">
-              <InlineStack align="space-between">
-                <Text as="span" variant="bodySm" tone="subdued">
-                  Execution Progress
-                </Text>
-                <Text as="span" variant="bodySm" fontWeight="semibold">
-                  {metrics.completionPct}%
-                </Text>
-              </InlineStack>
-              <ProgressBar progress={metrics.completionPct} tone="success" size="small" />
-              <Text as="span" variant="bodyXs" tone="subdued">
-                {metrics.doneCount} completed (+{formatCurrency(metrics.capturedMonthlyProfit, 0)}
-                /mo captured)
-              </Text>
-            </BlockStack>
-          </Card>
-        </InlineGrid>
-
-        {/* Filter & Tab Controls */}
-        <Card padding="0">
-          <Tabs
-            tabs={tabs}
-            selected={selectedTab}
-            onSelect={(idx) => {
-              setSelectedTab(idx);
-              setPage(1);
-            }}
-          />
-          <Divider />
-          <Box padding="400">
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-              <TextField
-                label="Search recommendations"
-                labelHidden
-                placeholder="Search SKU, product, or action..."
-                value={searchQuery}
-                onChange={(val) => {
-                  setSearchQuery(val);
-                  setPage(1);
-                }}
-                prefix={<Icon source={SearchIcon} />}
-                clearButton
-                onClearButtonClick={() => {
-                  setSearchQuery("");
-                  setPage(1);
-                }}
-                autoComplete="off"
-              />
-              <Select
-                label="Urgency"
-                labelHidden
-                options={URGENCY_OPTIONS}
-                value={urgencyFilter}
-                onChange={(val) => {
-                  setUrgencyFilter(val);
-                  setPage(1);
-                }}
-              />
-              <Select
-                label="Action Type"
-                labelHidden
-                options={ACTION_TYPE_OPTIONS}
-                value={actionTypeFilter}
-                onChange={(val) => {
-                  setActionTypeFilter(val);
-                  setPage(1);
-                }}
-              />
-              <Select
-                label="Sort by"
-                labelHidden
-                options={SORT_OPTIONS}
-                value={sortBy}
-                onChange={setSortBy}
-              />
-            </InlineGrid>
-          </Box>
-        </Card>
-
-        {/* Recommendation Cards List */}
-        {paginatedItems.length === 0 ? (
-          <Card>
-            <EmptyState
-              heading="No recommendations match your current filters"
-              image=""
-              action={{
-                content: "Reset Filters",
-                onAction: () => {
-                  setSearchQuery("");
-                  setUrgencyFilter("ALL");
-                  setActionTypeFilter("ALL");
-                  setSelectedTab(3);
-                  setPage(1);
-                },
-              }}
-            >
-              <p>
-                Try switching tabs or clearing your search and urgency filters to view all
-                synthesized profitability actions.
-              </p>
-            </EmptyState>
-          </Card>
-        ) : (
-          <BlockStack gap="400">
-            {paginatedItems.map((rec) => {
-              const currentStatus = stateMap[rec.id];
-              const isDone = currentStatus === "done";
-              const isDismissed = currentStatus === "dismissed";
-
-              return (
-                <Card key={rec.id}>
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="start" gap="400" wrap>
-                      <InlineStack gap="300" blockAlign="start" wrap={false}>
-                        <Thumbnail
-                          source={rec.imageUrl || ProductIcon}
-                          alt={rec.productTitle || rec.title}
-                          size="medium"
-                        />
-                        <BlockStack gap="150">
-                          <InlineStack gap="150" wrap>
-                            <Badge tone={rec.urgencyTone || "info"}>
-                              {rec.urgencyLabel || rec.urgency}
-                            </Badge>
-                            <Badge tone="info">{rec.actionType}</Badge>
-                            {rec.sku && <Badge>{`SKU: ${rec.sku}`}</Badge>}
-                            {isDone && (
-                              <Badge tone="success" icon={CheckIcon}>
-                                Completed
-                              </Badge>
-                            )}
-                            {isDismissed && <Badge tone="subdued">Dismissed</Badge>}
-                          </InlineStack>
-                          <Text as="h3" variant="headingMd">
-                            {rec.title}
-                          </Text>
-                          <Text as="span" variant="bodySm" tone="subdued">
-                            {rec.productTitle} · {rec.pillarLabel}
-                          </Text>
-                        </BlockStack>
-                      </InlineStack>
-
-                      <Box
-                        background="bg-surface-secondary"
-                        padding="250"
-                        borderRadius="200"
-                        minWidth="170px"
-                      >
-                        <BlockStack gap="050" inlineAlign="end">
-                          <Text as="span" variant="bodyXs" tone="subdued">
-                            Projected Profit Lift
-                          </Text>
-                          <Text as="p" variant="headingLg" tone="success">
-                            +{formatCurrency(rec.projectedMonthlyProfitLift, 0)}/mo
-                          </Text>
-                          <Text as="span" variant="bodyXs" tone="subdued">
-                            +{Number(rec.projectedMarginLiftPoints || 0).toFixed(1)} margin pts
-                            {rec.trappedCapitalLiberated
-                              ? ` · ${formatCurrency(rec.trappedCapitalLiberated, 0)} cash`
-                              : ""}
-                          </Text>
-                        </BlockStack>
-                      </Box>
-                    </InlineStack>
-
-                    <Text as="p" variant="bodyMd">
-                      {rec.summary}
-                    </Text>
-
-                    <PillarSignalsRow
-                      signals5Pillar={rec.signals5Pillar}
-                      crossSignals={rec.crossSignals}
-                    />
-
-                    <WaterfallComparison
-                      before={rec.waterfallBefore}
-                      after={rec.waterfallAfter}
-                    />
-
-                    {Array.isArray(rec.actionSteps) && rec.actionSteps.length > 0 && (
-                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                        <BlockStack gap="150">
-                          <InlineStack gap="150" blockAlign="center">
-                            <Icon source={ShieldCheckMarkIcon} tone="success" />
-                            <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
-                              RECOMMENDED EXECUTION STEPS
-                            </Text>
-                          </InlineStack>
-                          <BlockStack gap="100">
-                            {rec.actionSteps.map((step, idx) => (
-                              <Text key={idx} as="p" variant="bodySm">
-                                {`${idx + 1}. ${step}`}
-                              </Text>
-                            ))}
-                          </BlockStack>
-                        </BlockStack>
-                      </Box>
-                    )}
-
-                    {rec.negotiationScript && (
-                      <Banner
-                        tone="info"
-                        title="Ready-to-send Supplier Negotiation Script"
-                        action={{
-                          content: "Copy Script",
-                          onAction: () => handleCopyScript(rec.negotiationScript),
-                        }}
-                      >
-                        <p>{rec.negotiationScript}</p>
-                      </Banner>
-                    )}
-
-                    <Divider />
-
-                    <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                      <InlineStack gap="200" wrap>
-                        {rec.targetModule && (
-                          <Button
-                            variant="primary"
-                            icon={ArrowRightIcon}
-                            onClick={() => handleNavigateModule(rec.targetModule)}
-                          >
-                            {rec.ctaText || `Open ${rec.targetModuleLabel}`}
-                          </Button>
-                        )}
-                        <Button icon={InfoIcon} onClick={() => setInspectRec(rec)}>
-                          Full Breakdown
-                        </Button>
-                      </InlineStack>
-
-                      <InlineStack gap="200">
-                        {isDone ? (
-                          <Button onClick={() => handleUpdateState(rec.id, null)}>
-                            Reopen Action
-                          </Button>
-                        ) : (
-                          <Button
-                            tone="success"
-                            icon={CheckIcon}
-                            onClick={() => handleUpdateState(rec.id, "done")}
-                          >
-                            Mark as Done
-                          </Button>
-                        )}
-
-                        {isDismissed ? (
-                          <Button onClick={() => handleUpdateState(rec.id, null)}>Restore</Button>
-                        ) : (
-                          <Button
-                            tone="critical"
-                            variant="tertiary"
-                            onClick={() => handleUpdateState(rec.id, "dismissed")}
-                          >
-                            Dismiss
-                          </Button>
-                        )}
-                      </InlineStack>
-                    </InlineStack>
-                  </BlockStack>
-                </Card>
-              );
-            })}
-
-            {totalPages > 1 && (
-              <Card padding="300">
-                <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    Showing {startIndex + 1}-{Math.min(currentPage * PAGE_SIZE, totalItems)} of{" "}
-                    {totalItems}
+            <BlockStack gap="300">
+              <InlineStack align="space-between" blockAlign="center" wrap>
+                <InlineStack gap="200" blockAlign="center">
+                  <Icon source={LightbulbIcon} tone="info" />
+                  <Text as="h2" variant="headingMd">
+                    Full-Picture Decision Engine (No Single-Metric Guesswork)
                   </Text>
-                  <Pagination
-                    hasPrevious={currentPage > 1}
-                    onPrevious={() => setPage(currentPage - 1)}
-                    hasNext={currentPage < totalPages}
-                    onNext={() => setPage(currentPage + 1)}
-                    accessibilityLabels={{ previous: "Previous page", next: "Next page" }}
-                  />
                 </InlineStack>
-              </Card>
-            )}
-          </BlockStack>
-        )}
+                <Badge tone="info">5 Pillars Connected</Badge>
+              </InlineStack>
+              <Text as="p" variant="bodySm" tone="subdued">
+                Every recommendation cross-checks all five intelligence modules before suggesting a
+                price hike, supplier renegotiation, discount block, stockout reorder, or SKU sunset.
+              </Text>
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 5 }} gap="200">
+                {[
+                  { name: "1. Profit", desc: "Net unit profit, margin %, ad CAC, return loss", tone: "success" },
+                  { name: "2. Cost", desc: "COGS, supplier hikes, shipping, gateway, trapped cash", tone: "warning" },
+                  { name: "3. Pricing", desc: "Retail vs. break-even floor & max safe discount", tone: "info" },
+                  { name: "4. Competitor", desc: "Rival price ceiling, margin gap & stockouts", tone: "attention" },
+                  { name: "5. Forecasting", desc: "30/90-day demand velocity & stockout runway", tone: "magic" },
+                ].map((pillar) => (
+                  <Box
+                    key={pillar.name}
+                    background="bg-surface-secondary"
+                    padding="250"
+                    borderRadius="200"
+                  >
+                    <BlockStack gap="100">
+                      <Badge tone={pillar.tone}>{pillar.name}</Badge>
+                      <Text as="p" variant="bodyXs" tone="subdued">
+                        {pillar.desc}
+                      </Text>
+                    </BlockStack>
+                  </Box>
+                ))}
+              </InlineGrid>
+            </BlockStack>
+          </Card>
 
-        <Modal
-          open={Boolean(inspectRec)}
-          onClose={() => setInspectRec(null)}
-          title={inspectRec ? `${inspectRec.actionType}: ${inspectRec.productTitle}` : ""}
-          primaryAction={
-            inspectRec?.targetModule
-              ? {
+          {/* Executive KPI Grid */}
+          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+            <Card>
+              <BlockStack gap="100">
+                <Text as="span" variant="bodySm" tone="subdued">
+                  Recoverable Monthly Profit
+                </Text>
+                <Text as="p" variant="headingXl" tone="success">
+                  +{formatCurrency(metrics.activeMonthlyProfit, 0)}/mo
+                </Text>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  Annualized: +{formatCurrency(metrics.activeAnnualProfit, 0)}/yr
+                </Text>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="100">
+                <Text as="span" variant="bodySm" tone="subdued">
+                  Critical Actions Pending
+                </Text>
+                <InlineStack gap="200" blockAlign="center">
+                  <Text
+                    as="p"
+                    variant="headingXl"
+                    tone={metrics.activeCritical > 0 ? "critical" : "success"}
+                  >
+                    {metrics.activeCritical}
+                  </Text>
+                  {metrics.activeCritical > 0 && <Badge tone="critical">Immediate</Badge>}
+                </InlineStack>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  {metrics.activeHighLeverage} high-leverage · {metrics.activeGrowth} growth
+                </Text>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="100">
+                <Text as="span" variant="bodySm" tone="subdued">
+                  Trapped Capital & Margin Lift
+                </Text>
+                <Text as="p" variant="headingXl">
+                  {formatCurrency(metrics.activeTrappedCapital, 0)}
+                </Text>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  Avg. projected lift: +{metrics.avgMarginLift} margin pts
+                </Text>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="150">
+                <InlineStack align="space-between">
+                  <Text as="span" variant="bodySm" tone="subdued">
+                    Execution Progress
+                  </Text>
+                  <Text as="span" variant="bodySm" fontWeight="semibold">
+                    {metrics.completionPct}%
+                  </Text>
+                </InlineStack>
+                <ProgressBar progress={metrics.completionPct} tone="success" size="small" />
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  {metrics.doneCount} completed (+{formatCurrency(metrics.capturedMonthlyProfit, 0)}
+                  /mo captured)
+                </Text>
+              </BlockStack>
+            </Card>
+          </InlineGrid>
+
+          {/* Filter & Tab Controls */}
+          <Card padding="0">
+            <Tabs
+              tabs={tabs}
+              selected={selectedTab}
+              onSelect={(idx) => {
+                setSelectedTab(idx);
+                setPage(1);
+              }}
+            />
+            <Divider />
+            <Box padding="400">
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                <TextField
+                  label="Search recommendations"
+                  labelHidden
+                  placeholder="Search SKU, product, or action..."
+                  value={searchQuery}
+                  onChange={(val) => {
+                    setSearchQuery(val);
+                    setPage(1);
+                  }}
+                  prefix={<Icon source={SearchIcon} />}
+                  clearButton
+                  onClearButtonClick={() => {
+                    setSearchQuery("");
+                    setPage(1);
+                  }}
+                  autoComplete="off"
+                />
+                <Select
+                  label="Urgency"
+                  labelHidden
+                  options={URGENCY_OPTIONS}
+                  value={urgencyFilter}
+                  onChange={(val) => {
+                    setUrgencyFilter(val);
+                    setPage(1);
+                  }}
+                />
+                <Select
+                  label="Action Type"
+                  labelHidden
+                  options={ACTION_TYPE_OPTIONS}
+                  value={actionTypeFilter}
+                  onChange={(val) => {
+                    setActionTypeFilter(val);
+                    setPage(1);
+                  }}
+                />
+                <Select
+                  label="Sort by"
+                  labelHidden
+                  options={SORT_OPTIONS}
+                  value={sortBy}
+                  onChange={setSortBy}
+                />
+              </InlineGrid>
+            </Box>
+          </Card>
+
+          {/* Recommendation Cards List */}
+          {paginatedItems.length === 0 ? (
+            <Card>
+              <EmptyState
+                heading="No recommendations match your current filters"
+                image=""
+                action={{
+                  content: "Reset Filters",
+                  onAction: () => {
+                    setSearchQuery("");
+                    setUrgencyFilter("ALL");
+                    setActionTypeFilter("ALL");
+                    setSelectedTab(3);
+                    setPage(1);
+                  },
+                }}
+              >
+                <p>
+                  Try switching tabs or clearing your search and urgency filters to view all
+                  synthesized profitability actions.
+                </p>
+              </EmptyState>
+            </Card>
+          ) : (
+            <BlockStack gap="400">
+              {paginatedItems.map((rec) => {
+                const currentStatus = stateMap[rec.id];
+                const isDone = currentStatus === "done";
+                const isDismissed = currentStatus === "dismissed";
+
+                return (
+                  <Card key={rec.id}>
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="start" gap="400" wrap>
+                        <InlineStack gap="300" blockAlign="start" wrap={false}>
+                          <Thumbnail
+                            source={rec.imageUrl || ProductIcon}
+                            alt={rec.productTitle || rec.title}
+                            size="medium"
+                          />
+                          <BlockStack gap="150">
+                            <InlineStack gap="150" wrap>
+                              <Badge tone={rec.urgencyTone || "info"}>
+                                {rec.urgencyLabel || rec.urgency}
+                              </Badge>
+                              <Badge tone="info">{rec.actionType}</Badge>
+                              {rec.sku && <Badge>{`SKU: ${rec.sku}`}</Badge>}
+                              {isDone && (
+                                <Badge tone="success" icon={CheckIcon}>
+                                  Completed
+                                </Badge>
+                              )}
+                              {isDismissed && <Badge tone="subdued">Dismissed</Badge>}
+                            </InlineStack>
+                            <Text as="h3" variant="headingMd">
+                              {rec.title}
+                            </Text>
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {rec.productTitle} · {rec.pillarLabel}
+                            </Text>
+                          </BlockStack>
+                        </InlineStack>
+
+                        <Box
+                          background="bg-surface-secondary"
+                          padding="250"
+                          borderRadius="200"
+                          minWidth="170px"
+                        >
+                          <BlockStack gap="050" inlineAlign="end">
+                            <Text as="span" variant="bodyXs" tone="subdued">
+                              Projected Profit Lift
+                            </Text>
+                            <Text as="p" variant="headingLg" tone="success">
+                              +{formatCurrency(rec.projectedMonthlyProfitLift, 0)}/mo
+                            </Text>
+                            <Text as="span" variant="bodyXs" tone="subdued">
+                              +{Number(rec.projectedMarginLiftPoints || 0).toFixed(1)} margin pts
+                              {rec.trappedCapitalLiberated
+                                ? ` · ${formatCurrency(rec.trappedCapitalLiberated, 0)} cash`
+                                : ""}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </InlineStack>
+
+                      <Text as="p" variant="bodyMd">
+                        {rec.summary}
+                      </Text>
+
+                      <PillarSignalsRow
+                        signals5Pillar={rec.signals5Pillar}
+                        crossSignals={rec.crossSignals}
+                      />
+
+                      <WaterfallComparison
+                        before={rec.waterfallBefore}
+                        after={rec.waterfallAfter}
+                      />
+
+                      {Array.isArray(rec.actionSteps) && rec.actionSteps.length > 0 && (
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="150">
+                            <InlineStack gap="150" blockAlign="center">
+                              <Icon source={ShieldCheckMarkIcon} tone="success" />
+                              <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
+                                RECOMMENDED EXECUTION STEPS
+                              </Text>
+                            </InlineStack>
+                            <BlockStack gap="100">
+                              {rec.actionSteps.map((step, idx) => (
+                                <Text key={idx} as="p" variant="bodySm">
+                                  {`${idx + 1}. ${step}`}
+                                </Text>
+                              ))}
+                            </BlockStack>
+                          </BlockStack>
+                        </Box>
+                      )}
+
+                      {rec.negotiationScript && (
+                        <Banner
+                          tone="info"
+                          title="Ready-to-send Supplier Negotiation Script"
+                          action={{
+                            content: "Copy Script",
+                            onAction: () => handleCopyScript(rec.negotiationScript),
+                          }}
+                        >
+                          <p>{rec.negotiationScript}</p>
+                        </Banner>
+                      )}
+
+                      <Divider />
+
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                        <InlineStack gap="200" wrap>
+                          {rec.targetModule && (
+                            <Button
+                              variant="primary"
+                              icon={ArrowRightIcon}
+                              onClick={() => handleNavigateModule(rec.targetModule)}
+                            >
+                              {rec.ctaText || `Open ${rec.targetModuleLabel}`}
+                            </Button>
+                          )}
+                          <Button icon={InfoIcon} onClick={() => setInspectRec(rec)}>
+                            Full Breakdown
+                          </Button>
+                        </InlineStack>
+
+                        <InlineStack gap="200">
+                          {isDone ? (
+                            <Button onClick={() => handleUpdateState(rec.id, null)}>
+                              Reopen Action
+                            </Button>
+                          ) : (
+                            <Button
+                              tone="success"
+                              icon={CheckIcon}
+                              onClick={() => handleUpdateState(rec.id, "done")}
+                            >
+                              Mark as Done
+                            </Button>
+                          )}
+
+                          {isDismissed ? (
+                            <Button onClick={() => handleUpdateState(rec.id, null)}>Restore</Button>
+                          ) : (
+                            <Button
+                              tone="critical"
+                              variant="tertiary"
+                              onClick={() => handleUpdateState(rec.id, "dismissed")}
+                            >
+                              Dismiss
+                            </Button>
+                          )}
+                        </InlineStack>
+                      </InlineStack>
+                    </BlockStack>
+                  </Card>
+                );
+              })}
+
+              {totalPages > 1 && (
+                <Card padding="300">
+                  <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      Showing {startIndex + 1}-{Math.min(currentPage * PAGE_SIZE, totalItems)} of{" "}
+                      {totalItems}
+                    </Text>
+                    <Pagination
+                      hasPrevious={currentPage > 1}
+                      onPrevious={() => setPage(currentPage - 1)}
+                      hasNext={currentPage < totalPages}
+                      onNext={() => setPage(currentPage + 1)}
+                      accessibilityLabels={{ previous: "Previous page", next: "Next page" }}
+                    />
+                  </InlineStack>
+                </Card>
+              )}
+            </BlockStack>
+          )}
+
+          <Modal
+            open={Boolean(inspectRec)}
+            onClose={() => setInspectRec(null)}
+            title={inspectRec ? `${inspectRec.actionType}: ${inspectRec.productTitle}` : ""}
+            primaryAction={
+              inspectRec?.targetModule
+                ? {
                   content: inspectRec.ctaText || "Open Target Module",
                   onAction: () => {
                     const target = inspectRec.targetModule;
@@ -1162,89 +978,92 @@ export default function AIBusinessRecommendations({ onNavigate }) {
                     handleNavigateModule(target);
                   },
                 }
-              : undefined
-          }
-          secondaryActions={[{ content: "Close", onAction: () => setInspectRec(null) }]}
-          size="large"
-        >
-          {inspectRec && (
-            <Modal.Section>
-              <BlockStack gap="400">
-                <InlineStack gap="200" wrap>
-                  <Badge tone={inspectRec.urgencyTone || "info"}>
-                    {inspectRec.urgencyLabel}
-                  </Badge>
-                  <Badge>{`SKU: ${inspectRec.sku}`}</Badge>
-                  <Badge tone="success">
-                    {`+${formatCurrency(inspectRec.projectedMonthlyProfitLift, 0)}/mo`}
-                  </Badge>
-                </InlineStack>
+                : undefined
+            }
+            secondaryActions={[{ content: "Close", onAction: () => setInspectRec(null) }]}
+            size="large"
+          >
+            {inspectRec && (
+              <Modal.Section>
+                <Box paddingInline={{ xs: "300", sm: "0" }}>
+                <BlockStack gap="400">
+                  <InlineStack gap="200" wrap>
+                    <Badge tone={inspectRec.urgencyTone || "info"}>
+                      {inspectRec.urgencyLabel}
+                    </Badge>
+                    <Badge>{`SKU: ${inspectRec.sku}`}</Badge>
+                    <Badge tone="success">
+                      {`+${formatCurrency(inspectRec.projectedMonthlyProfitLift, 0)}/mo`}
+                    </Badge>
+                  </InlineStack>
 
-                <Text as="p" variant="bodyMd">
-                  {inspectRec.summary}
-                </Text>
+                  <Text as="p" variant="bodyMd">
+                    {inspectRec.summary}
+                  </Text>
 
-                <PillarSignalsRow
-                  signals5Pillar={inspectRec.signals5Pillar}
-                  crossSignals={inspectRec.crossSignals}
-                />
+                  <PillarSignalsRow
+                    signals5Pillar={inspectRec.signals5Pillar}
+                    crossSignals={inspectRec.crossSignals}
+                  />
 
-                <WaterfallComparison
-                  before={inspectRec.waterfallBefore}
-                  after={inspectRec.waterfallAfter}
-                />
+                  <WaterfallComparison
+                    before={inspectRec.waterfallBefore}
+                    after={inspectRec.waterfallAfter}
+                  />
 
-                {inspectRec.salesComparison && (
-                  <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                    <BlockStack gap="200">
-                      <InlineStack gap="150" blockAlign="center">
-                        <Icon source={AlertTriangleIcon} tone="warning" />
-                        <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
-                          COMPETITOR REVENUE & PROFIT BENCHMARK
-                        </Text>
-                      </InlineStack>
-                      <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                        <Box background="bg-surface" padding="250" borderRadius="150">
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">
-                              YOUR STORE
-                            </Text>
-                            <Text as="p" variant="bodySm" fontWeight="semibold">
-                              {inspectRec.salesComparison.ourUnits} units/mo ·{" "}
-                              {formatCurrency(inspectRec.salesComparison.ourRevenue, 0)} rev
-                            </Text>
-                            <Text as="p" variant="bodyXs">
-                              Net Profit: {formatCurrency(inspectRec.salesComparison.ourProfit, 0)}
-                              /mo ({inspectRec.salesComparison.ourMargin}%)
-                            </Text>
-                          </BlockStack>
-                        </Box>
-                        <Box background="bg-surface" padding="250" borderRadius="150">
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">
-                              {inspectRec.salesComparison.compName?.toUpperCase()} (EST.)
-                            </Text>
-                            <Text as="p" variant="bodySm" fontWeight="semibold">
-                              {inspectRec.salesComparison.compUnits} units/mo @{" "}
-                              {formatCurrency(inspectRec.salesComparison.compPrice)} ·{" "}
-                              {formatCurrency(inspectRec.salesComparison.compRevenue, 0)} rev
-                            </Text>
-                            <Text as="p" variant="bodyXs">
-                              Net Profit:{" "}
-                              {formatCurrency(inspectRec.salesComparison.compProfit, 0)}/mo (
-                              {inspectRec.salesComparison.compMargin}%)
-                            </Text>
-                          </BlockStack>
-                        </Box>
-                      </InlineGrid>
-                    </BlockStack>
-                  </Box>
-                )}
-              </BlockStack>
-            </Modal.Section>
-          )}
-        </Modal>
-      </BlockStack>
+                  {inspectRec.salesComparison && (
+                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                      <BlockStack gap="200">
+                        <InlineStack gap="150" blockAlign="center">
+                          <Icon source={AlertTriangleIcon} tone="warning" />
+                          <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
+                            COMPETITOR REVENUE & PROFIT BENCHMARK
+                          </Text>
+                        </InlineStack>
+                        <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                          <Box background="bg-surface" padding="250" borderRadius="150">
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                YOUR STORE
+                              </Text>
+                              <Text as="p" variant="bodySm" fontWeight="semibold">
+                                {inspectRec.salesComparison.ourUnits} units/mo ·{" "}
+                                {formatCurrency(inspectRec.salesComparison.ourRevenue, 0)} rev
+                              </Text>
+                              <Text as="p" variant="bodyXs">
+                                Net Profit: {formatCurrency(inspectRec.salesComparison.ourProfit, 0)}
+                                /mo ({inspectRec.salesComparison.ourMargin}%)
+                              </Text>
+                            </BlockStack>
+                          </Box>
+                          <Box background="bg-surface" padding="250" borderRadius="150">
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                {inspectRec.salesComparison.compName?.toUpperCase()} (EST.)
+                              </Text>
+                              <Text as="p" variant="bodySm" fontWeight="semibold">
+                                {inspectRec.salesComparison.compUnits} units/mo @{" "}
+                                {formatCurrency(inspectRec.salesComparison.compPrice)} ·{" "}
+                                {formatCurrency(inspectRec.salesComparison.compRevenue, 0)} rev
+                              </Text>
+                              <Text as="p" variant="bodyXs">
+                                Net Profit:{" "}
+                                {formatCurrency(inspectRec.salesComparison.compProfit, 0)}/mo (
+                                {inspectRec.salesComparison.compMargin}%)
+                              </Text>
+                            </BlockStack>
+                          </Box>
+                        </InlineGrid>
+                      </BlockStack>
+                    </Box>
+                  )}
+                </BlockStack>
+                </Box>
+              </Modal.Section>
+            )}
+          </Modal>
+        </BlockStack>
+      </Box>
     </Page>
   );
 }

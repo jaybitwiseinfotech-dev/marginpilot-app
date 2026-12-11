@@ -445,10 +445,12 @@ export default function Dashboard({ onNavigate }) {
   if (loading) {
     return (
       <Page title="Dashboard" fullWidth>
-        <PageLoadingState
-          title="Loading MarginPilot Dashboard..."
-          description="Syncing store profit metrics, cost breakdown, and live app activity."
-        />
+        <Box paddingInline={{ xs: "400", sm: "0" }}>
+          <PageLoadingState
+            title="Loading MarginPilot Dashboard..."
+            description="Syncing store profit metrics, cost breakdown, and live app activity."
+          />
+        </Box>
       </Page>
     );
   }
@@ -489,7 +491,8 @@ export default function Dashboard({ onNavigate }) {
       ]}
       fullWidth
     >
-      <BlockStack gap="500">
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        <BlockStack gap="500">
         {/* Date Range Toolbar */}
         <InlineStack align="end">
           <ButtonGroup variant="segmented">
@@ -933,6 +936,7 @@ export default function Dashboard({ onNavigate }) {
           </BlockStack>
         </Card>
       </BlockStack>
+      </Box>
     </Page>
   );
 }

@@ -352,150 +352,6 @@ export default function SupplierCostTrackerPage() {
     });
   };
 
-  // Default demo products based on extracted_doc
-  const defaultDemoSupplierData = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        category: "Electronics",
-        supplierName: "Shenzhen PowerTech Co.",
-        supplierLeadTimeDays: 14,
-        minimumOrderQty: 100,
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        previousCost: 18.5,
-        currentCost: 22.0,
-        shippingCost: 6.5,
-        gatewayFee: 2.33,
-        adSpendPerUnit: 18.0,
-        returnLoss: 0.75,
-        monthlyVolume: 260,
-        competitorBenchmarkCost: 24.0,
-        history: [
-          { date: "2026-03-10", cost: 18.5, note: "Spring Bulk Order PO-1049" },
-          { date: "2026-09-01", cost: 22.0, note: "Semiconductor & GaN raw material price increase (+18.9%)" },
-        ],
-      },
-      {
-        productId: "demo-2",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        category: "Accessories",
-        supplierName: "Dongguan Opto Electronics",
-        supplierLeadTimeDays: 21,
-        minimumOrderQty: 50,
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        previousCost: 22.0,
-        currentCost: 28.0,
-        shippingCost: 8.5,
-        gatewayFee: 1.89,
-        adSpendPerUnit: 14.0,
-        returnLoss: 1.2,
-        monthlyVolume: 80,
-        competitorBenchmarkCost: 26.0,
-        history: [
-          { date: "2026-02-14", cost: 22.0, note: "Initial production batch PO-890" },
-          { date: "2026-08-15", cost: 28.0, note: "Aluminum casing and LED chip price revision (+27.3%)" },
-        ],
-      },
-      {
-        productId: "demo-3",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        category: "Office",
-        supplierName: "Hangzhou Craftsmen Ltd.",
-        supplierLeadTimeDays: 10,
-        minimumOrderQty: 150,
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        previousCost: 11.0,
-        currentCost: 12.0,
-        shippingCost: 6.2,
-        gatewayFee: 1.31,
-        adSpendPerUnit: 8.0,
-        returnLoss: 0.3,
-        monthlyVolume: 120,
-        competitorBenchmarkCost: 13.0,
-        history: [
-          { date: "2026-05-01", cost: 11.0, note: "Volume contract PO-202" },
-          { date: "2026-10-10", cost: 12.0, note: "Packaging box and polyurethane cost adjustment (+9.1%)" },
-        ],
-      },
-      {
-        productId: "demo-4",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        category: "Accessories",
-        supplierName: "Suzhou Precision Metals",
-        supplierLeadTimeDays: 15,
-        minimumOrderQty: 80,
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        previousCost: 18.5,
-        currentCost: 18.5,
-        shippingCost: 5.5,
-        gatewayFee: 1.75,
-        adSpendPerUnit: 7.2,
-        returnLoss: 0.24,
-        monthlyVolume: 155,
-        competitorBenchmarkCost: 19.0,
-        history: [
-          { date: "2026-04-12", cost: 18.5, note: "Annual locked contract PO-310 (Stable price)" },
-        ],
-      },
-      {
-        productId: "demo-5",
-        title: "Mechanical Ergonomic Split Keyboard",
-        sku: "KEY-MECH-01",
-        category: "Electronics",
-        supplierName: "KeyPro Technology Co.",
-        supplierLeadTimeDays: 30,
-        minimumOrderQty: 40,
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        previousCost: 38.0,
-        currentCost: 42.0,
-        shippingCost: 8.5,
-        gatewayFee: 4.07,
-        adSpendPerUnit: 14.5,
-        returnLoss: 0.45,
-        monthlyVolume: 140,
-        competitorBenchmarkCost: 45.0,
-        history: [
-          { date: "2026-01-20", cost: 38.0, note: "Master PO-500" },
-          { date: "2026-07-22", cost: 42.0, note: "Cherry MX compatible switch cost adjustment (+10.5%)" },
-        ],
-      },
-      {
-        productId: "demo-6",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        category: "Accessories",
-        supplierName: "Shenzhen Wire & Cable",
-        supplierLeadTimeDays: 7,
-        minimumOrderQty: 300,
-        imageUrl: "",
-        salePrice: 24.99,
-        previousCost: 7.5,
-        currentCost: 6.8,
-        shippingCost: 3.8,
-        gatewayFee: 1.02,
-        adSpendPerUnit: 4.8,
-        returnLoss: 0.12,
-        monthlyVolume: 200,
-        competitorBenchmarkCost: 7.0,
-        history: [
-          { date: "2026-03-01", cost: 7.5, note: "Initial order PO-110" },
-          { date: "2026-09-15", cost: 6.8, note: "Volume tier discount achieved (-9.3% cost reduction!)" },
-        ],
-      },
-    ],
-    []
-  );
-
   // Compute Raw Catalog
   const savedProfiles = useMemo(
     () =>
@@ -536,17 +392,12 @@ export default function SupplierCostTrackerPage() {
             (sum, p) => sum + (p.variants?.nodes?.length > 0 ? p.variants.nodes.length : 1),
             0
           )
-          : defaultDemoSupplierData.length;
+          : 0;
 
-    const compCount =
-      competitorEntriesCount > 0
-        ? competitorEntriesCount
-        : savedProfiles.length > 0 || shopifyProducts.length > 0
-          ? 0
-          : defaultDemoSupplierData.length;
+    const compCount = competitorEntriesCount;
 
     return { merchantTabCount: merchCount, competitorTabCount: compCount };
-  }, [savedProfiles, competitorEntriesCount, shopifyProducts, defaultDemoSupplierData]);
+  }, [savedProfiles, competitorEntriesCount, shopifyProducts]);
 
   const tabs = [
     {
@@ -632,18 +483,7 @@ export default function SupplierCostTrackerPage() {
         });
       }
 
-      if (savedProfiles.length > 0 || shopifyProducts.length > 0) {
-        return [];
-      }
-
-      return defaultDemoSupplierData.map((p) => ({
-        ...p,
-        productId: `comp-${p.productId}`,
-        title: `${p.title} (Industry Benchmark)`,
-        supplierName: "Industry OEM / Market Avg",
-        currentCost: p.competitorBenchmarkCost || Number((p.currentCost * 1.05).toFixed(2)),
-        previousCost: Number((p.previousCost * 1.02).toFixed(2)),
-      }));
+      return [];
     }
 
     let baseList = [];
@@ -745,8 +585,6 @@ export default function SupplierCostTrackerPage() {
           };
         });
       });
-    } else {
-      baseList = defaultDemoSupplierData;
     }
 
     return baseList;
@@ -755,7 +593,6 @@ export default function SupplierCostTrackerPage() {
     savedProfiles,
     competitorSaved,
     shopifyProducts,
-    defaultDemoSupplierData,
     hiddenCostSummary,
   ]);
 
@@ -1019,1094 +856,1098 @@ export default function SupplierCostTrackerPage() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Supplier Cost Tracker..."
-          description="Auditing wholesale COGS revisions, vendor drift, and inflation impact."
-        />
-      ) : (
-        <>
-          <BlockStack gap="400">
-            {/* Top 4 KPI Metrics */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Tracked Monthly COGS Pool
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold">
-                    ${portfolioSummary.currentTotalCogs.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                  </Text>
-                  <InlineStack gap="100" align="start">
-                    <Text
-                      as="span"
-                      variant="bodySm"
-                      tone={portfolioSummary.totalCogsDiff > 0 ? "critical" : "success"}
-                      fontWeight="semibold"
-                    >
-                      {portfolioSummary.totalCogsDiff >= 0 ? `+$${portfolioSummary.totalCogsDiff.toLocaleString()}` : `-$${Math.abs(portfolioSummary.totalCogsDiff).toLocaleString()}`} ({portfolioSummary.overallCogsInflationPercent >= 0 ? `+${portfolioSummary.overallCogsInflationPercent}%` : `${portfolioSummary.overallCogsInflationPercent}%`})
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Supplier Cost Tracker..."
+            description="Auditing wholesale COGS revisions, vendor drift, and inflation impact."
+          />
+        ) : (
+          <>
+            <BlockStack gap="400">
+              {/* Top 4 KPI Metrics */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Tracked Monthly COGS Pool
                     </Text>
-                  </InlineStack>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Silent Margin Drift Loss
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.totalProfitLost > 0 ? "critical" : "success"}>
-                    -${portfolioSummary.totalProfitLost.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="critical" fontWeight="semibold">
-                    {portfolioSummary.overallMarginDrift.toFixed(1)}% Net Profit Eroded
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Catalog Inflation Status
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount > 0 ? "critical" : "success"}>
-                    {portfolioSummary.criticalCount} Critical Hike{portfolioSummary.criticalCount === 1 ? "" : "s"}
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    {portfolioSummary.moderateCount} moderate • {portfolioSummary.stableCount} stable
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Suppliers Requiring Action
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount + portfolioSummary.moderateCount > 0 ? "caution" : "success"}>
-                    {portfolioSummary.criticalCount + portfolioSummary.moderateCount} SKUs
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    Trigger renegotiation or price increase
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* Inflation Simulation Toolbar */}
-            <Card>
-              {(() => {
-                const targetKeys = selectedInflationKeys.length > 0 ? selectedInflationKeys : tableCheckedKeys;
-                const isAllSelected = targetKeys.length === 0;
-                const firstOverride = !isAllSelected ? productInflationOverrides[targetKeys[0]] : null;
-                const currentPct = isAllSelected ? simulatedInflationPct : (firstOverride?.pct ?? simulatedInflationPct);
-                const currentType = isAllSelected ? customInflationType : (firstOverride?.type ?? "percent");
-                const currentCustom = isAllSelected ? customInflationValue : (firstOverride?.customValue ?? "");
-                const hasAnyProductOverride = Object.keys(productInflationOverrides).length > 0;
-
-                const handleSelectPreset = (pct) => {
-                  if (isAllSelected) {
-                    setCustomInflationValue("");
-                    setCustomInflationType("percent");
-                    setSimulatedInflationPct(pct);
-                    setProductInflationOverrides({});
-                  } else {
-                    setProductInflationOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          pct,
-                          type: "percent",
-                          customValue: "",
-                        };
-                      });
-                      return next;
-                    });
-                  }
-                };
-
-                const handleCustomValChange = (val) => {
-                  if (val !== "") {
-                    const num = Number(val);
-                    if (Number.isNaN(num) || num < 0) return;
-                    if (currentType === "percent" && num > 100) return;
-                  }
-                  if (isAllSelected) {
-                    setCustomInflationValue(val);
-                    setProductInflationOverrides({});
-                  } else {
-                    setProductInflationOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          pct: currentPct,
-                          type: currentType,
-                          customValue: val,
-                        };
-                      });
-                      return next;
-                    });
-                  }
-                };
-
-                const handleCustomTypeChange = (typeVal) => {
-                  let nextCustom = typeVal === currentType
-                    ? currentCustom
-                    : typeVal === "percent"
-                      ? "0"
-                      : "";
-                  if (typeVal === "percent" && nextCustom !== "") {
-                    const num = Number(nextCustom);
-                    if (!Number.isNaN(num) && num > 100) {
-                      nextCustom = "100";
-                    }
-                  }
-                  if (isAllSelected) {
-                    setCustomInflationType(typeVal);
-                    setSimulatedInflationPct("0");
-                    setCustomInflationValue(nextCustom);
-                    setProductInflationOverrides({});
-                  } else {
-                    setProductInflationOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          pct: "0",
-                          type: typeVal,
-                          customValue: nextCustom,
-                        };
-                      });
-                      return next;
-                    });
-                  }
-                };
-
-                const handleApplyCustomHike = () => {
-                  const targetItems = isAllSelected
-                    ? analyzedCatalog
-                    : analyzedCatalog.filter((item) =>
-                      targetKeys.includes(item.variantId || item.productId)
-                    );
-
-                  if (targetItems.length === 0) return;
-
-                  const updates = targetItems.map((item) => {
-                    const itemKey = item.variantId || item.productId;
-                    const itemOverride = productInflationOverrides[itemKey];
-                    const effType = itemOverride ? itemOverride.type : customInflationType;
-                    const effCustom = itemOverride ? itemOverride.customValue : customInflationValue;
-                    const effPct = itemOverride ? itemOverride.pct : simulatedInflationPct;
-                    const noteLabel = effCustom && String(effCustom).trim() !== ""
-                      ? effType === "dollar"
-                        ? `Set Supplier COGS to $${Number(effCustom).toFixed(2)}`
-                        : `Applied a ${effCustom}% supplier cost increase`
-                      : `Applied a ${effPct}% supplier cost increase`;
-
-                    return {
-                      productId: item.productId,
-                      variantId: item.variantId || "",
-                      variantTitle: item.variantTitle || "",
-                      title: item.title,
-                      sku: item.sku || "",
-                      imageUrl: item.imageUrl || "",
-                      supplierName: item.supplierName || "",
-                      salePrice: item.salePrice,
-                      shippingCost: item.shippingCost,
-                      adSpendPerUnit: item.adSpendPerUnit,
-                      discountPerUnit: item.discountPerUnit,
-                      returnLoss: item.returnLoss,
-                      previousCost: item.previousCost,
-                      newCost: item.currentCost,
-                      note: noteLabel,
-                    };
-                  });
-
-                  applyFetcher.submit(
-                    {
-                      intent: "apply-supplier-cost-updates",
-                      updates: JSON.stringify(updates),
-                    },
-                    { method: "post" }
-                  );
-                };
-
-                return (
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <InlineStack gap="200" blockAlign="center">
-                        <Icon source={AdjustIcon} tone="base" />
-                        <Text as="h3" variant="headingMd" fontWeight="bold">
-                          Simulate Supplier Wholesale Cost Inflation
-                        </Text>
-                      </InlineStack>
-                      {(simulatedInflationPct !== "0" ||
-                        (customInflationType !== "percent" || (customInflationValue !== "" && customInflationValue !== "0")) ||
-                        hasAnyProductOverride) && (
-                          <Button
-                            size="slim"
-                            onClick={() => {
-                              setSimulatedInflationPct("0");
-                              setCustomInflationValue("0");
-                              setCustomInflationType("percent");
-                              setProductInflationOverrides({});
-                              setSelectedInflationKeys([]);
-                              setTableCheckedKeys([]);
-                            }}
-                          >
-                            Reset Simulation
-                          </Button>
-                        )}
-                    </InlineStack>
-
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Percentage changes start at 0%. Enter a percentage increase from current Supplier COGS, or choose Set Supplier COGS to enter an exact dollar cost. Apply the change to all products or selected products.
+                    <Text as="p" variant="headingLg" fontWeight="bold">
+                      ${portfolioSummary.currentTotalCogs.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                     </Text>
-
-                    {(() => {
-                      const uniqueProductButtons = [];
-                      const productButtonMap = new Map();
-                      analyzedCatalog.forEach((item) => {
-                        const itemKey = item.variantId || item.productId;
-                        const groupKey = item.baseProductId || itemKey;
-                        if (!productButtonMap.has(groupKey)) {
-                          const entry = {
-                            groupKey,
-                            title: item.title,
-                            variantTitle: item.variantTitle,
-                            memberKeys: [itemKey],
-                          };
-                          productButtonMap.set(groupKey, entry);
-                          uniqueProductButtons.push(entry);
-                        } else {
-                          productButtonMap.get(groupKey).memberKeys.push(itemKey);
-                        }
-                      });
-
-                      const toggleInflationGroup = (memberKeys) => {
-                        setTableCheckedKeys([]);
-                        setCatalogPage(1);
-                        setSelectedInflationKeys((prev) => {
-                          const allIn = memberKeys.every((k) => prev.includes(k));
-                          if (allIn) {
-                            return prev.filter((k) => !memberKeys.includes(k));
-                          }
-                          const next = new Set(prev);
-                          memberKeys.forEach((k) => next.add(k));
-                          return Array.from(next);
-                        });
-                      };
-
-                      return (
-                        <InlineStack gap="200" blockAlign="center" wrap>
-                          <Text as="span" variant="bodySm" fontWeight="semibold">Apply Cost Hike To:</Text>
-                          <Button
-                            size="slim"
-                            variant={isAllSelected ? "primary" : "secondary"}
-                            onClick={() => {
-                              setSelectedInflationKeys([]);
-                              setTableCheckedKeys([]);
-                              setCatalogPage(1);
-                            }}
-                          >
-                            All Products ({uniqueProductButtons.length})
-                          </Button>
-                          {uniqueProductButtons.map((group) => {
-                            const isPicked = group.memberKeys.some((k) => selectedInflationKeys.includes(k));
-                            return (
-                              <Button
-                                key={group.groupKey}
-                                size="slim"
-                                variant={isPicked ? "primary" : "secondary"}
-                                pressed={isPicked}
-                                onClick={() => toggleInflationGroup(group.memberKeys)}
-                              >
-                                {group.title}
-                                {group.variantTitle ? ` (${group.variantTitle})` : ""}
-                              </Button>
-                            );
-                          })}
-                        </InlineStack>
-                      );
-                    })()}
-
-                    <InlineStack gap="200" blockAlign="center" wrap>
-                      <Text as="span" variant="bodySm" fontWeight="semibold">Quick Presets:</Text>
-                      {["0", "5", "10", "15", "20", "25"].map((pct) => (
-                        <Button
-                          key={pct}
-                          size="slim"
-                          variant={
-                            (currentCustom.trim() === "" ||
-                              (currentType === "percent" && currentCustom === "0")) &&
-                              currentPct === pct
-                              ? "primary"
-                              : "secondary"
-                          }
-                          onClick={() => handleSelectPreset(pct)}
-                        >
-                          {pct === "0" ? "Current Baseline (0%)" : `+${pct}% Cost Hike`}
-                        </Button>
-                      ))}
+                    <InlineStack gap="100" align="start">
+                      <Text
+                        as="span"
+                        variant="bodySm"
+                        tone={portfolioSummary.totalCogsDiff > 0 ? "critical" : "success"}
+                        fontWeight="semibold"
+                      >
+                        {portfolioSummary.totalCogsDiff >= 0 ? `+$${portfolioSummary.totalCogsDiff.toLocaleString()}` : `-$${Math.abs(portfolioSummary.totalCogsDiff).toLocaleString()}`} ({portfolioSummary.overallCogsInflationPercent >= 0 ? `+${portfolioSummary.overallCogsInflationPercent}%` : `${portfolioSummary.overallCogsInflationPercent}%`})
+                      </Text>
                     </InlineStack>
-
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        handleApplyCustomHike();
-                      }}
-                    >
-                      <InlineStack gap="200" blockAlign="center" wrap>
-                        <Text as="span" variant="bodySm" fontWeight="semibold">
-                          {currentType === "dollar" ? "Set Supplier COGS:" : "Custom Hike:"}
-                        </Text>
-                        <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
-                          <DollarField
-                            label={currentType === "dollar" ? "Supplier COGS" : "Inflation Percentage"}
-                            labelHidden
-                            min={0}
-                            max={currentType === "percent" ? 100 : 100000}
-                            step={currentType === "percent" ? "1" : "0.01"}
-                            value={currentCustom}
-                            onChange={handleCustomValChange}
-                            prefix={currentType === "dollar" ? "$" : undefined}
-                            suffix={currentType === "percent" ? "%" : undefined}
-                            placeholder={currentType === "dollar" ? "Enter actual COGS" : "0"}
-                            autoComplete="off"
-                            clearButton
-                            onClearButtonClick={() => handleCustomValChange("")}
-                          />
-                        </Box>
-                        <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
-                          <Select
-                            label="Type"
-                            labelHidden
-                            options={[
-                              { label: "% Increase", value: "percent" },
-                              { label: "$ Set Supplier COGS", value: "dollar" },
-                            ]}
-                            value={currentType}
-                            onChange={handleCustomTypeChange}
-                          />
-                        </Box>
-                        <Button
-                          variant="primary"
-                          size="slim"
-                          submit
-                          loading={applyFetcher.state !== "idle"}
-                        >
-                          Apply
-                        </Button>
-                      </InlineStack>
-                    </form>
-
-                    {applyBanner && (
-                      <Banner
-                        title={applyBanner.title}
-                        tone={applyBanner.tone}
-                        onDismiss={() => setApplyBanner(null)}
-                      />
-                    )}
-
-                    {/* Catalog Cost Health Bar */}
-                    <Box paddingBlockStart="200">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text as="span" variant="bodySm" fontWeight="semibold">Catalog Supplier Cost Health Breakdown:</Text>
-                        <InlineStack gap="300">
-                          <Text as="span" variant="bodySm" tone="success">● Stable: {portfolioSummary.stableCount}</Text>
-                          <Text as="span" variant="bodySm" tone="caution">● Moderate Hike: {portfolioSummary.moderateCount}</Text>
-                          <Text as="span" variant="bodySm" tone="critical">● Critical Margin Squeeze: {portfolioSummary.criticalCount}</Text>
-                        </InlineStack>
-                      </InlineStack>
-                      <Box paddingBlockStart="100">
-                        <ProgressBar
-                          progress={Math.round((portfolioSummary.stableCount / portfolioSummary.totalCount) * 100)}
-                          tone={portfolioSummary.criticalCount > 0 ? "critical" : "primary"}
-                          size="small"
-                        />
-                      </Box>
-                    </Box>
                   </BlockStack>
-                );
-              })()}
-            </Card>
+                </Card>
 
-            {/* Critical Cost Hike Banner */}
-            {portfolioSummary.criticalCount > 0 && (
-              <Banner
-                title={`Alert: ${portfolioSummary.criticalCount} Product${portfolioSummary.criticalCount > 1 ? "s" : ""} experiencing severe supplier cost creep!`}
-                status="critical"
-              >
-                <p>
-                  Recent vendor price hikes have eroded baseline net margins below safe thresholds (sub-5% or outright negative cash flow).
-                  Fixed overhead costs do not adjust when suppliers increase prices. Use the <strong>Compensated Price</strong> recommendation or renegotiate MOQ volume tiers immediately.
-                </p>
-              </Banner>
-            )}
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Silent Margin Drift Loss
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.totalProfitLost > 0 ? "critical" : "success"}>
+                      -${portfolioSummary.totalProfitLost.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="critical" fontWeight="semibold">
+                      {portfolioSummary.overallMarginDrift.toFixed(1)}% Net Profit Eroded
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-            {/* Dual-Tab Navigation: Merchant vs Competitor */}
-            <Card padding="0">
-              <Tabs
-                tabs={tabs}
-                selected={selectedTab}
-                onSelect={(tabIndex) => {
-                  setSelectedTab(tabIndex);
-                  setSelectedVendorFilter("all");
-                }}
-                fitted
-              />
-            </Card>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Catalog Inflation Status
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount > 0 ? "critical" : "success"}>
+                      {portfolioSummary.criticalCount} Critical Hike{portfolioSummary.criticalCount === 1 ? "" : "s"}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      {portfolioSummary.moderateCount} moderate • {portfolioSummary.stableCount} stable
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-            {/* Filter and Search Bar */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                  <TextField
-                    label="Search Products, SKUs, or Vendors"
-                    value={searchValue}
-                    onChange={(val) => setSearchValue(val)}
-                    placeholder="Search..."
-                    prefix={<Icon source={SearchIcon} />}
-                    autoComplete="off"
-                    clearButton
-                    onClearButtonClick={() => setSearchValue("")}
-                  />
-                  <Select
-                    label="Filter by Supplier"
-                    options={vendorOptions}
-                    value={selectedVendorFilter}
-                    onChange={(val) => setSelectedVendorFilter(val)}
-                  />
-                  <Select
-                    label="Filter by Cost Health"
-                    options={[
-                      { label: "All Health Statuses", value: "all" },
-                      { label: "Stable / Optimal", value: "STABLE" },
-                      { label: "Moderate Hike", value: "MODERATE_HIKE" },
-                      { label: "Critical Margin Squeeze", value: "CRITICAL_INFLATION" },
-                    ]}
-                    value={selectedStatusFilter}
-                    onChange={(val) => setSelectedStatusFilter(val)}
-                  />
-                </InlineGrid>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Suppliers Requiring Action
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount + portfolioSummary.moderateCount > 0 ? "caution" : "success"}>
+                      {portfolioSummary.criticalCount + portfolioSummary.moderateCount} SKUs
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      Trigger renegotiation or price increase
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
 
-                {/* IndexTable / Mobile Cards */}
-                {mdUp ? (
-                  <IndexTable
-                    resourceName={{ singular: "product", plural: "products" }}
-                    itemCount={catalogTotalItems}
-                    selectedItemsCount={
-                      tableCheckedKeys.length === filteredCatalog.length && filteredCatalog.length > 0
-                        ? "All"
-                        : tableCheckedKeys.length
+              {/* Inflation Simulation Toolbar */}
+              <Card>
+                {(() => {
+                  const targetKeys = selectedInflationKeys.length > 0 ? selectedInflationKeys : tableCheckedKeys;
+                  const isAllSelected = targetKeys.length === 0;
+                  const firstOverride = !isAllSelected ? productInflationOverrides[targetKeys[0]] : null;
+                  const currentPct = isAllSelected ? simulatedInflationPct : (firstOverride?.pct ?? simulatedInflationPct);
+                  const currentType = isAllSelected ? customInflationType : (firstOverride?.type ?? "percent");
+                  const currentCustom = isAllSelected ? customInflationValue : (firstOverride?.customValue ?? "");
+                  const hasAnyProductOverride = Object.keys(productInflationOverrides).length > 0;
+
+                  const handleSelectPreset = (pct) => {
+                    if (isAllSelected) {
+                      setCustomInflationValue("");
+                      setCustomInflationType("percent");
+                      setSimulatedInflationPct(pct);
+                      setProductInflationOverrides({});
+                    } else {
+                      setProductInflationOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            pct,
+                            type: "percent",
+                            customValue: "",
+                          };
+                        });
+                        return next;
+                      });
                     }
-                    onSelectionChange={(selectionType, toggleType, selection) => {
-                      const allKeys = filteredCatalog.map((item) => item.variantId || item.productId);
-                      if (selectionType === "all" || selectionType === "page") {
-                        setTableCheckedKeys(toggleType ? allKeys : []);
-                      } else if (selectionType === "single") {
-                        setTableCheckedKeys((prev) =>
-                          prev.includes(selection) ? prev.filter((k) => k !== selection) : [...prev, selection]
-                        );
-                      } else if (selectionType === "multi") {
-                        setTableCheckedKeys(Array.isArray(selection) ? selection : []);
-                      }
-                    }}
-                    headings={[
-                      { title: "Product & Vendor" },
-                      { title: "Monthly Volume" },
-                      { title: "Supplier Cost Shift" },
-                      { title: "Retail & Loaded Cost" },
-                      { title: "Net Margin Impact" },
-                      { title: "Compensated Price" },
-                      { title: "Status" },
-                      { title: "Actions" },
-                    ]}
-                    selectable={true}
-                  >
-                    {paginatedCatalog.map((item, index) => {
-                      const rowKey = item.variantId || item.productId;
-                      return (
-                        <IndexTable.Row
-                          id={rowKey}
-                          key={rowKey}
-                          position={index}
-                          selected={tableCheckedKeys.includes(rowKey)}
-                        >
-                          {/* Product & Vendor */}
-                          <IndexTable.Cell>
-                            <InlineStack gap="300" blockAlign="center" wrap={false}>
-                              <Thumbnail
-                                source={item.imageUrl || ProductIcon}
-                                alt={item.title}
-                                size="small"
-                              />
-                              <BlockStack gap="050">
-                                <InlineStack gap="150" blockAlign="center" wrap>
-                                  <Text as="span" variant="bodyMd" fontWeight="bold">
-                                    {item.title}
-                                  </Text>
-                                  {item.variantTitle && (
-                                    <Badge tone="attention" size="small">
-                                      {item.variantTitle}
-                                    </Badge>
-                                  )}
-                                </InlineStack>
-                                <Text as="span" variant="bodySm" tone="subdued">
-                                  SKU: {item.sku} • {item.supplierName} (MOQ: {item.minimumOrderQty})
-                                </Text>
-                              </BlockStack>
-                            </InlineStack>
-                          </IndexTable.Cell>
+                  };
 
-                          {/* Monthly Volume */}
-                          <IndexTable.Cell>
-                            {editingVolumeProductId === item.productId ? (
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  handleSaveEditVolume(item.productId);
-                                }}
-                              >
-                                <InlineStack gap="150" blockAlign="center" wrap={false}>
-                                  <Box minWidth="96px" maxWidth="96px">
-                                    <TextField
-                                      label="Monthly Volume"
-                                      labelHidden
-                                      type="number"
-                                      min={0}
-                                      step="1"
-                                      value={editingVolumeValue}
-                                      onChange={setEditingVolumeValue}
-                                      autoComplete="off"
-                                    />
-                                  </Box>
-                                  <Button
-                                    size="slim"
-                                    variant="primary"
-                                    icon={CheckIcon}
-                                    submit
-                                    accessibilityLabel={`Save monthly volume for ${item.title}`}
-                                  >
-                                    Save
-                                  </Button>
-                                  <Button
-                                    size="slim"
-                                    onClick={handleCancelEditVolume}
-                                  >
-                                    Cancel
-                                  </Button>
-                                </InlineStack>
-                              </form>
-                            ) : (
-                              <BlockStack gap="050">
-                                <InlineStack gap="150" blockAlign="center" wrap={false}>
-                                  <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                    {item.monthlyVolume.toLocaleString()} units/mo
+                  const handleCustomValChange = (val) => {
+                    if (val !== "") {
+                      const num = Number(val);
+                      if (Number.isNaN(num) || num < 0) return;
+                      if (currentType === "percent" && num > 100) return;
+                    }
+                    if (isAllSelected) {
+                      setCustomInflationValue(val);
+                      setProductInflationOverrides({});
+                    } else {
+                      setProductInflationOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            pct: currentPct,
+                            type: currentType,
+                            customValue: val,
+                          };
+                        });
+                        return next;
+                      });
+                    }
+                  };
+
+                  const handleCustomTypeChange = (typeVal) => {
+                    let nextCustom = typeVal === currentType
+                      ? currentCustom
+                      : typeVal === "percent"
+                        ? "0"
+                        : "";
+                    if (typeVal === "percent" && nextCustom !== "") {
+                      const num = Number(nextCustom);
+                      if (!Number.isNaN(num) && num > 100) {
+                        nextCustom = "100";
+                      }
+                    }
+                    if (isAllSelected) {
+                      setCustomInflationType(typeVal);
+                      setSimulatedInflationPct("0");
+                      setCustomInflationValue(nextCustom);
+                      setProductInflationOverrides({});
+                    } else {
+                      setProductInflationOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            pct: "0",
+                            type: typeVal,
+                            customValue: nextCustom,
+                          };
+                        });
+                        return next;
+                      });
+                    }
+                  };
+
+                  const handleApplyCustomHike = () => {
+                    const targetItems = isAllSelected
+                      ? analyzedCatalog
+                      : analyzedCatalog.filter((item) =>
+                        targetKeys.includes(item.variantId || item.productId)
+                      );
+
+                    if (targetItems.length === 0) return;
+
+                    const updates = targetItems.map((item) => {
+                      const itemKey = item.variantId || item.productId;
+                      const itemOverride = productInflationOverrides[itemKey];
+                      const effType = itemOverride ? itemOverride.type : customInflationType;
+                      const effCustom = itemOverride ? itemOverride.customValue : customInflationValue;
+                      const effPct = itemOverride ? itemOverride.pct : simulatedInflationPct;
+                      const noteLabel = effCustom && String(effCustom).trim() !== ""
+                        ? effType === "dollar"
+                          ? `Set Supplier COGS to $${Number(effCustom).toFixed(2)}`
+                          : `Applied a ${effCustom}% supplier cost increase`
+                        : `Applied a ${effPct}% supplier cost increase`;
+
+                      return {
+                        productId: item.productId,
+                        variantId: item.variantId || "",
+                        variantTitle: item.variantTitle || "",
+                        title: item.title,
+                        sku: item.sku || "",
+                        imageUrl: item.imageUrl || "",
+                        supplierName: item.supplierName || "",
+                        salePrice: item.salePrice,
+                        shippingCost: item.shippingCost,
+                        adSpendPerUnit: item.adSpendPerUnit,
+                        discountPerUnit: item.discountPerUnit,
+                        returnLoss: item.returnLoss,
+                        previousCost: item.previousCost,
+                        newCost: item.currentCost,
+                        note: noteLabel,
+                      };
+                    });
+
+                    applyFetcher.submit(
+                      {
+                        intent: "apply-supplier-cost-updates",
+                        updates: JSON.stringify(updates),
+                      },
+                      { method: "post" }
+                    );
+                  };
+
+                  return (
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <InlineStack gap="200" blockAlign="center">
+                          <Icon source={AdjustIcon} tone="base" />
+                          <Text as="h3" variant="headingMd" fontWeight="bold">
+                            Simulate Supplier Wholesale Cost Inflation
+                          </Text>
+                        </InlineStack>
+                        {(simulatedInflationPct !== "0" ||
+                          (customInflationType !== "percent" || (customInflationValue !== "" && customInflationValue !== "0")) ||
+                          hasAnyProductOverride) && (
+                            <Button
+                              size="slim"
+                              onClick={() => {
+                                setSimulatedInflationPct("0");
+                                setCustomInflationValue("0");
+                                setCustomInflationType("percent");
+                                setProductInflationOverrides({});
+                                setSelectedInflationKeys([]);
+                                setTableCheckedKeys([]);
+                              }}
+                            >
+                              Reset Simulation
+                            </Button>
+                          )}
+                      </InlineStack>
+
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Percentage changes start at 0%. Enter a percentage increase from current Supplier COGS, or choose Set Supplier COGS to enter an exact dollar cost. Apply the change to all products or selected products.
+                      </Text>
+
+                      {(() => {
+                        const uniqueProductButtons = [];
+                        const productButtonMap = new Map();
+                        analyzedCatalog.forEach((item) => {
+                          const itemKey = item.variantId || item.productId;
+                          const groupKey = item.baseProductId || itemKey;
+                          if (!productButtonMap.has(groupKey)) {
+                            const entry = {
+                              groupKey,
+                              title: item.title,
+                              variantTitle: item.variantTitle,
+                              memberKeys: [itemKey],
+                            };
+                            productButtonMap.set(groupKey, entry);
+                            uniqueProductButtons.push(entry);
+                          } else {
+                            productButtonMap.get(groupKey).memberKeys.push(itemKey);
+                          }
+                        });
+
+                        const toggleInflationGroup = (memberKeys) => {
+                          setTableCheckedKeys([]);
+                          setCatalogPage(1);
+                          setSelectedInflationKeys((prev) => {
+                            const allIn = memberKeys.every((k) => prev.includes(k));
+                            if (allIn) {
+                              return prev.filter((k) => !memberKeys.includes(k));
+                            }
+                            const next = new Set(prev);
+                            memberKeys.forEach((k) => next.add(k));
+                            return Array.from(next);
+                          });
+                        };
+
+                        return (
+                          <InlineStack gap="200" blockAlign="center" wrap>
+                            <Text as="span" variant="bodySm" fontWeight="semibold">Apply Cost Hike To:</Text>
+                            <Button
+                              size="slim"
+                              variant={isAllSelected ? "primary" : "secondary"}
+                              onClick={() => {
+                                setSelectedInflationKeys([]);
+                                setTableCheckedKeys([]);
+                                setCatalogPage(1);
+                              }}
+                            >
+                              All Products ({uniqueProductButtons.length})
+                            </Button>
+                            {uniqueProductButtons.map((group) => {
+                              const isPicked = group.memberKeys.some((k) => selectedInflationKeys.includes(k));
+                              return (
+                                <Button
+                                  key={group.groupKey}
+                                  size="slim"
+                                  variant={isPicked ? "primary" : "secondary"}
+                                  pressed={isPicked}
+                                  onClick={() => toggleInflationGroup(group.memberKeys)}
+                                >
+                                  {group.title}
+                                  {group.variantTitle ? ` (${group.variantTitle})` : ""}
+                                </Button>
+                              );
+                            })}
+                          </InlineStack>
+                        );
+                      })()}
+
+                      <InlineStack gap="200" blockAlign="center" wrap>
+                        <Text as="span" variant="bodySm" fontWeight="semibold">Quick Presets:</Text>
+                        {["0", "5", "10", "15", "20", "25"].map((pct) => (
+                          <Button
+                            key={pct}
+                            size="slim"
+                            variant={
+                              (currentCustom.trim() === "" ||
+                                (currentType === "percent" && currentCustom === "0")) &&
+                                currentPct === pct
+                                ? "primary"
+                                : "secondary"
+                            }
+                            onClick={() => handleSelectPreset(pct)}
+                          >
+                            {pct === "0" ? "Current Baseline (0%)" : `+${pct}% Cost Hike`}
+                          </Button>
+                        ))}
+                      </InlineStack>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleApplyCustomHike();
+                        }}
+                      >
+                        <InlineStack gap="200" blockAlign="center" wrap>
+                          <Text as="span" variant="bodySm" fontWeight="semibold">
+                            {currentType === "dollar" ? "Set Supplier COGS:" : "Custom Hike:"}
+                          </Text>
+                          <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
+                            <DollarField
+                              label={currentType === "dollar" ? "Supplier COGS" : "Inflation Percentage"}
+                              labelHidden
+                              min={0}
+                              max={currentType === "percent" ? 100 : 100000}
+                              step={currentType === "percent" ? "1" : "0.01"}
+                              value={currentCustom}
+                              onChange={handleCustomValChange}
+                              prefix={currentType === "dollar" ? "$" : undefined}
+                              suffix={currentType === "percent" ? "%" : undefined}
+                              placeholder={currentType === "dollar" ? "Enter actual COGS" : "0"}
+                              autoComplete="off"
+                              clearButton
+                              onClearButtonClick={() => handleCustomValChange("")}
+                            />
+                          </Box>
+                          <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
+                            <Select
+                              label="Type"
+                              labelHidden
+                              options={[
+                                { label: "% Increase", value: "percent" },
+                                { label: "$ Set Supplier COGS", value: "dollar" },
+                              ]}
+                              value={currentType}
+                              onChange={handleCustomTypeChange}
+                            />
+                          </Box>
+                          <Button
+                            variant="primary"
+                            size="slim"
+                            submit
+                            loading={applyFetcher.state !== "idle"}
+                          >
+                            Apply
+                          </Button>
+                        </InlineStack>
+                      </form>
+
+                      {applyBanner && (
+                        <Banner
+                          title={applyBanner.title}
+                          tone={applyBanner.tone}
+                          onDismiss={() => setApplyBanner(null)}
+                        />
+                      )}
+
+                      {/* Catalog Cost Health Bar */}
+                      <Box paddingBlockStart="200">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Text as="span" variant="bodySm" fontWeight="semibold">Catalog Supplier Cost Health Breakdown:</Text>
+                          <InlineStack gap="300">
+                            <Text as="span" variant="bodySm" tone="success">● Stable: {portfolioSummary.stableCount}</Text>
+                            <Text as="span" variant="bodySm" tone="caution">● Moderate Hike: {portfolioSummary.moderateCount}</Text>
+                            <Text as="span" variant="bodySm" tone="critical">● Critical Margin Squeeze: {portfolioSummary.criticalCount}</Text>
+                          </InlineStack>
+                        </InlineStack>
+                        <Box paddingBlockStart="100">
+                          <ProgressBar
+                            progress={Math.round((portfolioSummary.stableCount / portfolioSummary.totalCount) * 100)}
+                            tone={portfolioSummary.criticalCount > 0 ? "critical" : "primary"}
+                            size="small"
+                          />
+                        </Box>
+                      </Box>
+                    </BlockStack>
+                  );
+                })()}
+              </Card>
+
+              {/* Critical Cost Hike Banner */}
+              {portfolioSummary.criticalCount > 0 && (
+                <Banner
+                  title={`Alert: ${portfolioSummary.criticalCount} Product${portfolioSummary.criticalCount > 1 ? "s" : ""} experiencing severe supplier cost creep!`}
+                  status="critical"
+                >
+                  <p>
+                    Recent vendor price hikes have eroded baseline net margins below safe thresholds (sub-5% or outright negative cash flow).
+                    Fixed overhead costs do not adjust when suppliers increase prices. Use the <strong>Compensated Price</strong> recommendation or renegotiate MOQ volume tiers immediately.
+                  </p>
+                </Banner>
+              )}
+
+              {/* Dual-Tab Navigation: Merchant vs Competitor */}
+              <Card padding="0">
+                <Tabs
+                  tabs={tabs}
+                  selected={selectedTab}
+                  onSelect={(tabIndex) => {
+                    setSelectedTab(tabIndex);
+                    setSelectedVendorFilter("all");
+                  }}
+                  fitted
+                />
+              </Card>
+
+              {/* Filter and Search Bar */}
+              <Card>
+                <BlockStack gap="300">
+                  <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                    <TextField
+                      label="Search Products, SKUs, or Vendors"
+                      value={searchValue}
+                      onChange={(val) => setSearchValue(val)}
+                      placeholder="Search..."
+                      prefix={<Icon source={SearchIcon} />}
+                      autoComplete="off"
+                      clearButton
+                      onClearButtonClick={() => setSearchValue("")}
+                    />
+                    <Select
+                      label="Filter by Supplier"
+                      options={vendorOptions}
+                      value={selectedVendorFilter}
+                      onChange={(val) => setSelectedVendorFilter(val)}
+                    />
+                    <Select
+                      label="Filter by Cost Health"
+                      options={[
+                        { label: "All Health Statuses", value: "all" },
+                        { label: "Stable / Optimal", value: "STABLE" },
+                        { label: "Moderate Hike", value: "MODERATE_HIKE" },
+                        { label: "Critical Margin Squeeze", value: "CRITICAL_INFLATION" },
+                      ]}
+                      value={selectedStatusFilter}
+                      onChange={(val) => setSelectedStatusFilter(val)}
+                    />
+                  </InlineGrid>
+
+                  {/* IndexTable / Mobile Cards */}
+                  {mdUp ? (
+                    <IndexTable
+                      resourceName={{ singular: "product", plural: "products" }}
+                      itemCount={catalogTotalItems}
+                      selectedItemsCount={
+                        tableCheckedKeys.length === filteredCatalog.length && filteredCatalog.length > 0
+                          ? "All"
+                          : tableCheckedKeys.length
+                      }
+                      onSelectionChange={(selectionType, toggleType, selection) => {
+                        const allKeys = filteredCatalog.map((item) => item.variantId || item.productId);
+                        if (selectionType === "all" || selectionType === "page") {
+                          setTableCheckedKeys(toggleType ? allKeys : []);
+                        } else if (selectionType === "single") {
+                          setTableCheckedKeys((prev) =>
+                            prev.includes(selection) ? prev.filter((k) => k !== selection) : [...prev, selection]
+                          );
+                        } else if (selectionType === "multi") {
+                          setTableCheckedKeys(Array.isArray(selection) ? selection : []);
+                        }
+                      }}
+                      headings={[
+                        { title: "Product & Vendor" },
+                        { title: "Monthly Volume" },
+                        { title: "Supplier Cost Shift" },
+                        { title: "Retail & Loaded Cost" },
+                        { title: "Net Margin Impact" },
+                        { title: "Compensated Price" },
+                        { title: "Status" },
+                        { title: "Actions" },
+                      ]}
+                      selectable={true}
+                    >
+                      {paginatedCatalog.map((item, index) => {
+                        const rowKey = item.variantId || item.productId;
+                        return (
+                          <IndexTable.Row
+                            id={rowKey}
+                            key={rowKey}
+                            position={index}
+                            selected={tableCheckedKeys.includes(rowKey)}
+                          >
+                            {/* Product & Vendor */}
+                            <IndexTable.Cell>
+                              <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                <Thumbnail
+                                  source={item.imageUrl || ProductIcon}
+                                  alt={item.title}
+                                  size="small"
+                                />
+                                <BlockStack gap="050">
+                                  <InlineStack gap="150" blockAlign="center" wrap>
+                                    <Text as="span" variant="bodyMd" fontWeight="bold">
+                                      {item.title}
+                                    </Text>
+                                    {item.variantTitle && (
+                                      <Badge tone="attention" size="small">
+                                        {item.variantTitle}
+                                      </Badge>
+                                    )}
+                                  </InlineStack>
+                                  <Text as="span" variant="bodySm" tone="subdued">
+                                    SKU: {item.sku} • {item.supplierName} (MOQ: {item.minimumOrderQty})
                                   </Text>
-                                  <Button
-                                    size="micro"
-                                    variant="plain"
-                                    icon={EditIcon}
-                                    accessibilityLabel={`Edit monthly volume for ${item.title}`}
-                                    onClick={() => handleStartEditVolume(item)}
-                                  />
-                                </InlineStack>
-                                {item.hasVolumeOverride && (
-                                  <InlineStack gap="150" blockAlign="center">
-                                    <Badge tone="attention" size="small">Edited</Badge>
-                                    <Text as="span" variant="bodyXs" tone="subdued">
-                                      was {item.baseMonthlyVolume.toLocaleString()}
+                                </BlockStack>
+                              </InlineStack>
+                            </IndexTable.Cell>
+
+                            {/* Monthly Volume */}
+                            <IndexTable.Cell>
+                              {editingVolumeProductId === item.productId ? (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleSaveEditVolume(item.productId);
+                                  }}
+                                >
+                                  <InlineStack gap="150" blockAlign="center" wrap={false}>
+                                    <Box minWidth="96px" maxWidth="96px">
+                                      <TextField
+                                        label="Monthly Volume"
+                                        labelHidden
+                                        type="number"
+                                        min={0}
+                                        step="1"
+                                        value={editingVolumeValue}
+                                        onChange={setEditingVolumeValue}
+                                        autoComplete="off"
+                                      />
+                                    </Box>
+                                    <Button
+                                      size="slim"
+                                      variant="primary"
+                                      icon={CheckIcon}
+                                      submit
+                                      accessibilityLabel={`Save monthly volume for ${item.title}`}
+                                    >
+                                      Save
+                                    </Button>
+                                    <Button
+                                      size="slim"
+                                      onClick={handleCancelEditVolume}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </InlineStack>
+                                </form>
+                              ) : (
+                                <BlockStack gap="050">
+                                  <InlineStack gap="150" blockAlign="center" wrap={false}>
+                                    <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                      {item.monthlyVolume.toLocaleString()} units/mo
                                     </Text>
                                     <Button
                                       size="micro"
                                       variant="plain"
-                                      tone="critical"
-                                      onClick={() => handleResetVolume(item.productId)}
-                                    >
-                                      Reset
-                                    </Button>
+                                      icon={EditIcon}
+                                      accessibilityLabel={`Edit monthly volume for ${item.title}`}
+                                      onClick={() => handleStartEditVolume(item)}
+                                    />
                                   </InlineStack>
-                                )}
+                                  {item.hasVolumeOverride && (
+                                    <InlineStack gap="150" blockAlign="center">
+                                      <Badge tone="attention" size="small">Edited</Badge>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        was {item.baseMonthlyVolume.toLocaleString()}
+                                      </Text>
+                                      <Button
+                                        size="micro"
+                                        variant="plain"
+                                        tone="critical"
+                                        onClick={() => handleResetVolume(item.productId)}
+                                      >
+                                        Reset
+                                      </Button>
+                                    </InlineStack>
+                                  )}
+                                  <Text
+                                    as="span"
+                                    variant="bodySm"
+                                    tone={item.monthlyProfitImpact > 0 ? "critical" : item.monthlyProfitImpact < 0 ? "success" : "subdued"}
+                                  >
+                                    {item.monthlyProfitImpact > 0
+                                      ? `-$${Math.round(item.monthlyProfitImpact).toLocaleString()}/mo impact`
+                                      : item.monthlyProfitImpact < 0
+                                        ? `+$${Math.abs(Math.round(item.monthlyProfitImpact)).toLocaleString()}/mo saved`
+                                        : "Neutral ($0/mo)"}
+                                  </Text>
+                                </BlockStack>
+                              )}
+                            </IndexTable.Cell>
+
+                            {/* Supplier Cost Shift */}
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <InlineStack gap="100">
+                                  <Text as="span" variant="bodySm" tone="subdued" textDecorationLine="line-through">
+                                    ${item.previousCost.toFixed(2)}
+                                  </Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold">
+                                    → ${item.currentCost.toFixed(2)}
+                                  </Text>
+                                </InlineStack>
                                 <Text
                                   as="span"
                                   variant="bodySm"
-                                  tone={item.monthlyProfitImpact > 0 ? "critical" : item.monthlyProfitImpact < 0 ? "success" : "subdued"}
+                                  tone={item.costDiff > 0 ? "critical" : item.costDiff < 0 ? "success" : "subdued"}
+                                  fontWeight="semibold"
                                 >
-                                  {item.monthlyProfitImpact > 0
-                                    ? `-$${Math.round(item.monthlyProfitImpact).toLocaleString()}/mo impact`
-                                    : item.monthlyProfitImpact < 0
-                                      ? `+$${Math.abs(Math.round(item.monthlyProfitImpact)).toLocaleString()}/mo saved`
-                                      : "Neutral ($0/mo)"}
+                                  {item.costDiff >= 0 ? `+$${item.costDiff.toFixed(2)}` : `-$${Math.abs(item.costDiff).toFixed(2)}`} ({item.costChangePercent >= 0 ? `+${item.costChangePercent}%` : `${item.costChangePercent}%`})
                                 </Text>
                               </BlockStack>
-                            )}
-                          </IndexTable.Cell>
+                            </IndexTable.Cell>
 
-                          {/* Supplier Cost Shift */}
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <InlineStack gap="100">
-                                <Text as="span" variant="bodySm" tone="subdued" textDecorationLine="line-through">
-                                  ${item.previousCost.toFixed(2)}
-                                </Text>
-                                <Text as="span" variant="bodySm" fontWeight="bold">
-                                  → ${item.currentCost.toFixed(2)}
-                                </Text>
-                              </InlineStack>
-                              <Text
-                                as="span"
-                                variant="bodySm"
-                                tone={item.costDiff > 0 ? "critical" : item.costDiff < 0 ? "success" : "subdued"}
-                                fontWeight="semibold"
-                              >
-                                {item.costDiff >= 0 ? `+$${item.costDiff.toFixed(2)}` : `-$${Math.abs(item.costDiff).toFixed(2)}`} ({item.costChangePercent >= 0 ? `+${item.costChangePercent}%` : `${item.costChangePercent}%`})
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
-
-                          {/* Retail & Loaded Cost */}
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                Retail: ${item.salePrice.toFixed(2)}
-                              </Text>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                Loaded Cost: ${item.currentLoadedCost.toFixed(2)}
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
-
-                          {/* Net Margin Impact */}
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyMd" fontWeight="bold" tone={item.currentNetProfit > 0 ? (item.currentNetMargin > 15 ? "success" : "caution") : "critical"}>
-                                ${item.currentNetProfit.toFixed(2)} ({item.currentNetMargin}%)
-                              </Text>
-                              <Text as="span" variant="bodySm" tone="critical">
-                                Drift: -{item.marginDriftPoints} pts (-{item.profitErosionPercent}%)
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
-
-                          {/* Compensated Price */}
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyMd" fontWeight="bold" tone="primary">
-                                ${item.suggestedCompensatedPrice.toFixed(2)}
-                              </Text>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                Raise +${item.suggestedPriceHike.toFixed(2)} to protect margin
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
-
-                          {/* Status Badge */}
-                          <IndexTable.Cell>
-                            <Badge tone={item.statusTone}>
-                              {item.statusLabel}
-                            </Badge>
-                          </IndexTable.Cell>
-
-                          {/* Actions */}
-                          <IndexTable.Cell>
-                            <InlineStack gap="150" wrap={false}>
-                              <Button
-                                size="slim"
-                                onClick={() => setActiveModalProduct(item)}
-                              >
-                                Cost Waterfall
-                              </Button>
-                              <Button
-                                size="slim"
-                                icon={ShieldCheckMarkIcon}
-                                onClick={() => navigate("/app/smart-pricing-advisor")}
-                              >
-                                Advisor
-                              </Button>
-                            </InlineStack>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-                      );
-                    })}
-                  </IndexTable>
-                ) : filteredCatalog.length > 0 ? (
-                  <BlockStack gap="300">
-                    {paginatedCatalog.map((item) => {
-                      const rowKey = item.variantId || item.productId;
-                      const isChecked = tableCheckedKeys.includes(rowKey);
-                      return (
-                      <Box
-                        key={`sct-mobile-${rowKey}`}
-                        borderWidth="025"
-                        borderColor={isChecked ? "border-emphasis" : "border"}
-                        borderRadius="300"
-                        padding="300"
-                        background={isChecked ? "bg-surface-selected" : "bg-surface"}
-                      >
-                        <BlockStack gap="300">
-                          <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
-                            <InlineStack gap="200" blockAlign="center" wrap={false}>
-                              <Checkbox
-                                label={`Select ${item.title}`}
-                                labelHidden
-                                checked={isChecked}
-                                onChange={(checked) => {
-                                  setTableCheckedKeys((prev) =>
-                                    checked
-                                      ? (prev.includes(rowKey) ? prev : [...prev, rowKey])
-                                      : prev.filter((k) => k !== rowKey)
-                                  );
-                                }}
-                              />
-                              <Thumbnail
-                                source={item.imageUrl || ProductIcon}
-                                alt={item.title}
-                                size="small"
-                              />
+                            {/* Retail & Loaded Cost */}
+                            <IndexTable.Cell>
                               <BlockStack gap="050">
-                                <Text as="span" variant="bodyMd" fontWeight="bold">
-                                  {item.title}
+                                <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                  Retail: ${item.salePrice.toFixed(2)}
                                 </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  SKU: {item.sku} &bull; {item.supplierName} (MOQ: {item.minimumOrderQty})
+                                <Text as="span" variant="bodySm" tone="subdued">
+                                  Loaded Cost: ${item.currentLoadedCost.toFixed(2)}
                                 </Text>
                               </BlockStack>
-                            </InlineStack>
-                            <Badge tone={item.statusTone}>
-                              {item.statusLabel}
-                            </Badge>
-                          </InlineStack>
+                            </IndexTable.Cell>
 
-                          {item.variantTitle && (
-                            <InlineStack gap="100" wrap>
-                              <Badge tone="attention" size="small">
-                                {item.variantTitle}
-                              </Badge>
-                            </InlineStack>
-                          )}
-
-                          <Box
-                            background="bg-surface-secondary"
-                            borderRadius="200"
-                            padding="250"
-                          >
-                            <InlineGrid columns={2} gap="200">
+                            {/* Net Margin Impact */}
+                            <IndexTable.Cell>
                               <BlockStack gap="050">
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Net Margin Impact
-                                </Text>
-                                <Text
-                                  as="span"
-                                  variant="bodyMd"
-                                  fontWeight="bold"
-                                  tone={item.currentNetProfit > 0 ? (item.currentNetMargin > 15 ? "success" : "caution") : "critical"}
-                                >
+                                <Text as="span" variant="bodyMd" fontWeight="bold" tone={item.currentNetProfit > 0 ? (item.currentNetMargin > 15 ? "success" : "caution") : "critical"}>
                                   ${item.currentNetProfit.toFixed(2)} ({item.currentNetMargin}%)
                                 </Text>
-                                <Text as="span" variant="bodyXs" tone="critical">
+                                <Text as="span" variant="bodySm" tone="critical">
                                   Drift: -{item.marginDriftPoints} pts (-{item.profitErosionPercent}%)
                                 </Text>
                               </BlockStack>
+                            </IndexTable.Cell>
+
+                            {/* Compensated Price */}
+                            <IndexTable.Cell>
                               <BlockStack gap="050">
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Compensated Price
-                                </Text>
                                 <Text as="span" variant="bodyMd" fontWeight="bold" tone="primary">
                                   ${item.suggestedCompensatedPrice.toFixed(2)}
                                 </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Raise +${item.suggestedPriceHike.toFixed(2)}
+                                <Text as="span" variant="bodySm" tone="subdued">
+                                  Raise +${item.suggestedPriceHike.toFixed(2)} to protect margin
                                 </Text>
                               </BlockStack>
-                            </InlineGrid>
-                          </Box>
+                            </IndexTable.Cell>
 
-                          <InlineGrid columns={2} gap="200">
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Supplier Cost Shift
-                              </Text>
-                              <InlineStack gap="100" wrap>
-                                <Text as="span" variant="bodySm" tone="subdued" textDecorationLine="line-through">
-                                  ${item.previousCost.toFixed(2)}
-                                </Text>
-                                <Text as="span" variant="bodySm" fontWeight="bold">
-                                  → ${item.currentCost.toFixed(2)}
-                                </Text>
-                              </InlineStack>
-                              <Text
-                                as="span"
-                                variant="bodyXs"
-                                tone={item.costDiff > 0 ? "critical" : item.costDiff < 0 ? "success" : "subdued"}
-                                fontWeight="semibold"
-                              >
-                                {item.costDiff >= 0 ? `+$${item.costDiff.toFixed(2)}` : `-$${Math.abs(item.costDiff).toFixed(2)}`} ({item.costChangePercent >= 0 ? `+${item.costChangePercent}%` : `${item.costChangePercent}%`})
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Retail &amp; Loaded Cost
-                              </Text>
-                              <Text as="span" variant="bodySm" fontWeight="semibold">
-                                Retail: ${item.salePrice.toFixed(2)}
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Loaded Cost: ${item.currentLoadedCost.toFixed(2)}
-                              </Text>
-                            </BlockStack>
-                          </InlineGrid>
+                            {/* Status Badge */}
+                            <IndexTable.Cell>
+                              <Badge tone={item.statusTone}>
+                                {item.statusLabel}
+                              </Badge>
+                            </IndexTable.Cell>
 
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">
-                              Monthly Volume
-                            </Text>
-                            {editingVolumeProductId === item.productId ? (
-                              <form
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  handleSaveEditVolume(item.productId);
-                                }}
-                              >
-                                <InlineStack gap="150" blockAlign="center" wrap>
-                                  <Box minWidth="96px" maxWidth="96px">
-                                    <TextField
-                                      label="Monthly Volume"
-                                      labelHidden
-                                      type="number"
-                                      min={0}
-                                      step="1"
-                                      value={editingVolumeValue}
-                                      onChange={setEditingVolumeValue}
-                                      autoComplete="off"
-                                    />
-                                  </Box>
-                                  <Button
-                                    size="slim"
-                                    variant="primary"
-                                    icon={CheckIcon}
-                                    submit
-                                    accessibilityLabel={`Save monthly volume for ${item.title}`}
-                                  >
-                                    Save
-                                  </Button>
-                                  <Button size="slim" onClick={handleCancelEditVolume}>
-                                    Cancel
-                                  </Button>
-                                </InlineStack>
-                              </form>
-                            ) : (
-                              <BlockStack gap="050">
-                                <InlineStack gap="150" blockAlign="center" wrap={false}>
-                                  <Text as="span" variant="bodySm" fontWeight="semibold">
-                                    {item.monthlyVolume.toLocaleString()} units/mo
-                                  </Text>
-                                  <Button
-                                    size="micro"
-                                    variant="plain"
-                                    icon={EditIcon}
-                                    accessibilityLabel={`Edit monthly volume for ${item.title}`}
-                                    onClick={() => handleStartEditVolume(item)}
-                                  />
-                                </InlineStack>
-                                {item.hasVolumeOverride && (
-                                  <InlineStack gap="150" blockAlign="center" wrap>
-                                    <Badge tone="attention" size="small">Edited</Badge>
-                                    <Text as="span" variant="bodyXs" tone="subdued">
-                                      was {item.baseMonthlyVolume.toLocaleString()}
-                                    </Text>
-                                    <Button
-                                      size="micro"
-                                      variant="plain"
-                                      tone="critical"
-                                      onClick={() => handleResetVolume(item.productId)}
-                                    >
-                                      Reset
-                                    </Button>
-                                  </InlineStack>
-                                )}
-                                <Text
-                                  as="span"
-                                  variant="bodyXs"
-                                  tone={item.monthlyProfitImpact > 0 ? "critical" : item.monthlyProfitImpact < 0 ? "success" : "subdued"}
+                            {/* Actions */}
+                            <IndexTable.Cell>
+                              <InlineStack gap="150" wrap={false}>
+                                <Button
+                                  size="slim"
+                                  onClick={() => setActiveModalProduct(item)}
                                 >
-                                  {item.monthlyProfitImpact > 0
-                                    ? `-$${Math.round(item.monthlyProfitImpact).toLocaleString()}/mo impact`
-                                    : item.monthlyProfitImpact < 0
-                                      ? `+$${Math.abs(Math.round(item.monthlyProfitImpact)).toLocaleString()}/mo saved`
-                                      : "Neutral ($0/mo)"}
+                                  Cost Waterfall
+                                </Button>
+                                <Button
+                                  size="slim"
+                                  icon={ShieldCheckMarkIcon}
+                                  onClick={() => navigate("/app/smart-pricing-advisor")}
+                                >
+                                  Advisor
+                                </Button>
+                              </InlineStack>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+                        );
+                      })}
+                    </IndexTable>
+                  ) : filteredCatalog.length > 0 ? (
+                    <BlockStack gap="300">
+                      {paginatedCatalog.map((item) => {
+                        const rowKey = item.variantId || item.productId;
+                        const isChecked = tableCheckedKeys.includes(rowKey);
+                        return (
+                          <Box
+                            key={`sct-mobile-${rowKey}`}
+                            borderWidth="025"
+                            borderColor={isChecked ? "border-emphasis" : "border"}
+                            borderRadius="300"
+                            padding="300"
+                            background={isChecked ? "bg-surface-selected" : "bg-surface"}
+                          >
+                            <BlockStack gap="300">
+                              <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
+                                <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                  <Checkbox
+                                    label={`Select ${item.title}`}
+                                    labelHidden
+                                    checked={isChecked}
+                                    onChange={(checked) => {
+                                      setTableCheckedKeys((prev) =>
+                                        checked
+                                          ? (prev.includes(rowKey) ? prev : [...prev, rowKey])
+                                          : prev.filter((k) => k !== rowKey)
+                                      );
+                                    }}
+                                  />
+                                  <Thumbnail
+                                    source={item.imageUrl || ProductIcon}
+                                    alt={item.title}
+                                    size="small"
+                                  />
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyMd" fontWeight="bold">
+                                      {item.title}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      SKU: {item.sku} &bull; {item.supplierName} (MOQ: {item.minimumOrderQty})
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                                <Badge tone={item.statusTone}>
+                                  {item.statusLabel}
+                                </Badge>
+                              </InlineStack>
+
+                              {item.variantTitle && (
+                                <InlineStack gap="100" wrap>
+                                  <Badge tone="attention" size="small">
+                                    {item.variantTitle}
+                                  </Badge>
+                                </InlineStack>
+                              )}
+
+                              <Box
+                                background="bg-surface-secondary"
+                                borderRadius="200"
+                                padding="250"
+                              >
+                                <InlineGrid columns={2} gap="200">
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      Net Margin Impact
+                                    </Text>
+                                    <Text
+                                      as="span"
+                                      variant="bodyMd"
+                                      fontWeight="bold"
+                                      tone={item.currentNetProfit > 0 ? (item.currentNetMargin > 15 ? "success" : "caution") : "critical"}
+                                    >
+                                      ${item.currentNetProfit.toFixed(2)} ({item.currentNetMargin}%)
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="critical">
+                                      Drift: -{item.marginDriftPoints} pts (-{item.profitErosionPercent}%)
+                                    </Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      Compensated Price
+                                    </Text>
+                                    <Text as="span" variant="bodyMd" fontWeight="bold" tone="primary">
+                                      ${item.suggestedCompensatedPrice.toFixed(2)}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      Raise +${item.suggestedPriceHike.toFixed(2)}
+                                    </Text>
+                                  </BlockStack>
+                                </InlineGrid>
+                              </Box>
+
+                              <InlineGrid columns={2} gap="200">
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Supplier Cost Shift
+                                  </Text>
+                                  <InlineStack gap="100" wrap>
+                                    <Text as="span" variant="bodySm" tone="subdued" textDecorationLine="line-through">
+                                      ${item.previousCost.toFixed(2)}
+                                    </Text>
+                                    <Text as="span" variant="bodySm" fontWeight="bold">
+                                      → ${item.currentCost.toFixed(2)}
+                                    </Text>
+                                  </InlineStack>
+                                  <Text
+                                    as="span"
+                                    variant="bodyXs"
+                                    tone={item.costDiff > 0 ? "critical" : item.costDiff < 0 ? "success" : "subdued"}
+                                    fontWeight="semibold"
+                                  >
+                                    {item.costDiff >= 0 ? `+$${item.costDiff.toFixed(2)}` : `-$${Math.abs(item.costDiff).toFixed(2)}`} ({item.costChangePercent >= 0 ? `+${item.costChangePercent}%` : `${item.costChangePercent}%`})
+                                  </Text>
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Retail &amp; Loaded Cost
+                                  </Text>
+                                  <Text as="span" variant="bodySm" fontWeight="semibold">
+                                    Retail: ${item.salePrice.toFixed(2)}
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Loaded Cost: ${item.currentLoadedCost.toFixed(2)}
+                                  </Text>
+                                </BlockStack>
+                              </InlineGrid>
+
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Monthly Volume
                                 </Text>
+                                {editingVolumeProductId === item.productId ? (
+                                  <form
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      handleSaveEditVolume(item.productId);
+                                    }}
+                                  >
+                                    <InlineStack gap="150" blockAlign="center" wrap>
+                                      <Box minWidth="96px" maxWidth="96px">
+                                        <TextField
+                                          label="Monthly Volume"
+                                          labelHidden
+                                          type="number"
+                                          min={0}
+                                          step="1"
+                                          value={editingVolumeValue}
+                                          onChange={setEditingVolumeValue}
+                                          autoComplete="off"
+                                        />
+                                      </Box>
+                                      <Button
+                                        size="slim"
+                                        variant="primary"
+                                        icon={CheckIcon}
+                                        submit
+                                        accessibilityLabel={`Save monthly volume for ${item.title}`}
+                                      >
+                                        Save
+                                      </Button>
+                                      <Button size="slim" onClick={handleCancelEditVolume}>
+                                        Cancel
+                                      </Button>
+                                    </InlineStack>
+                                  </form>
+                                ) : (
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="150" blockAlign="center" wrap={false}>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">
+                                        {item.monthlyVolume.toLocaleString()} units/mo
+                                      </Text>
+                                      <Button
+                                        size="micro"
+                                        variant="plain"
+                                        icon={EditIcon}
+                                        accessibilityLabel={`Edit monthly volume for ${item.title}`}
+                                        onClick={() => handleStartEditVolume(item)}
+                                      />
+                                    </InlineStack>
+                                    {item.hasVolumeOverride && (
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Badge tone="attention" size="small">Edited</Badge>
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          was {item.baseMonthlyVolume.toLocaleString()}
+                                        </Text>
+                                        <Button
+                                          size="micro"
+                                          variant="plain"
+                                          tone="critical"
+                                          onClick={() => handleResetVolume(item.productId)}
+                                        >
+                                          Reset
+                                        </Button>
+                                      </InlineStack>
+                                    )}
+                                    <Text
+                                      as="span"
+                                      variant="bodyXs"
+                                      tone={item.monthlyProfitImpact > 0 ? "critical" : item.monthlyProfitImpact < 0 ? "success" : "subdued"}
+                                    >
+                                      {item.monthlyProfitImpact > 0
+                                        ? `-$${Math.round(item.monthlyProfitImpact).toLocaleString()}/mo impact`
+                                        : item.monthlyProfitImpact < 0
+                                          ? `+$${Math.abs(Math.round(item.monthlyProfitImpact)).toLocaleString()}/mo saved`
+                                          : "Neutral ($0/mo)"}
+                                    </Text>
+                                  </BlockStack>
+                                )}
                               </BlockStack>
-                            )}
-                          </BlockStack>
 
-                          <Divider />
+                              <Divider />
 
-                          <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                            <Button
-                              size="slim"
-                              onClick={() => setActiveModalProduct(item)}
-                            >
-                              Cost Waterfall
-                            </Button>
-                            <Button
-                              size="slim"
-                              icon={ShieldCheckMarkIcon}
-                              onClick={() => navigate("/app/smart-pricing-advisor")}
-                            >
-                              Advisor
-                            </Button>
-                          </InlineStack>
-                        </BlockStack>
-                      </Box>
-                      );
-                    })}
-                  </BlockStack>
-                ) : (
-                  <Box padding="600">
-                    <Text tone="subdued" alignment="center" as="p">
-                      No products match the current filters.
-                    </Text>
-                  </Box>
-                )}
-                <ListPagination
-                  page={catalogPage}
-                  totalPages={catalogTotalPages}
-                  totalItems={catalogTotalItems}
-                  onPageChange={setCatalogPage}
-                />
-              </BlockStack>
-            </Card>
+                              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                <Button
+                                  size="slim"
+                                  onClick={() => setActiveModalProduct(item)}
+                                >
+                                  Cost Waterfall
+                                </Button>
+                                <Button
+                                  size="slim"
+                                  icon={ShieldCheckMarkIcon}
+                                  onClick={() => navigate("/app/smart-pricing-advisor")}
+                                >
+                                  Advisor
+                                </Button>
+                              </InlineStack>
+                            </BlockStack>
+                          </Box>
+                        );
+                      })}
+                    </BlockStack>
+                  ) : (
+                    <Box padding="600">
+                      <Text tone="subdued" alignment="center" as="p">
+                        No products match the current filters.
+                      </Text>
+                    </Box>
+                  )}
+                  <ListPagination
+                    page={catalogPage}
+                    totalPages={catalogTotalPages}
+                    totalItems={catalogTotalItems}
+                    onPageChange={setCatalogPage}
+                  />
+                </BlockStack>
+              </Card>
 
-          </BlockStack>
+            </BlockStack>
 
-          {/* Cost Waterfall Breakdown Modal */}
-          {activeModalProduct && (
-            <Modal
-              open={Boolean(activeModalProduct)}
-              onClose={() => setActiveModalProduct(null)}
-              title={`Supplier Cost Waterfall: ${activeModalProduct.title}`}
-              primaryAction={{
-                content: "Update Price in Smart Pricing Advisor",
-                onAction: () => {
-                  setActiveModalProduct(null);
-                  navigate("/app/smart-pricing-advisor");
-                },
-              }}
-              secondaryActions={[
-                {
-                  content: "Close",
-                  onAction: () => setActiveModalProduct(null),
-                },
-              ]}
-            >
-              <Modal.Section>
-                <BlockStack gap="400">
-                  <Banner status={activeModalProduct.statusTone}>
-                    <p>
-                      <strong>{activeModalProduct.statusLabel}:</strong> {activeModalProduct.recommendation}
-                    </p>
-                  </Banner>
+            {/* Cost Waterfall Breakdown Modal */}
+            {activeModalProduct && (
+              <Modal
+                open={Boolean(activeModalProduct)}
+                onClose={() => setActiveModalProduct(null)}
+                title={`Supplier Cost Waterfall: ${activeModalProduct.title}`}
+                primaryAction={{
+                  content: "Update Price in Smart Pricing Advisor",
+                  onAction: () => {
+                    setActiveModalProduct(null);
+                    navigate("/app/smart-pricing-advisor");
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: () => setActiveModalProduct(null),
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="400">
+                    <Banner status={activeModalProduct.statusTone}>
+                      <p>
+                        <strong>{activeModalProduct.statusLabel}:</strong> {activeModalProduct.recommendation}
+                      </p>
+                    </Banner>
 
-                  {/* Waterfall Table */}
-                  <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                    {/* Waterfall Table */}
+                    <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                      <BlockStack gap="200">
+                        <Text as="h4" variant="headingSm" fontWeight="bold">
+                          Where the Profit Actually Goes (Cost Waterfall Breakdown):
+                        </Text>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm" fontWeight="bold">Component</Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold">Prior Baseline</Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold">After Supplier Hike</Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold">Impact</Text>
+                        </InlineGrid>
+                        <Divider />
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm">1. Sale Price</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="subdued">Unchanged</Text>
+                        </InlineGrid>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm" fontWeight="bold">2. Supplier COGS</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.previousCost.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">${activeModalProduct.currentCost.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="critical">+{activeModalProduct.costChangePercent}% (+$${activeModalProduct.costDiff.toFixed(2)})</Text>
+                        </InlineGrid>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm">3. Freight & Shipping</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="subdued">Fixed Carrier Fee</Text>
+                        </InlineGrid>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm">4. Payment Processing Fee</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="subdued">2.9% + $0.30</Text>
+                        </InlineGrid>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm">5. Advertising (CAC)</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="subdued">Fixed Acquisition</Text>
+                        </InlineGrid>
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodySm">6. Return Allowance</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                          <Text as="span" variant="bodySm" tone="subdued">Amortized Loss</Text>
+                        </InlineGrid>
+                        <Divider />
+
+                        <InlineGrid columns={4} gap="200">
+                          <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Take-Home</Text>
+                          <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                            ${activeModalProduct.prevNetProfit.toFixed(2)} ({activeModalProduct.prevNetMargin}%)
+                          </Text>
+                          <Text as="span" variant="bodyMd" fontWeight="bold" tone={activeModalProduct.currentNetProfit > 0 ? "caution" : "critical"}>
+                            ${activeModalProduct.currentNetProfit.toFixed(2)} ({activeModalProduct.currentNetMargin}%)
+                          </Text>
+                          <Text as="span" variant="bodySm" tone="critical" fontWeight="bold">
+                            -{activeModalProduct.profitErosionPercent}% profit erased
+                          </Text>
+                        </InlineGrid>
+                      </BlockStack>
+                    </Box>
+
+                    {/* Historical Cost Revision Log */}
                     <BlockStack gap="200">
                       <Text as="h4" variant="headingSm" fontWeight="bold">
-                        Where the Profit Actually Goes (Cost Waterfall Breakdown):
+                        Historical Supplier Price Revision Log:
                       </Text>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm" fontWeight="bold">Component</Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold">Prior Baseline</Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold">After Supplier Hike</Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold">Impact</Text>
-                      </InlineGrid>
-                      <Divider />
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm">1. Sale Price</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="subdued">Unchanged</Text>
-                      </InlineGrid>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm" fontWeight="bold">2. Supplier COGS</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.previousCost.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">${activeModalProduct.currentCost.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="critical">+{activeModalProduct.costChangePercent}% (+$${activeModalProduct.costDiff.toFixed(2)})</Text>
-                      </InlineGrid>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm">3. Freight & Shipping</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="subdued">Fixed Carrier Fee</Text>
-                      </InlineGrid>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm">4. Payment Processing Fee</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="subdued">2.9% + $0.30</Text>
-                      </InlineGrid>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm">5. Advertising (CAC)</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="subdued">Fixed Acquisition</Text>
-                      </InlineGrid>
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodySm">6. Return Allowance</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                        <Text as="span" variant="bodySm" tone="subdued">Amortized Loss</Text>
-                      </InlineGrid>
-                      <Divider />
-
-                      <InlineGrid columns={4} gap="200">
-                        <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Take-Home</Text>
-                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                          ${activeModalProduct.prevNetProfit.toFixed(2)} ({activeModalProduct.prevNetMargin}%)
-                        </Text>
-                        <Text as="span" variant="bodyMd" fontWeight="bold" tone={activeModalProduct.currentNetProfit > 0 ? "caution" : "critical"}>
-                          ${activeModalProduct.currentNetProfit.toFixed(2)} ({activeModalProduct.currentNetMargin}%)
-                        </Text>
-                        <Text as="span" variant="bodySm" tone="critical" fontWeight="bold">
-                          -{activeModalProduct.profitErosionPercent}% profit erased
-                        </Text>
-                      </InlineGrid>
-                    </BlockStack>
-                  </Box>
-
-                  {/* Historical Cost Revision Log */}
-                  <BlockStack gap="200">
-                    <Text as="h4" variant="headingSm" fontWeight="bold">
-                      Historical Supplier Price Revision Log:
-                    </Text>
-                    {activeModalProduct.history && activeModalProduct.history.length > 0 ? (
-                      activeModalProduct.history.map((h, i) => (
-                        <Box key={i} padding="200" background="bg-surface-secondary" borderRadius="100">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <InlineStack gap="200">
-                              <Text as="span" variant="bodySm" fontWeight="bold">{h.date}:</Text>
-                              <Text as="span" variant="bodySm">{h.note}</Text>
+                      {activeModalProduct.history && activeModalProduct.history.length > 0 ? (
+                        activeModalProduct.history.map((h, i) => (
+                          <Box key={i} padding="200" background="bg-surface-secondary" borderRadius="100">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <InlineStack gap="200">
+                                <Text as="span" variant="bodySm" fontWeight="bold">{h.date}:</Text>
+                                <Text as="span" variant="bodySm">{h.note}</Text>
+                              </InlineStack>
+                              <Text as="span" variant="bodySm" fontWeight="bold">${h.cost.toFixed(2)}</Text>
                             </InlineStack>
-                            <Text as="span" variant="bodySm" fontWeight="bold">${h.cost.toFixed(2)}</Text>
-                          </InlineStack>
-                        </Box>
-                      ))
-                    ) : (
-                      <Text as="p" variant="bodySm" tone="subdued">No prior revisions logged.</Text>
-                    )}
+                          </Box>
+                        ))
+                      ) : (
+                        <Text as="p" variant="bodySm" tone="subdued">No prior revisions logged.</Text>
+                      )}
+                    </BlockStack>
                   </BlockStack>
-                </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </>
-      )}
+                  </Box>
+                </Modal.Section>
+              </Modal>
+            )}
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

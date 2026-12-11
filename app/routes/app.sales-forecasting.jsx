@@ -20,6 +20,7 @@ import {
   Icon,
   Modal,
   Checkbox,
+  Form,
   useBreakpoints,
 } from "@shopify/polaris";
 import {
@@ -31,6 +32,7 @@ import {
   StarIcon,
   CashDollarIcon,
   AdjustIcon,
+  EditIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
@@ -228,6 +230,11 @@ export default function SalesForecastingPage() {
   // Per-Product Predicted Sale Units Override (keyed by `${duration}:${productId}`)
   const [unitOverrides, setUnitOverrides] = useState({});
 
+  // Store-wide Expected Units Sold Override (keyed by `${duration}`)
+  const [baselineUnitsOverrides, setBaselineUnitsOverrides] = useState({});
+  const [isEditingExpectedUnits, setIsEditingExpectedUnits] = useState(false);
+  const [expectedUnitsInput, setExpectedUnitsInput] = useState("");
+
   // Cost Breakdown Modal State
   const [activeModalProduct, setActiveModalProduct] = useState(null);
 
@@ -246,127 +253,6 @@ export default function SalesForecastingPage() {
   const saleEndDate = useMemo(
     () => addDaysToIsoDate(saleStartDate, parsedDurationDays),
     [saleStartDate, parsedDurationDays]
-  );
-
-  // Fallback demo profiles when store has no saved profiles or Shopify products
-  const defaultDemoProfiles = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Wireless Ergonomic Mechanical Keyboard",
-        sku: "KB-WL-01",
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        cogs: 42.0,
-        pkgLabor: 3.0,
-        shippingCost: 8.5,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 4.07,
-        discountPerUnit: 0,
-        returnLoss: 0.45,
-        adSpendPerUnit: 14.5,
-        inventoryCount: 320,
-        monthlyRunRate: 140,
-        trendVelocity: 1.0,
-      },
-      {
-        productId: "demo-2",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        cogs: 22.0,
-        pkgLabor: 3.0,
-        shippingCost: 6.5,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 2.33,
-        discountPerUnit: 0,
-        returnLoss: 1.13,
-        adSpendPerUnit: 20.0,
-        inventoryCount: 85,
-        monthlyRunRate: 260,
-        trendVelocity: 1.0,
-      },
-      {
-        productId: "demo-3",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        cogs: 18.5,
-        pkgLabor: 3.0,
-        shippingCost: 5.5,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 1.75,
-        discountPerUnit: 0,
-        returnLoss: 0.22,
-        adSpendPerUnit: 7.2,
-        inventoryCount: 410,
-        monthlyRunRate: 155,
-        trendVelocity: 1.0,
-      },
-      {
-        productId: "demo-4",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        imageUrl: "",
-        salePrice: 24.99,
-        cogs: 6.8,
-        pkgLabor: 3.0,
-        shippingCost: 3.8,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 1.02,
-        discountPerUnit: 0,
-        returnLoss: 0.12,
-        adSpendPerUnit: 4.8,
-        inventoryCount: 650,
-        monthlyRunRate: 200,
-        trendVelocity: 1.0,
-      },
-      {
-        productId: "demo-5",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        cogs: 12.0,
-        pkgLabor: 3.0,
-        shippingCost: 6.2,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 1.31,
-        discountPerUnit: 0,
-        returnLoss: 0.45,
-        adSpendPerUnit: 8.5,
-        inventoryCount: 120,
-        monthlyRunRate: 95,
-        trendVelocity: 1.0,
-      },
-      {
-        productId: "demo-6",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        cogs: 24.0,
-        pkgLabor: 3.0,
-        shippingCost: 8.5,
-        paymentGatewayRate: 0.029,
-        paymentGatewayFixed: 0.3,
-        gatewayFee: 1.89,
-        discountPerUnit: 0,
-        returnLoss: 1.7,
-        adSpendPerUnit: 11.5,
-        inventoryCount: 90,
-        monthlyRunRate: 60,
-        trendVelocity: 1.0,
-      },
-    ],
-    []
   );
 
   // Build normalized current store catalog matching Profit Calculator & Hidden Cost Detector
@@ -501,18 +387,48 @@ export default function SalesForecastingPage() {
       });
     }
 
-    return defaultDemoProfiles.map((p) => ({
-      ...p,
-      collectionIds: [],
-    }));
-  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, defaultDemoProfiles]);
+    return [];
+  }, [mongoProfiles, shopifyProducts, hiddenCostSummary]);
 
   // Compute Current Baseline vs Predicted Sale Campaign for every product
   const forecastProducts = useMemo(() => {
     const durationMultiplier = parsedDurationDays / 30;
     const liftFactor = Math.max(0.1, 1 + effectiveDemandLiftPct / 100);
+    const baselineOverrideKey = String(parsedDurationDays);
+    const hasBaselineUnitsOverride = Object.prototype.hasOwnProperty.call(
+      baselineUnitsOverrides,
+      baselineOverrideKey
+    );
 
-    return baseCatalog.map((p) => {
+    const baseCurrentUnitsList = baseCatalog.map((p) =>
+      Math.max(1, Math.round(p.monthlyRunRate * durationMultiplier))
+    );
+    const formulaTotalCurrentUnits = baseCurrentUnitsList.reduce((acc, u) => acc + u, 0);
+
+    let resolvedCurrentUnitsList = baseCatalog.map(() => 0);
+    if (hasBaselineUnitsOverride && baseCatalog.length > 0) {
+      const targetTotal = Math.max(0, Math.round(baselineUnitsOverrides[baselineOverrideKey]));
+      if (targetTotal === 0) {
+        resolvedCurrentUnitsList = baseCatalog.map(() => 0);
+      } else {
+        const shares = baseCurrentUnitsList.map((u, idx) => {
+          const raw =
+            formulaTotalCurrentUnits > 0
+              ? (u / formulaTotalCurrentUnits) * targetTotal
+              : targetTotal / baseCatalog.length;
+          const floored = Math.floor(raw);
+          return { idx, floored, remainder: raw - floored };
+        });
+        const remaining = targetTotal - shares.reduce((acc, s) => acc + s.floored, 0);
+        const byRemainder = [...shares].sort((a, b) => b.remainder - a.remainder);
+        for (let i = 0; i < remaining; i++) {
+          byRemainder[i % byRemainder.length].floored += 1;
+        }
+        resolvedCurrentUnitsList = shares.map((s) => s.floored);
+      }
+    }
+
+    return baseCatalog.map((p, idx) => {
       // Check if product is included in the Sale Campaign
       let isIncludedInSale = true;
       if (saleScope === "SELECTED") {
@@ -539,7 +455,7 @@ export default function SalesForecastingPage() {
         p.netProfit !== undefined
           ? p.netProfit
           : Number((p.salePrice - currentUnitCost).toFixed(2));
-      const currentUnits = Math.max(1, Math.round(p.monthlyRunRate * durationMultiplier));
+      const currentUnits = resolvedCurrentUnitsList[idx];
       const currentRevenue = Number((currentUnits * currentUnitRevenue).toFixed(2));
       const currentTotalCost = Number((currentUnits * currentUnitCost).toFixed(2));
       const currentNetProfit = Number((currentUnits * currentUnitProfit).toFixed(2));
@@ -588,7 +504,9 @@ export default function SalesForecastingPage() {
       const hasUnitOverride = Object.prototype.hasOwnProperty.call(unitOverrides, overrideKey);
 
       const formulaSaleUnits = isIncludedInSale
-        ? Math.max(1, Math.round(currentUnits * liftFactor))
+        ? currentUnits > 0
+          ? Math.max(1, Math.round(currentUnits * liftFactor))
+          : 0
         : currentUnits;
       const predictedSaleUnits = hasUnitOverride
         ? unitOverrides[overrideKey]
@@ -643,6 +561,7 @@ export default function SalesForecastingPage() {
     saleScope,
     selectedProductIds,
     unitOverrides,
+    baselineUnitsOverrides,
   ]);
 
   // Filtered & sorted table rows
@@ -772,6 +691,53 @@ export default function SalesForecastingPage() {
     };
   }, [forecastProducts]);
 
+  const baselineOverrideKey = String(parsedDurationDays);
+  const hasBaselineUnitsOverride = Object.prototype.hasOwnProperty.call(
+    baselineUnitsOverrides,
+    baselineOverrideKey
+  );
+
+  useEffect(() => {
+    setIsEditingExpectedUnits(false);
+  }, [parsedDurationDays]);
+
+  useEffect(() => {
+    if (!isEditingExpectedUnits) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setIsEditingExpectedUnits(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isEditingExpectedUnits]);
+
+  const handleStartEditExpectedUnits = () => {
+    setExpectedUnitsInput(String(summary.currentUnits));
+    setIsEditingExpectedUnits(true);
+  };
+
+  const handleSaveExpectedUnits = () => {
+    const parsed = parseInt(expectedUnitsInput, 10);
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      setBaselineUnitsOverrides((prev) => ({
+        ...prev,
+        [baselineOverrideKey]: parsed,
+      }));
+    }
+    setIsEditingExpectedUnits(false);
+  };
+
+  const handleResetExpectedUnits = () => {
+    setBaselineUnitsOverrides((prev) => {
+      const next = { ...prev };
+      delete next[baselineOverrideKey];
+      return next;
+    });
+    setIsEditingExpectedUnits(false);
+  };
+
   // Handlers
   const handleResetSale = () => {
     setSaleName("Flash Margin Sale");
@@ -782,6 +748,8 @@ export default function SalesForecastingPage() {
     setSaleScope("ALL");
     setSelectedProductIds({});
     setUnitOverrides({});
+    setBaselineUnitsOverrides({});
+    setIsEditingExpectedUnits(false);
   };
 
   const handleToggleProductSelection = (productId, checked) => {
@@ -974,7 +942,9 @@ export default function SalesForecastingPage() {
               </Text>
               <Text variant="bodyXs" tone="subdued" as="span">
                 &bull; {formatCurrency(p.salePrice)} &rarr;{" "}
-                <strong>{formatCurrency(p.predictedUnitPrice)}</strong>
+                <Text as="span" fontWeight="bold">
+                  {formatCurrency(p.predictedUnitPrice)}
+                </Text>
               </Text>
               {p.appliedDiscountPct > 0 ? (
                 <Badge tone="info" size="small">{`${p.appliedDiscountPct}% OFF`}</Badge>
@@ -1203,713 +1173,770 @@ export default function SalesForecastingPage() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading AI Sales Forecasting..."
-          description="Syncing current product costs, hidden cost deductions, and demand baselines."
-        />
-      ) : (
-        <BlockStack gap="500">
-          {/* 1. Top 4 KPI Cards for the Sale Campaign */}
-          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-            <Card>
-              <BlockStack gap="100">
-                <Text variant="headingSm" as="h3" tone="subdued">
-                  Predicted Sale Profit ({parsedDurationDays}d)
-                </Text>
-                <Text
-                  variant="heading2xl"
-                  as="p"
-                  tone={summary.saleProfit >= 0 ? "success" : "critical"}
-                >
-                  {formatWholeCurrency(summary.saleProfit)}
-                </Text>
-                <Text
-                  variant="bodyXs"
-                  as="p"
-                  tone={summary.profitDelta >= 0 ? "success" : "critical"}
-                >
-                  {formatWholeCurrency(summary.profitDelta, true)} vs predicted selling price (
-                  {formatWholeCurrency(summary.currentProfit)})
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text variant="headingSm" as="h3" tone="subdued">
-                  Predicted Sale Revenue ({parsedDurationDays}d)
-                </Text>
-                <Text variant="heading2xl" as="p">
-                  {formatWholeCurrency(summary.saleRevenue)}
-                </Text>
-                <Text
-                  variant="bodyXs"
-                  as="p"
-                  tone={summary.revenueDelta >= 0 ? "success" : "subdued"}
-                >
-                  {formatWholeCurrency(summary.revenueDelta, true)} vs predicted selling price (
-                  {formatWholeCurrency(summary.currentRevenue)})
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text variant="headingSm" as="h3" tone="subdued">
-                  Current Cost Deduction ({parsedDurationDays}d)
-                </Text>
-                <Text variant="heading2xl" as="p" tone="critical">
-                  -{formatWholeCurrency(summary.saleCost)}
-                </Text>
-                <Text variant="bodyXs" as="p" tone="subdued">
-                  COGS, Shipping, Pkg/Labor, Fees, Ads &amp; Returns
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text variant="headingSm" as="h3" tone="subdued">
-                  Predicted Units Sold ({parsedDurationDays}d)
-                </Text>
-                <Text variant="heading2xl" as="p">
-                  {summary.saleUnits.toLocaleString()}
-                </Text>
-                <Text
-                  variant="bodyXs"
-                  as="p"
-                  tone={summary.stockoutCount > 0 ? "critical" : "success"}
-                >
-                  {summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta} vs
-                  current • {summary.stockoutCount} stockout alert(s)
-                </Text>
-              </BlockStack>
-            </Card>
-          </InlineGrid>
-
-          {/* 2. Manual Sale Campaign Configuration Card */}
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  <Text variant="headingMd" as="h2">
-                    Sale Campaign Predictor
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading AI Sales Forecasting..."
+            description="Syncing current product costs, hidden cost deductions, and demand baselines."
+          />
+        ) : (
+          <BlockStack gap="500">
+            {/* 1. Top 4 KPI Cards for the Sale Campaign */}
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              <Card>
+                <BlockStack gap="100">
+                  <Text variant="headingSm" as="h3" tone="subdued">
+                    Predicted Sale Profit ({parsedDurationDays}d)
                   </Text>
-                  <Badge tone="info">
-                    {`${saleName.trim() || "Custom Sale"} • ${parsedDiscountPct}% OFF • ${parsedDurationDays} Days`}
-                  </Badge>
-                </InlineStack>
-                <InlineStack gap="200" wrap>
-                  <Button size="slim" onClick={handleSaveCampaignToCompare}>
-                    Save Campaign to Compare
-                  </Button>
-                  <Button size="slim" tone="critical" onClick={handleResetSale}>
-                    Reset Sale
-                  </Button>
-                </InlineStack>
-              </InlineStack>
-
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                <TextField
-                  label="Sale Name"
-                  value={saleName}
-                  onChange={setSaleName}
-                  placeholder="e.g. Black Friday Flash Sale"
-                  autoComplete="off"
-                  helpText="Enter a name for this sale campaign"
-                />
-
-                <PercentageField
-                  label="Sale Discount Percentage (%)"
-                  min={0}
-                  max={90}
-                  suffix="%"
-                  value={saleDiscountPct}
-                  onChange={setSaleDiscountPct}
-                  autoComplete="off"
-                  helpText="0% matches your predicted selling price"
-                />
-
-                <TextField
-                  label="Sale Duration (Days)"
-                  type="number"
-                  min={1}
-                  max={365}
-                  step={1}
-                  suffix="days"
-                  value={saleDurationDays}
-                  onChange={setSaleDurationDays}
-                  autoComplete="off"
-                  helpText={`Runs ${saleStartDate} to ${saleEndDate}`}
-                />
-
-                <TextField
-                  label="Sale Start Date"
-                  type="date"
-                  value={saleStartDate}
-                  onChange={setSaleStartDate}
-                  autoComplete="off"
-                  helpText={`Ends on ${saleEndDate}`}
-                />
-              </InlineGrid>
-
-              {/* Quick Discount & Duration Presets */}
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <InlineStack gap="150" blockAlign="center" wrap>
-                  <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
-                    Quick Discount:
-                  </Text>
-                  <InlineStack gap="150" blockAlign="center" wrap>
-                    {["0", "10", "15", "20", "25", "30"].map((pct) => (
-                      <Button
-                        key={`disc-${pct}`}
-                        size="micro"
-                        pressed={saleDiscountPct === pct}
-                        variant={saleDiscountPct === pct ? "primary" : "secondary"}
-                        onClick={() => setSaleDiscountPct(pct)}
-                      >
-                        {pct === "0" ? "0% (Current)" : `${pct}% OFF`}
-                      </Button>
-                    ))}
-                  </InlineStack>
-                </InlineStack>
-
-                <InlineStack gap="150" blockAlign="center" wrap>
-                  <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
-                    Quick Duration:
-                  </Text>
-                  <InlineStack gap="150" blockAlign="center" wrap>
-                    {["3", "7", "14", "30", "60", "90"].map((d) => (
-                      <Button
-                        key={`dur-${d}`}
-                        size="micro"
-                        icon={CalendarIcon}
-                        pressed={saleDurationDays === d}
-                        variant={saleDurationDays === d ? "primary" : "secondary"}
-                        onClick={() => setSaleDurationDays(d)}
-                      >
-                        {`${d}d`}
-                      </Button>
-                    ))}
-                  </InlineStack>
-                </InlineStack>
-              </InlineStack>
-
-              <Divider />
-
-              {/* Scope & Demand Lift Controls */}
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                <Select
-                  label="Apply Sale To"
-                  options={[
-                    { label: `All Store Products (${baseCatalog.length})`, value: "ALL" },
-                    { label: "Selected Products Only (Checkboxes)", value: "SELECTED" },
-                  ]}
-                  value={saleScope}
-                  onChange={setSaleScope}
-                />
-
-                <Select
-                  label="Demand Lift Model"
-                  options={[
-                    {
-                      label: `AI Elasticity Auto-Predict (+${aiPredictedLiftPct}% units for ${parsedDiscountPct}% off)`,
-                      value: "AI",
-                    },
-                    { label: "Manual Demand Lift (%)", value: "MANUAL" },
-                  ]}
-                  value={useAiDemandLift ? "AI" : "MANUAL"}
-                  onChange={(val) => setUseAiDemandLift(val === "AI")}
-                />
-
-                <PercentageField
-                  label="Predicted Unit Demand Lift (%)"
-                  min={0}
-                  max={500}
-                  suffix="%"
-                  disabled={useAiDemandLift}
-                  value={useAiDemandLift ? String(aiPredictedLiftPct) : manualDemandLiftPct}
-                  onChange={setManualDemandLiftPct}
-                  autoComplete="off"
-                  helpText={
-                    useAiDemandLift
-                      ? "Auto-calculated from discount % elasticity"
-                      : "Manual volume boost override"
-                  }
-                />
-              </InlineGrid>
-            </BlockStack>
-          </Card>
-
-          {/* 3. Sale Verdict Banner & Side-by-Side Current vs Predicted Comparison */}
-          <Card>
-            <BlockStack gap="400">
-              <Banner
-                title={
-                  parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                    ? `Predicted Selling Price Forecast (${parsedDurationDays} Days): ${formatWholeCurrency(summary.currentProfit)} Net Profit`
-                    : summary.profitDelta >= 0
-                      ? `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Increases Net Profit by ${formatWholeCurrency(summary.profitDelta, true)}`
-                      : `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Reduces Net Profit by ${formatWholeCurrency(summary.profitDelta)}`
-                }
-                tone={
-                  parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                    ? "info"
-                    : summary.profitDelta >= 0
-                      ? "success"
-                      : "warning"
-                }
-              >
-                <p>
-                  {parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                    ? `At 0% discount, your predicted revenue (${formatWholeCurrency(summary.saleRevenue)}), current cost deduction (-${formatWholeCurrency(summary.saleCost)}), and net profit (${formatWholeCurrency(summary.saleProfit)}) match your AI Profit Calculator selling price.`
-                    : `Over ${parsedDurationDays} days (${saleStartDate} to ${saleEndDate}), ${summary.includedCount} sale product(s) generate ${formatWholeCurrency(summary.saleRevenue)} in revenue after ${formatWholeCurrency(summary.totalDiscountGiven)} in customer discounts. After deducting ${formatWholeCurrency(summary.saleCost)} in current costs, your net profit is ${formatWholeCurrency(summary.saleProfit)} (${summary.saleMarginPct}% net margin) compared to ${formatWholeCurrency(summary.currentProfit)} without the sale.`}
-                  {summary.stockoutCount > 0
-                    ? ` Warning: ${summary.stockoutCount} product(s) exceed available inventory during this ${parsedDurationDays}-day sale.`
-                    : ""}
-                </p>
-              </Banner>
-
-              {/* Current vs Predicted Sale Comparison Grid */}
-              <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text variant="headingSm" as="h3">
-                        Predicted Selling Price (No Sale • {parsedDurationDays} Days)
-                      </Text>
-                      <Badge>{`${summary.currentMarginPct}% Net Margin`}</Badge>
-                    </InlineStack>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Expected Units Sold</Text>
-                      <Text variant="bodySm" fontWeight="semibold">{summary.currentUnits.toLocaleString()} units</Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Predicted Selling Price Revenue</Text>
-                      <Text variant="bodySm" fontWeight="semibold">{formatWholeCurrency(summary.currentRevenue)}</Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Current Cost Deduction</Text>
-                      <Text variant="bodySm" fontWeight="semibold" tone="critical">-{formatWholeCurrency(summary.currentCost)}</Text>
-                    </InlineStack>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text variant="bodyMd" fontWeight="bold">Predicted Selling Price Net Profit</Text>
-                      <Text variant="bodyMd" fontWeight="bold" tone={summary.currentProfit >= 0 ? "success" : "critical"}>
-                        {formatWholeCurrency(summary.currentProfit)}
-                      </Text>
-                    </InlineStack>
-                  </BlockStack>
-                </Box>
-
-                <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text variant="headingSm" as="h3">
-                        {`${saleName.trim() || "Sale Campaign"} (${parsedDiscountPct}% OFF • ${parsedDurationDays} Days)`}
-                      </Text>
-                      <Badge tone={summary.saleMarginPct >= 20 ? "success" : summary.saleMarginPct > 0 ? "warning" : "critical"}>
-                        {`${summary.saleMarginPct}% Net Margin`}
-                      </Badge>
-                    </InlineStack>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Predicted Sale Units</Text>
-                      <Text variant="bodySm" fontWeight="semibold">
-                        {summary.saleUnits.toLocaleString()} units ({summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta})
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Predicted Sale Revenue (Net of Discount)</Text>
-                      <Text variant="bodySm" fontWeight="semibold">
-                        {formatWholeCurrency(summary.saleRevenue)} ({formatWholeCurrency(summary.revenueDelta, true)})
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text variant="bodySm" tone="subdued">Current Cost Deduction (All Loaded Costs)</Text>
-                      <Text variant="bodySm" fontWeight="semibold" tone="critical">
-                        -{formatWholeCurrency(summary.saleCost)}
-                      </Text>
-                    </InlineStack>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text variant="bodyMd" fontWeight="bold">Predicted Sale Net Profit</Text>
-                      <Text variant="bodyMd" fontWeight="bold" tone={summary.saleProfit >= 0 ? "success" : "critical"}>
-                        {formatWholeCurrency(summary.saleProfit)} ({formatWholeCurrency(summary.profitDelta, true)})
-                      </Text>
-                    </InlineStack>
-                  </BlockStack>
-                </Box>
-              </InlineGrid>
-
-              {/* Cost Deduction Breakdown Bar */}
-              <Box paddingBlockStart="100">
-                <BlockStack gap="200">
-                  <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                    <Text variant="bodySm" fontWeight="semibold">
-                      Sale Cost Deduction Breakdown ({parsedDurationDays} Days)
-                    </Text>
-                    <Text variant="bodyXs" tone="subdued">
-                      COGS: {formatWholeCurrency(summary.cogsTotal)} &bull; Shipping:{" "}
-                      {formatWholeCurrency(summary.shippingTotal)} &bull; Pkg/Labor:{" "}
-                      {formatWholeCurrency(summary.pkgLaborTotal)} &bull; Gateway:{" "}
-                      {formatWholeCurrency(summary.gatewayTotal)} &bull; Ads:{" "}
-                      {formatWholeCurrency(summary.adSpendTotal)} &bull; Returns:{" "}
-                      {formatWholeCurrency(summary.returnLossTotal)}
-                    </Text>
-                  </InlineStack>
-                  <ProgressBar
-                    progress={Math.min(100, Math.max(2, summary.saleMarginPct))}
-                    size="small"
-                    tone={summary.saleMarginPct >= 15 ? "success" : "critical"}
-                  />
-                </BlockStack>
-              </Box>
-            </BlockStack>
-          </Card>
-
-          {/* 4. Filter Toolbar */}
-          <Card>
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-              <TextField
-                label="Search product or SKU"
-                value={searchValue}
-                onChange={setSearchValue}
-                placeholder="e.g. Keyboard, CHG-100W"
-                prefix={<Icon source={SearchIcon} />}
-                autoComplete="off"
-                clearButton
-                onClearButtonClick={() => setSearchValue("")}
-              />
-
-              <Select
-                label="Filter Forecast Status"
-                options={statusFilterOptions}
-                value={statusFilter}
-                onChange={setStatusFilter}
-              />
-
-              <Select
-                label="Sort By"
-                options={sortOptions}
-                value={sortBy}
-                onChange={setSortBy}
-              />
-            </InlineGrid>
-          </Card>
-
-          {/* 5. Product-Level Sale Forecast Table */}
-          <Card padding="0">
-            <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  <Text variant="headingMd" as="h2">
-                    Product-by-Product Sale Forecast ({parsedDurationDays} Days)
-                  </Text>
-                  <Badge tone="info">{`${filteredProducts.length} Products`}</Badge>
-                  {saleScope === "SELECTED" && (
-                    <Badge tone={selectedFilteredCount > 0 ? "success" : "attention"}>
-                      {`${selectedFilteredCount} Selected for Sale`}
-                    </Badge>
-                  )}
-                </InlineStack>
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  {saleScope === "SELECTED" && (
-                    <>
-                      <Button size="slim" onClick={handleSelectAllFiltered}>
-                        Select All
-                      </Button>
-                      <Button
-                        size="slim"
-                        tone="critical"
-                        onClick={handleClearProductSelection}
-                        disabled={selectedFilteredCount === 0}
-                      >
-                        Clear
-                      </Button>
-                    </>
-                  )}
-                  <Text variant="bodyXs" tone="subdued">
-                    Click the pencil icon on Predicted Units to manually override any product&apos;s sale volume.
-                  </Text>
-                </InlineStack>
-              </InlineStack>
-            </Box>
-
-            {mdUp ? (
-              <IndexTable
-                resourceName={{ singular: "product forecast", plural: "product forecasts" }}
-                itemCount={filteredProducts.length}
-                selectedItemsCount={
-                  saleScope === "SELECTED"
-                    ? selectedFilteredCount === filteredProducts.length && filteredProducts.length > 0
-                      ? "All"
-                      : selectedFilteredCount
-                    : undefined
-                }
-                onSelectionChange={
-                  saleScope === "SELECTED" ? handleIndexTableSelectionChange : undefined
-                }
-                headings={[
-                  { title: "Product & Sale Price" },
-                  { title: "Current Stock" },
-                  { title: "Current Cost Deduction" },
-                  { title: "Predicted Sale Revenue" },
-                  { title: "Predicted Sale Profit" },
-                  { title: "Stock Check" },
-                  { title: "Breakdown" },
-                ]}
-                selectable={saleScope === "SELECTED"}
-              >
-                {rowMarkup}
-              </IndexTable>
-            ) : filteredProducts.length > 0 ? (
-              <Box padding="400">
-                <BlockStack gap="300">{mobileCardMarkup}</BlockStack>
-              </Box>
-            ) : (
-              <Box padding="600">
-                <Text alignment="center" tone="subdued">
-                  No products match your search or filter.
-                </Text>
-              </Box>
-            )}
-            <ListPagination
-              page={productsPage}
-              totalPages={productsTotalPages}
-              totalItems={productsTotalItems}
-              onPageChange={setProductsPage}
-            />
-          </Card>
-
-          {/* 6. Saved Sale Campaigns Comparison */}
-          {savedCampaigns.length > 0 && (
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center">
-                  <InlineStack gap="200" blockAlign="center">
-                    <Icon source={StarIcon} tone="warning" />
-                    <Text variant="headingMd" as="h2">
-                      Saved Sale Campaigns Comparison
-                    </Text>
-                  </InlineStack>
-                  <Button
-                    size="slim"
-                    tone="critical"
-                    onClick={() => setSavedCampaigns([])}
+                  <Text
+                    variant="heading2xl"
+                    as="p"
+                    tone={summary.saleProfit >= 0 ? "success" : "critical"}
                   >
-                    Clear Saved
-                  </Button>
-                </InlineStack>
+                    {formatWholeCurrency(summary.saleProfit)}
+                  </Text>
+                  <Text
+                    variant="bodyXs"
+                    as="p"
+                    tone={summary.profitDelta >= 0 ? "success" : "critical"}
+                  >
+                    {formatWholeCurrency(summary.profitDelta, true)} vs predicted selling price (
+                    {formatWholeCurrency(summary.currentProfit)})
+                  </Text>
+                </BlockStack>
+              </Card>
 
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                  {savedCampaignsPagination.paginatedItems.map((c) => (
-                    <Box
-                      key={c.id}
-                      borderWidth="025"
-                      borderColor="border"
-                      borderRadius="200"
-                      padding="300"
-                      background="bg-surface-secondary"
-                    >
-                      <BlockStack gap="150">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <Text variant="bodyMd" fontWeight="bold">
-                            {c.saleName}
-                          </Text>
-                          <Badge tone="info">{`${c.discountPct}% OFF • ${c.durationDays}d`}</Badge>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">Predicted Units</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">{c.saleUnits.toLocaleString()}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">Predicted Revenue</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">{formatWholeCurrency(c.saleRevenue)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">Cost Deduction</Text>
-                          <Text variant="bodyXs" tone="critical">-{formatWholeCurrency(c.saleCost)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold">Predicted Profit</Text>
-                          <Text
-                            variant="bodySm"
-                            fontWeight="bold"
-                            tone={c.saleProfit >= 0 ? "success" : "critical"}
-                          >
-                            {formatWholeCurrency(c.saleProfit)} ({c.saleMarginPct}%)
-                          </Text>
-                        </InlineStack>
-                        <Text
-                          variant="bodyXs"
-                          tone={c.profitDelta >= 0 ? "success" : "critical"}
-                        >
-                          {formatWholeCurrency(c.profitDelta, true)} vs predicted selling price
-                        </Text>
-                      </BlockStack>
-                    </Box>
-                  ))}
-                </InlineGrid>
-                <ListPagination
-                  page={savedCampaignsPagination.page}
-                  totalPages={savedCampaignsPagination.totalPages}
-                  totalItems={savedCampaignsPagination.totalItems}
-                  onPageChange={savedCampaignsPagination.setPage}
-                />
-              </BlockStack>
-            </Card>
-          )}
+              <Card>
+                <BlockStack gap="100">
+                  <Text variant="headingSm" as="h3" tone="subdued">
+                    Predicted Sale Revenue ({parsedDurationDays}d)
+                  </Text>
+                  <Text variant="heading2xl" as="p">
+                    {formatWholeCurrency(summary.saleRevenue)}
+                  </Text>
+                  <Text
+                    variant="bodyXs"
+                    as="p"
+                    tone={summary.revenueDelta >= 0 ? "success" : "subdued"}
+                  >
+                    {formatWholeCurrency(summary.revenueDelta, true)} vs predicted selling price (
+                    {formatWholeCurrency(summary.currentRevenue)})
+                  </Text>
+                </BlockStack>
+              </Card>
 
-          {/* Product Cost Deduction & Sale Profit Modal */}
-          {activeModalProduct && (
-            <Modal
-              open={Boolean(activeModalProduct)}
-              onClose={() => setActiveModalProduct(null)}
-              title={`${activeModalProduct.title} — ${saleName.trim() || "Sale"} Cost & Profit Breakdown`}
-              primaryAction={{
-                content: "Close",
-                onAction: () => setActiveModalProduct(null),
-              }}
-            >
-              <Modal.Section>
-                <BlockStack gap="400">
-                  <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                    <InlineStack gap="200" blockAlign="center">
-                      <Icon source={CashDollarIcon} tone="success" />
-                      <Text variant="bodyMd" fontWeight="bold">
-                        {parsedDurationDays}-Day Forecast ({activeModalProduct.appliedDiscountPct}% Sale Discount)
-                      </Text>
-                    </InlineStack>
-                    <Badge tone={activeModalProduct.willStockout ? "critical" : "success"}>
-                      {activeModalProduct.willStockout
-                        ? `Stockout Risk: ${activeModalProduct.inventoryCount} in stock vs ${activeModalProduct.predictedSaleUnits} needed`
-                        : `Stock OK: ${activeModalProduct.inventoryCount} available`}
+              <Card>
+                <BlockStack gap="100">
+                  <Text variant="headingSm" as="h3" tone="subdued">
+                    Current Cost Deduction ({parsedDurationDays}d)
+                  </Text>
+                  <Text variant="heading2xl" as="p" tone="critical">
+                    -{formatWholeCurrency(summary.saleCost)}
+                  </Text>
+                  <Text variant="bodyXs" as="p" tone="subdued">
+                    COGS, Shipping, Pkg/Labor, Fees, Ads &amp; Returns
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="100">
+                  <Text variant="headingSm" as="h3" tone="subdued">
+                    Predicted Units Sold ({parsedDurationDays}d)
+                  </Text>
+                  <Text variant="heading2xl" as="p">
+                    {summary.saleUnits.toLocaleString()}
+                  </Text>
+                  <Text
+                    variant="bodyXs"
+                    as="p"
+                    tone={summary.stockoutCount > 0 ? "critical" : "success"}
+                  >
+                    {summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta} vs
+                    current • {summary.stockoutCount} stockout alert(s)
+                  </Text>
+                </BlockStack>
+              </Card>
+            </InlineGrid>
+
+            {/* 2. Manual Sale Campaign Configuration Card */}
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    <Text variant="headingMd" as="h2">
+                      Sale Campaign Predictor
+                    </Text>
+                    <Badge tone="info">
+                      {`${saleName.trim() || "Custom Sale"} • ${parsedDiscountPct}% OFF • ${parsedDurationDays} Days`}
                     </Badge>
                   </InlineStack>
+                  <InlineStack gap="200" wrap>
+                    <Button size="slim" onClick={handleSaveCampaignToCompare}>
+                      Save Campaign to Compare
+                    </Button>
+                    <Button size="slim" tone="critical" onClick={handleResetSale}>
+                      Reset Sale
+                    </Button>
+                  </InlineStack>
+                </InlineStack>
 
-                  <InlineGrid columns={{ xs: 1, md: 2 }} gap="300">
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="150">
-                        <Text variant="headingSm" as="h4">Predicted Selling Price (Per Unit)</Text>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Predicted Selling Price</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">{formatCurrency(activeModalProduct.salePrice)}</Text>
-                        </InlineStack>
-                        {activeModalProduct.discountPerUnit > 0 && (
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs">Discount / Promo</Text>
-                            <Text variant="bodyXs">-{formatCurrency(activeModalProduct.discountPerUnit)}</Text>
+                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                  <TextField
+                    label="Sale Name"
+                    value={saleName}
+                    onChange={setSaleName}
+                    placeholder="e.g. Black Friday Flash Sale"
+                    autoComplete="off"
+                    helpText="Enter a name for this sale campaign"
+                  />
+
+                  <PercentageField
+                    label="Sale Discount Percentage (%)"
+                    min={0}
+                    max={90}
+                    suffix="%"
+                    value={saleDiscountPct}
+                    onChange={setSaleDiscountPct}
+                    autoComplete="off"
+                    helpText="0% matches your predicted selling price"
+                  />
+
+                  <TextField
+                    label="Sale Duration (Days)"
+                    type="number"
+                    min={1}
+                    max={365}
+                    step={1}
+                    suffix="days"
+                    value={saleDurationDays}
+                    onChange={setSaleDurationDays}
+                    autoComplete="off"
+                    helpText={`Runs ${saleStartDate} to ${saleEndDate}`}
+                  />
+
+                  <TextField
+                    label="Sale Start Date"
+                    type="date"
+                    value={saleStartDate}
+                    onChange={setSaleStartDate}
+                    autoComplete="off"
+                    helpText={`Ends on ${saleEndDate}`}
+                  />
+                </InlineGrid>
+
+                {/* Quick Discount & Duration Presets */}
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <InlineStack gap="150" blockAlign="center" wrap>
+                    <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
+                      Quick Discount:
+                    </Text>
+                    <InlineStack gap="150" blockAlign="center" wrap>
+                      {["0", "10", "15", "20", "25", "30"].map((pct) => (
+                        <Button
+                          key={`disc-${pct}`}
+                          size="micro"
+                          pressed={saleDiscountPct === pct}
+                          variant={saleDiscountPct === pct ? "primary" : "secondary"}
+                          onClick={() => setSaleDiscountPct(pct)}
+                        >
+                          {pct === "0" ? "0% (Current)" : `${pct}% OFF`}
+                        </Button>
+                      ))}
+                    </InlineStack>
+                  </InlineStack>
+
+                  <InlineStack gap="150" blockAlign="center" wrap>
+                    <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
+                      Quick Duration:
+                    </Text>
+                    <InlineStack gap="150" blockAlign="center" wrap>
+                      {["3", "7", "14", "30", "60", "90"].map((d) => (
+                        <Button
+                          key={`dur-${d}`}
+                          size="micro"
+                          icon={CalendarIcon}
+                          pressed={saleDurationDays === d}
+                          variant={saleDurationDays === d ? "primary" : "secondary"}
+                          onClick={() => setSaleDurationDays(d)}
+                        >
+                          {`${d}d`}
+                        </Button>
+                      ))}
+                    </InlineStack>
+                  </InlineStack>
+                </InlineStack>
+
+                <Divider />
+
+                {/* Scope & Demand Lift Controls */}
+                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
+                  <Select
+                    label="Apply Sale To"
+                    options={[
+                      { label: `All Store Products (${baseCatalog.length})`, value: "ALL" },
+                      { label: "Selected Products Only (Checkboxes)", value: "SELECTED" },
+                    ]}
+                    value={saleScope}
+                    onChange={setSaleScope}
+                  />
+
+                  <Select
+                    label="Demand Lift Model"
+                    options={[
+                      {
+                        label: `AI Elasticity Auto-Predict (+${aiPredictedLiftPct}% units for ${parsedDiscountPct}% off)`,
+                        value: "AI",
+                      },
+                      { label: "Manual Demand Lift (%)", value: "MANUAL" },
+                    ]}
+                    value={useAiDemandLift ? "AI" : "MANUAL"}
+                    onChange={(val) => setUseAiDemandLift(val === "AI")}
+                  />
+
+                  <PercentageField
+                    label="Predicted Unit Demand Lift (%)"
+                    min={0}
+                    max={500}
+                    suffix="%"
+                    disabled={useAiDemandLift}
+                    value={useAiDemandLift ? String(aiPredictedLiftPct) : manualDemandLiftPct}
+                    onChange={setManualDemandLiftPct}
+                    autoComplete="off"
+                    helpText={
+                      useAiDemandLift
+                        ? "Auto-calculated from discount % elasticity"
+                        : "Manual volume boost override"
+                    }
+                  />
+                </InlineGrid>
+              </BlockStack>
+            </Card>
+
+            {/* 3. Sale Verdict Banner & Side-by-Side Current vs Predicted Comparison */}
+            <Card>
+              <BlockStack gap="400">
+                <Banner
+                  title={
+                    parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
+                      ? `Predicted Selling Price Forecast (${parsedDurationDays} Days): ${formatWholeCurrency(summary.currentProfit)} Net Profit`
+                      : summary.profitDelta >= 0
+                        ? `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Increases Net Profit by ${formatWholeCurrency(summary.profitDelta, true)}`
+                        : `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Reduces Net Profit by ${formatWholeCurrency(summary.profitDelta)}`
+                  }
+                  tone={
+                    parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
+                      ? "info"
+                      : summary.profitDelta >= 0
+                        ? "success"
+                        : "warning"
+                  }
+                >
+                  <Text as="p" variant="bodyMd">
+                    {parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
+                      ? `At 0% discount, your predicted revenue (${formatWholeCurrency(summary.saleRevenue)}), current cost deduction (-${formatWholeCurrency(summary.saleCost)}), and net profit (${formatWholeCurrency(summary.saleProfit)}) match your AI Profit Calculator selling price.`
+                      : `Over ${parsedDurationDays} days (${saleStartDate} to ${saleEndDate}), ${summary.includedCount} sale product(s) generate ${formatWholeCurrency(summary.saleRevenue)} in revenue after ${formatWholeCurrency(summary.totalDiscountGiven)} in customer discounts. After deducting ${formatWholeCurrency(summary.saleCost)} in current costs, your net profit is ${formatWholeCurrency(summary.saleProfit)} (${summary.saleMarginPct}% net margin) compared to ${formatWholeCurrency(summary.currentProfit)} without the sale.`}
+                    {summary.stockoutCount > 0
+                      ? ` Warning: ${summary.stockoutCount} product(s) exceed available inventory during this ${parsedDurationDays}-day sale.`
+                      : ""}
+                  </Text>
+                </Banner>
+
+                {/* Current vs Predicted Sale Comparison Grid */}
+                <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                  <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text variant="headingSm" as="h3">
+                          Predicted Selling Price (No Sale • {parsedDurationDays} Days)
+                        </Text>
+                        <Badge>{`${summary.currentMarginPct}% Net Margin`}</Badge>
+                      </InlineStack>
+                      <Divider />
+                      <InlineStack align="space-between" blockAlign="center" gap="200">
+                        <Text variant="bodySm" tone="subdued">Expected Units Sold</Text>
+                        {isEditingExpectedUnits ? (
+                          <Form onSubmit={handleSaveExpectedUnits} preventDefault>
+                            <InlineStack gap="150" blockAlign="center">
+                              <Box width="96px">
+                                <TextField
+                                  label="Expected Units Sold"
+                                  labelHidden
+                                  type="number"
+                                  min={0}
+                                  size="slim"
+                                  autoComplete="off"
+                                  value={expectedUnitsInput}
+                                  onChange={setExpectedUnitsInput}
+                                />
+                              </Box>
+                              <Button
+                                size="micro"
+                                variant="primary"
+                                submit
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                size="micro"
+                                onClick={() => setIsEditingExpectedUnits(false)}
+                              >
+                                Cancel
+                              </Button>
+                            </InlineStack>
+                          </Form>
+                        ) : (
+                          <InlineStack gap="150" blockAlign="center">
+                            <Text variant="bodySm" fontWeight="semibold">
+                              {summary.currentUnits.toLocaleString()} units
+                            </Text>
+                            {hasBaselineUnitsOverride && (
+                              <Button
+                                size="micro"
+                                variant="plain"
+                                onClick={handleResetExpectedUnits}
+                              >
+                                Reset
+                              </Button>
+                            )}
+                            <Button
+                              size="micro"
+                              icon={EditIcon}
+                              onClick={handleStartEditExpectedUnits}
+                              accessibilityLabel="Edit expected units sold"
+                            >
+                              Edit
+                            </Button>
                           </InlineStack>
                         )}
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">COGS</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.cogs)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Pkg, Labor &amp; Carrier</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.pkgLabor)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Shipping Cost</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.shippingCost)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Payment Gateway Fee</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.gatewayFee)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Ad Spend (CAC)</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.adSpendPerUnit)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Return Loss</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.returnLoss)}</Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between" gap="200" wrap>
-                          <Text variant="bodySm" fontWeight="bold">Predicted Unit Profit</Text>
-                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.currentUnitProfit >= 0 ? "success" : "critical"}>
-                            {formatCurrency(activeModalProduct.currentUnitProfit)} ({activeModalProduct.currentMarginPct}%)
-                          </Text>
-                        </InlineStack>
-                      </BlockStack>
-                    </Box>
-
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="150">
-                        <Text variant="headingSm" as="h4">During Sale (Per Unit)</Text>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Discounted Sale Price</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">{formatCurrency(activeModalProduct.predictedUnitPrice)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">COGS</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.cogs)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Pkg, Labor &amp; Carrier</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.pkgLabor)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Shipping Cost</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.shippingCost)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Recalculated Gateway Fee</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.saleGatewayFee)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Ad Spend (CAC)</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.adSpendPerUnit)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs">Return Loss</Text>
-                          <Text variant="bodyXs">-{formatCurrency(activeModalProduct.returnLoss)}</Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between" gap="200" wrap>
-                          <Text variant="bodySm" fontWeight="bold">Sale Unit Profit</Text>
-                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.saleUnitProfit >= 0 ? "success" : "critical"}>
-                            {formatCurrency(activeModalProduct.saleUnitProfit)}
-                          </Text>
-                        </InlineStack>
-                      </BlockStack>
-                    </Box>
-                  </InlineGrid>
-
-                  <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <Text variant="headingSm" as="h4">
-                        Total {parsedDurationDays}-Day Campaign Impact ({activeModalProduct.predictedSaleUnits} Predicted Units)
-                      </Text>
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm">Predicted Sale Revenue</Text>
-                        <Text variant="bodySm" fontWeight="bold">{formatCurrency(activeModalProduct.predictedSaleRevenue)}</Text>
                       </InlineStack>
                       <InlineStack align="space-between">
-                        <Text variant="bodySm">Total Current Cost Deduction</Text>
-                        <Text variant="bodySm" fontWeight="semibold" tone="critical">-{formatCurrency(activeModalProduct.predictedSaleCost)}</Text>
+                        <Text variant="bodySm" tone="subdued">Predicted Selling Price Revenue</Text>
+                        <Text variant="bodySm" fontWeight="semibold">{formatWholeCurrency(summary.currentRevenue)}</Text>
                       </InlineStack>
-                      <InlineStack align="space-between" gap="200" wrap>
-                        <Text variant="bodyMd" fontWeight="bold">Predicted Sale Net Profit</Text>
-                        <Text variant="bodyMd" fontWeight="bold" tone={activeModalProduct.predictedSaleProfit >= 0 ? "success" : "critical"}>
-                          {formatCurrency(activeModalProduct.predictedSaleProfit)} ({formatCurrency(activeModalProduct.profitDelta, true)} vs predicted selling price)
+                      <InlineStack align="space-between">
+                        <Text variant="bodySm" tone="subdued">Current Cost Deduction</Text>
+                        <Text variant="bodySm" fontWeight="semibold" tone="critical">-{formatWholeCurrency(summary.currentCost)}</Text>
+                      </InlineStack>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text variant="bodyMd" fontWeight="bold">Predicted Selling Price Net Profit</Text>
+                        <Text variant="bodyMd" fontWeight="bold" tone={summary.currentProfit >= 0 ? "success" : "critical"}>
+                          {formatWholeCurrency(summary.currentProfit)}
                         </Text>
                       </InlineStack>
                     </BlockStack>
                   </Box>
+
+                  <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text variant="headingSm" as="h3">
+                          {`${saleName.trim() || "Sale Campaign"} (${parsedDiscountPct}% OFF • ${parsedDurationDays} Days)`}
+                        </Text>
+                        <Badge tone={summary.saleMarginPct >= 20 ? "success" : summary.saleMarginPct > 0 ? "warning" : "critical"}>
+                          {`${summary.saleMarginPct}% Net Margin`}
+                        </Badge>
+                      </InlineStack>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text variant="bodySm" tone="subdued">Predicted Sale Units</Text>
+                        <Text variant="bodySm" fontWeight="semibold">
+                          {summary.saleUnits.toLocaleString()} units ({summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta})
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text variant="bodySm" tone="subdued">Predicted Sale Revenue (Net of Discount)</Text>
+                        <Text variant="bodySm" fontWeight="semibold">
+                          {formatWholeCurrency(summary.saleRevenue)} ({formatWholeCurrency(summary.revenueDelta, true)})
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text variant="bodySm" tone="subdued">Current Cost Deduction (All Loaded Costs)</Text>
+                        <Text variant="bodySm" fontWeight="semibold" tone="critical">
+                          -{formatWholeCurrency(summary.saleCost)}
+                        </Text>
+                      </InlineStack>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text variant="bodyMd" fontWeight="bold">Predicted Sale Net Profit</Text>
+                        <Text variant="bodyMd" fontWeight="bold" tone={summary.saleProfit >= 0 ? "success" : "critical"}>
+                          {formatWholeCurrency(summary.saleProfit)} ({formatWholeCurrency(summary.profitDelta, true)})
+                        </Text>
+                      </InlineStack>
+                    </BlockStack>
+                  </Box>
+                </InlineGrid>
+
+                {/* Cost Deduction Breakdown Bar */}
+                <Box paddingBlockStart="100">
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                      <Text variant="bodySm" fontWeight="semibold">
+                        Sale Cost Deduction Breakdown ({parsedDurationDays} Days)
+                      </Text>
+                      <Text variant="bodyXs" tone="subdued">
+                        COGS: {formatWholeCurrency(summary.cogsTotal)} &bull; Shipping:{" "}
+                        {formatWholeCurrency(summary.shippingTotal)} &bull; Pkg/Labor:{" "}
+                        {formatWholeCurrency(summary.pkgLaborTotal)} &bull; Gateway:{" "}
+                        {formatWholeCurrency(summary.gatewayTotal)} &bull; Ads:{" "}
+                        {formatWholeCurrency(summary.adSpendTotal)} &bull; Returns:{" "}
+                        {formatWholeCurrency(summary.returnLossTotal)}
+                      </Text>
+                    </InlineStack>
+                    <ProgressBar
+                      progress={Math.min(100, Math.max(2, summary.saleMarginPct))}
+                      size="small"
+                      tone={summary.saleMarginPct >= 15 ? "success" : "critical"}
+                    />
+                  </BlockStack>
+                </Box>
+              </BlockStack>
+            </Card>
+
+            {/* 4. Filter Toolbar */}
+            <Card>
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
+                <TextField
+                  label="Search product or SKU"
+                  value={searchValue}
+                  onChange={setSearchValue}
+                  placeholder="e.g. Keyboard, CHG-100W"
+                  prefix={<Icon source={SearchIcon} />}
+                  autoComplete="off"
+                  clearButton
+                  onClearButtonClick={() => setSearchValue("")}
+                />
+
+                <Select
+                  label="Filter Forecast Status"
+                  options={statusFilterOptions}
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                />
+
+                <Select
+                  label="Sort By"
+                  options={sortOptions}
+                  value={sortBy}
+                  onChange={setSortBy}
+                />
+              </InlineGrid>
+            </Card>
+
+            {/* 5. Product-Level Sale Forecast Table */}
+            <Card padding="0">
+              <Box padding="400" borderBlockEndWidth="025" borderColor="border">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    <Text variant="headingMd" as="h2">
+                      Product-by-Product Sale Forecast ({parsedDurationDays} Days)
+                    </Text>
+                    <Badge tone="info">{`${filteredProducts.length} Products`}</Badge>
+                    {saleScope === "SELECTED" && (
+                      <Badge tone={selectedFilteredCount > 0 ? "success" : "attention"}>
+                        {`${selectedFilteredCount} Selected for Sale`}
+                      </Badge>
+                    )}
+                  </InlineStack>
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    {saleScope === "SELECTED" && (
+                      <>
+                        <Button size="slim" onClick={handleSelectAllFiltered}>
+                          Select All
+                        </Button>
+                        <Button
+                          size="slim"
+                          tone="critical"
+                          onClick={handleClearProductSelection}
+                          disabled={selectedFilteredCount === 0}
+                        >
+                          Clear
+                        </Button>
+                      </>
+                    )}
+                    <Text variant="bodyXs" tone="subdued">
+                      Click the pencil icon on Predicted Units to manually override any product&apos;s sale volume.
+                    </Text>
+                  </InlineStack>
+                </InlineStack>
+              </Box>
+
+              {mdUp ? (
+                <IndexTable
+                  resourceName={{ singular: "product forecast", plural: "product forecasts" }}
+                  itemCount={filteredProducts.length}
+                  selectedItemsCount={
+                    saleScope === "SELECTED"
+                      ? selectedFilteredCount === filteredProducts.length && filteredProducts.length > 0
+                        ? "All"
+                        : selectedFilteredCount
+                      : undefined
+                  }
+                  onSelectionChange={
+                    saleScope === "SELECTED" ? handleIndexTableSelectionChange : undefined
+                  }
+                  headings={[
+                    { title: "Product & Sale Price" },
+                    { title: "Current Stock" },
+                    { title: "Current Cost Deduction" },
+                    { title: "Predicted Sale Revenue" },
+                    { title: "Predicted Sale Profit" },
+                    { title: "Stock Check" },
+                    { title: "Breakdown" },
+                  ]}
+                  selectable={saleScope === "SELECTED"}
+                >
+                  {rowMarkup}
+                </IndexTable>
+              ) : filteredProducts.length > 0 ? (
+                <Box padding="400">
+                  <BlockStack gap="300">{mobileCardMarkup}</BlockStack>
+                </Box>
+              ) : (
+                <Box padding="600">
+                  <Text alignment="center" tone="subdued">
+                    No products match your search or filter.
+                  </Text>
+                </Box>
+              )}
+              <ListPagination
+                page={productsPage}
+                totalPages={productsTotalPages}
+                totalItems={productsTotalItems}
+                onPageChange={setProductsPage}
+              />
+            </Card>
+
+            {/* 6. Saved Sale Campaigns Comparison */}
+            {savedCampaigns.length > 0 && (
+              <Card>
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <InlineStack gap="200" blockAlign="center">
+                      <Icon source={StarIcon} tone="warning" />
+                      <Text variant="headingMd" as="h2">
+                        Saved Sale Campaigns Comparison
+                      </Text>
+                    </InlineStack>
+                    <Button
+                      size="slim"
+                      tone="critical"
+                      onClick={() => setSavedCampaigns([])}
+                    >
+                      Clear Saved
+                    </Button>
+                  </InlineStack>
+
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
+                    {savedCampaignsPagination.paginatedItems.map((c) => (
+                      <Box
+                        key={c.id}
+                        borderWidth="025"
+                        borderColor="border"
+                        borderRadius="200"
+                        padding="300"
+                        background="bg-surface-secondary"
+                      >
+                        <BlockStack gap="150">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <Text variant="bodyMd" fontWeight="bold">
+                              {c.saleName}
+                            </Text>
+                            <Badge tone="info">{`${c.discountPct}% OFF • ${c.durationDays}d`}</Badge>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">Predicted Units</Text>
+                            <Text variant="bodyXs" fontWeight="semibold">{c.saleUnits.toLocaleString()}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">Predicted Revenue</Text>
+                            <Text variant="bodyXs" fontWeight="semibold">{formatWholeCurrency(c.saleRevenue)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">Cost Deduction</Text>
+                            <Text variant="bodyXs" tone="critical">-{formatWholeCurrency(c.saleCost)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold">Predicted Profit</Text>
+                            <Text
+                              variant="bodySm"
+                              fontWeight="bold"
+                              tone={c.saleProfit >= 0 ? "success" : "critical"}
+                            >
+                              {formatWholeCurrency(c.saleProfit)} ({c.saleMarginPct}%)
+                            </Text>
+                          </InlineStack>
+                          <Text
+                            variant="bodyXs"
+                            tone={c.profitDelta >= 0 ? "success" : "critical"}
+                          >
+                            {formatWholeCurrency(c.profitDelta, true)} vs predicted selling price
+                          </Text>
+                        </BlockStack>
+                      </Box>
+                    ))}
+                  </InlineGrid>
+                  <ListPagination
+                    page={savedCampaignsPagination.page}
+                    totalPages={savedCampaignsPagination.totalPages}
+                    totalItems={savedCampaignsPagination.totalItems}
+                    onPageChange={savedCampaignsPagination.setPage}
+                  />
                 </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </BlockStack>
-      )}
+              </Card>
+            )}
+
+            {/* Product Cost Deduction & Sale Profit Modal */}
+            {activeModalProduct && (
+              <Modal
+                open={Boolean(activeModalProduct)}
+                onClose={() => setActiveModalProduct(null)}
+                title={`${activeModalProduct.title} - ${saleName.trim() || "Sale"} Cost & Profit Breakdown`}
+                primaryAction={{
+                  content: "Close",
+                  onAction: () => setActiveModalProduct(null),
+                }}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                        <InlineStack gap="200" blockAlign="center">
+                          <Icon source={CashDollarIcon} tone="success" />
+                          <Text variant="bodyMd" fontWeight="bold">
+                            {parsedDurationDays}-Day Forecast ({activeModalProduct.appliedDiscountPct}% Sale Discount)
+                          </Text>
+                        </InlineStack>
+                        <Badge tone={activeModalProduct.willStockout ? "critical" : "success"}>
+                          {activeModalProduct.willStockout
+                            ? `Stockout Risk: ${activeModalProduct.inventoryCount} in stock vs ${activeModalProduct.predictedSaleUnits} needed`
+                            : `Stock OK: ${activeModalProduct.inventoryCount} available`}
+                        </Badge>
+                      </InlineStack>
+
+                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="300">
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <BlockStack gap="150">
+                            <Text variant="headingSm" as="h4">Predicted Selling Price (Per Unit)</Text>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Predicted Selling Price</Text>
+                              <Text variant="bodyXs" fontWeight="semibold">{formatCurrency(activeModalProduct.salePrice)}</Text>
+                            </InlineStack>
+                            {activeModalProduct.discountPerUnit > 0 && (
+                              <InlineStack align="space-between">
+                                <Text variant="bodyXs">Discount / Promo</Text>
+                                <Text variant="bodyXs">-{formatCurrency(activeModalProduct.discountPerUnit)}</Text>
+                              </InlineStack>
+                            )}
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">COGS</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.cogs)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Pkg, Labor &amp; Carrier</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.pkgLabor)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Shipping Cost</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.shippingCost)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Payment Gateway Fee</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.gatewayFee)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Ad Spend (CAC)</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.adSpendPerUnit)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Return Loss</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.returnLoss)}</Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between" gap="200" wrap>
+                              <Text variant="bodySm" fontWeight="bold">Predicted Unit Profit</Text>
+                              <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.currentUnitProfit >= 0 ? "success" : "critical"}>
+                                {formatCurrency(activeModalProduct.currentUnitProfit)} ({activeModalProduct.currentMarginPct}%)
+                              </Text>
+                            </InlineStack>
+                          </BlockStack>
+                        </Box>
+
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <BlockStack gap="150">
+                            <Text variant="headingSm" as="h4">During Sale (Per Unit)</Text>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Discounted Sale Price</Text>
+                              <Text variant="bodyXs" fontWeight="semibold">{formatCurrency(activeModalProduct.predictedUnitPrice)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">COGS</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.cogs)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Pkg, Labor &amp; Carrier</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.pkgLabor)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Shipping Cost</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.shippingCost)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Recalculated Gateway Fee</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.saleGatewayFee)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Ad Spend (CAC)</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.adSpendPerUnit)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs">Return Loss</Text>
+                              <Text variant="bodyXs">-{formatCurrency(activeModalProduct.returnLoss)}</Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between" gap="200" wrap>
+                              <Text variant="bodySm" fontWeight="bold">Sale Unit Profit</Text>
+                              <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.saleUnitProfit >= 0 ? "success" : "critical"}>
+                                {formatCurrency(activeModalProduct.saleUnitProfit)}
+                              </Text>
+                            </InlineStack>
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <BlockStack gap="150">
+                          <Text variant="headingSm" as="h4">
+                            Total {parsedDurationDays}-Day Campaign Impact ({activeModalProduct.predictedSaleUnits} Predicted Units)
+                          </Text>
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm">Predicted Sale Revenue</Text>
+                            <Text variant="bodySm" fontWeight="bold">{formatCurrency(activeModalProduct.predictedSaleRevenue)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm">Total Current Cost Deduction</Text>
+                            <Text variant="bodySm" fontWeight="semibold" tone="critical">-{formatCurrency(activeModalProduct.predictedSaleCost)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between" gap="200" wrap>
+                            <Text variant="bodyMd" fontWeight="bold">Predicted Sale Net Profit</Text>
+                            <Text variant="bodyMd" fontWeight="bold" tone={activeModalProduct.predictedSaleProfit >= 0 ? "success" : "critical"}>
+                              {formatCurrency(activeModalProduct.predictedSaleProfit)} ({formatCurrency(activeModalProduct.profitDelta, true)} vs predicted selling price)
+                            </Text>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+                    </BlockStack>
+                  </Box>
+                </Modal.Section>
+              </Modal>
+            )}
+          </BlockStack>
+        )}
+      </Box>
     </Page>
   );
 }

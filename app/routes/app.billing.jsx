@@ -636,290 +636,294 @@ export default function BillingAndPlansPage() {
       subtitle="Choose the MarginPilot AI plan that fits your catalog size, profit intelligence needs, and growth stage."
       fullWidth
     >
-      <BlockStack gap="500">
-        {chargeApproved && (
-          <Banner
-            tone="success"
-            title={`Subscription activated: ${currentPlan.name} Plan`}
-          >
-            <p>
-              Your MarginPilot AI plan is now active and consolidated on your
-              monthly Shopify invoice.
-            </p>
-          </Banner>
-        )}
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        <BlockStack gap="500">
+          {chargeApproved && (
+            <Banner
+              tone="success"
+              title={`Subscription activated: ${currentPlan.name} Plan`}
+            >
+              <p>
+                Your MarginPilot AI plan is now active and consolidated on your
+                monthly Shopify invoice.
+              </p>
+            </Banner>
+          )}
 
-        {downgradedToFree && (
-          <Banner tone="info" title="Switched to Free Plan">
-            <p>
-              Your paid subscription has been cancelled with automatic prorated
-              Shopify invoice adjustments.
-            </p>
-          </Banner>
-        )}
+          {downgradedToFree && (
+            <Banner tone="info" title="Switched to Free Plan">
+              <p>
+                Your paid subscription has been cancelled with automatic prorated
+                Shopify invoice adjustments.
+              </p>
+            </Banner>
+          )}
 
-        {actionError && (
-          <Banner tone="critical" title="Billing Update Error">
-            <p>{actionError}</p>
-          </Banner>
-        )}
+          {actionError && (
+            <Banner tone="critical" title="Billing Update Error">
+              <p>{actionError}</p>
+            </Banner>
+          )}
 
-        {/* Store & Multi-Competitor Usage Recommendation */}
-        {competitorUsage && (
-          <Card>
-            <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-              <BlockStack gap="100">
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  <Text as="h2" variant="headingSm" fontWeight="semibold">
-                    Current Store &amp; Multi-Competitor Usage
+          {/* Store & Multi-Competitor Usage Recommendation */}
+          {competitorUsage && (
+            <Card>
+              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                <BlockStack gap="100">
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    <Text as="h2" variant="headingSm" fontWeight="semibold">
+                      Current Store &amp; Multi-Competitor Usage
+                    </Text>
+                    <Badge tone="magic">
+                      {`Recommended: ${PLANS.find((p) => p.key === competitorUsage.recommendedPlanKey)?.name || "Free"}`}
+                    </Badge>
+                  </InlineStack>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Tracking <strong>{competitorUsage.trackedProductsCount}</strong> profiled product
+                    {competitorUsage.trackedProductsCount === 1 ? "" : "s"} and{" "}
+                    <strong>{competitorUsage.totalCompetitorsTracked}</strong> competitor benchmark
+                    {competitorUsage.totalCompetitorsTracked === 1 ? "" : "s"} across{" "}
+                    <strong>{competitorUsage.uniqueCompetitorStores}</strong> unique competitor store
+                    {competitorUsage.uniqueCompetitorStores === 1 ? "" : "s"} (up to{" "}
+                    <strong>{competitorUsage.maxCompetitorsPerProduct}</strong> competitor
+                    {competitorUsage.maxCompetitorsPerProduct === 1 ? "" : "s"} on a single product).
                   </Text>
-                  <Badge tone="magic">
-                    {`Recommended: ${PLANS.find((p) => p.key === competitorUsage.recommendedPlanKey)?.name || "Free"}`}
+                </BlockStack>
+                {competitorUsage.recommendedPlanKey !== activePlanKey && (
+                  <Badge tone="attention">
+                    {`Plan Suggestion: ${PLANS.find((p) => p.key === competitorUsage.recommendedPlanKey)?.name}`}
                   </Badge>
-                </InlineStack>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Tracking <strong>{competitorUsage.trackedProductsCount}</strong> profiled product
-                  {competitorUsage.trackedProductsCount === 1 ? "" : "s"} and{" "}
-                  <strong>{competitorUsage.totalCompetitorsTracked}</strong> competitor benchmark
-                  {competitorUsage.totalCompetitorsTracked === 1 ? "" : "s"} across{" "}
-                  <strong>{competitorUsage.uniqueCompetitorStores}</strong> unique competitor store
-                  {competitorUsage.uniqueCompetitorStores === 1 ? "" : "s"} (up to{" "}
-                  <strong>{competitorUsage.maxCompetitorsPerProduct}</strong> competitor
-                  {competitorUsage.maxCompetitorsPerProduct === 1 ? "" : "s"} on a single product).
-                </Text>
-              </BlockStack>
-              {competitorUsage.recommendedPlanKey !== activePlanKey && (
-                <Badge tone="attention">
-                  {`Plan Suggestion: ${PLANS.find((p) => p.key === competitorUsage.recommendedPlanKey)?.name}`}
-                </Badge>
-              )}
-            </InlineStack>
-          </Card>
-        )}
+                )}
+              </InlineStack>
+            </Card>
+          )}
 
-        {/* 4-Column Pricing Cards */}
-        <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
-          {PLANS.map((plan) => {
-            const isCurrent = plan.key === activePlanKey;
-            const isUpgrade = plan.tierRank > currentPlan.tierRank;
-            const isThisSubmitting = isSubmitting && submittingPlan === plan.key;
+          {/* 4-Column Pricing Cards */}
+          <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
+            {PLANS.map((plan) => {
+              const isCurrent = plan.key === activePlanKey;
+              const isUpgrade = plan.tierRank > currentPlan.tierRank;
+              const isThisSubmitting = isSubmitting && submittingPlan === plan.key;
 
-            const ctaLabel = isCurrent
-              ? "Current Active Plan"
-              : isUpgrade
-                ? `Upgrade to ${plan.name}`
-                : `Downgrade to ${plan.name}`;
+              const ctaLabel = isCurrent
+                ? "Current Active Plan"
+                : isUpgrade
+                  ? `Upgrade to ${plan.name}`
+                  : `Downgrade to ${plan.name}`;
 
-            return (
-              <Box
-                key={plan.key}
-                background="bg-surface"
-                borderWidth={isCurrent ? "050" : "025"}
-                borderColor={
-                  isCurrent
-                    ? "border-emphasis"
-                    : plan.key === "professional"
-                      ? "border-warning"
-                      : "border"
-                }
-                borderRadius="300"
-                padding="500"
-                shadow="100"
-              >
-                <BlockStack gap="400">
-                  {/* Card Header */}
-                  <BlockStack gap="150">
-                    <InlineStack align="space-between" blockAlign="center" gap="200">
-                      <Text as="h3" variant="headingLg" fontWeight="bold">
-                        {plan.name}
-                      </Text>
-                      {isCurrent ? (
-                        <Badge tone="success">Current Plan</Badge>
-                      ) : (
-                        <Badge tone={plan.badgeTone}>{plan.badgeLabel}</Badge>
-                      )}
-                    </InlineStack>
-                    <Box minHeight="38px">
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        {plan.subtitle}
-                      </Text>
-                    </Box>
-                  </BlockStack>
-
-                  {/* Price */}
-                  <BlockStack gap="100">
-                    <InlineStack gap="150" blockAlign="baseline">
-                      <Text as="span" variant="heading2xl" fontWeight="bold">
-                        {plan.price}
-                      </Text>
-                      <Text as="span" variant="bodyMd" tone="subdued">
-                        {plan.period}
-                      </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      {plan.priceNote}
-                    </Text>
-                  </BlockStack>
-
-                  {/* CTA Button */}
-                  <Button
-                    fullWidth
-                    variant={isCurrent ? "secondary" : "primary"}
-                    disabled={isCurrent || isSubmitting}
-                    loading={isThisSubmitting}
-                    onClick={() => handlePlanSelect(plan)}
-                  >
-                    {ctaLabel}
-                  </Button>
-
-                  {/* Summary Limits Box */}
-                  <Box
-                    background="bg-surface-secondary"
-                    borderWidth="025"
-                    borderColor="border"
-                    borderRadius="200"
-                    padding="300"
-                  >
+              return (
+                <Box
+                  key={plan.key}
+                  background="bg-surface"
+                  borderWidth={isCurrent ? "050" : "025"}
+                  borderColor={
+                    isCurrent
+                      ? "border-emphasis"
+                      : plan.key === "professional"
+                        ? "border-warning"
+                        : "border"
+                  }
+                  borderRadius="300"
+                  padding="500"
+                  shadow="100"
+                >
+                  <BlockStack gap="400">
+                    {/* Card Header */}
                     <BlockStack gap="150">
-                      {plan.limits.map((lim) => (
-                        <InlineStack
-                          key={lim.label}
-                          align="space-between"
-                          blockAlign="center"
-                        >
-                          <Text as="span" variant="bodySm" tone="subdued">
-                            {lim.label}:
-                          </Text>
-                          <Text as="span" variant="bodySm" fontWeight="semibold">
-                            {lim.value}
-                          </Text>
-                        </InlineStack>
-                      ))}
+                      <InlineStack align="space-between" blockAlign="center" gap="200">
+                        <Text as="h3" variant="headingLg" fontWeight="bold">
+                          {plan.name}
+                        </Text>
+                        {isCurrent ? (
+                          <Badge tone="success">Current Plan</Badge>
+                        ) : (
+                          <Badge tone={plan.badgeTone}>{plan.badgeLabel}</Badge>
+                        )}
+                      </InlineStack>
+                      <Box minHeight="38px">
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          {plan.subtitle}
+                        </Text>
+                      </Box>
                     </BlockStack>
-                  </Box>
 
-                  {/* Included Capabilities */}
-                  <BlockStack gap="250">
-                    <Text
-                      as="h4"
-                      variant="bodyXs"
-                      fontWeight="semibold"
-                      tone="subdued"
+                    {/* Price */}
+                    <BlockStack gap="100">
+                      <InlineStack gap="150" blockAlign="baseline">
+                        <Text as="span" variant="heading2xl" fontWeight="bold">
+                          {plan.price}
+                        </Text>
+                        <Text as="span" variant="bodyMd" tone="subdued">
+                          {plan.period}
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodyXs" tone="subdued">
+                        {plan.priceNote}
+                      </Text>
+                    </BlockStack>
+
+                    {/* CTA Button */}
+                    <Button
+                      fullWidth
+                      variant={isCurrent ? "secondary" : "primary"}
+                      disabled={isCurrent || isSubmitting}
+                      loading={isThisSubmitting}
+                      onClick={() => handlePlanSelect(plan)}
                     >
-                      INCLUDED CAPABILITIES
-                    </Text>
+                      {ctaLabel}
+                    </Button>
 
-                    <BlockStack gap="200">
-                      {plan.capabilities.map((cap) => (
-                        <InlineStack
-                          key={cap.title}
-                          gap="200"
-                          blockAlign="start"
-                          wrap={false}
-                        >
-                          <Box paddingBlockStart="050">
-                            {cap.included ? <CheckCircleIconView /> : <CrossIconView />}
-                          </Box>
-                          <Text
-                            as="p"
-                            variant="bodySm"
-                            tone={cap.included ? undefined : "subdued"}
+                    {/* Summary Limits Box */}
+                    <Box
+                      background="bg-surface-secondary"
+                      borderWidth="025"
+                      borderColor="border"
+                      borderRadius="200"
+                      padding="300"
+                    >
+                      <BlockStack gap="150">
+                        {plan.limits.map((lim) => (
+                          <InlineStack
+                            key={lim.label}
+                            align="space-between"
+                            blockAlign="center"
                           >
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {lim.label}:
+                            </Text>
+                            <Text as="span" variant="bodySm" fontWeight="semibold">
+                              {lim.value}
+                            </Text>
+                          </InlineStack>
+                        ))}
+                      </BlockStack>
+                    </Box>
+
+                    {/* Included Capabilities */}
+                    <BlockStack gap="250">
+                      <Text
+                        as="h4"
+                        variant="bodyXs"
+                        fontWeight="semibold"
+                        tone="subdued"
+                      >
+                        INCLUDED CAPABILITIES
+                      </Text>
+
+                      <BlockStack gap="200">
+                        {plan.capabilities.map((cap) => (
+                          <InlineStack
+                            key={cap.title}
+                            gap="200"
+                            blockAlign="start"
+                            wrap={false}
+                          >
+                            <Box paddingBlockStart="050">
+                              {cap.included ? <CheckCircleIconView /> : <CrossIconView />}
+                            </Box>
                             <Text
-                              as="span"
+                              as="p"
                               variant="bodySm"
-                              fontWeight={cap.included ? "semibold" : "regular"}
                               tone={cap.included ? undefined : "subdued"}
                             >
-                              {cap.title}:
-                            </Text>{" "}
-                            {cap.desc}
-                          </Text>
-                        </InlineStack>
-                      ))}
+                              <Text
+                                as="span"
+                                variant="bodySm"
+                                fontWeight={cap.included ? "semibold" : "regular"}
+                                tone={cap.included ? undefined : "subdued"}
+                              >
+                                {cap.title}:
+                              </Text>{" "}
+                              {cap.desc}
+                            </Text>
+                          </InlineStack>
+                        ))}
+                      </BlockStack>
                     </BlockStack>
                   </BlockStack>
-                </BlockStack>
-              </Box>
-            );
-          })}
-        </InlineGrid>
+                </Box>
+              );
+            })}
+          </InlineGrid>
 
-        {/* Comprehensive Plan Feature Comparison */}
-        <Card padding="0">
-          <Box padding="400">
-            <BlockStack gap="100">
-              <Text as="h2" variant="headingMd" fontWeight="semibold">
-                Comprehensive Plan Feature Comparison
+          {/* Comprehensive Plan Feature Comparison */}
+          <Card padding="0">
+            <Box padding="400">
+              <BlockStack gap="100">
+                <Text as="h2" variant="headingMd" fontWeight="semibold">
+                  Comprehensive Plan Feature Comparison
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Compare module access, SKU capacity, and sync intervals across
+                  all MarginPilot AI tiers.
+                </Text>
+              </BlockStack>
+            </Box>
+            <Divider />
+            <DataTable
+              columnContentTypes={["text", "text", "text", "text", "text"]}
+              headings={[
+                "Capability / Limit",
+                "Free ($0)",
+                "Starter ($9.99)",
+                "Essential ($19.99)",
+                "Professional ($39.99)",
+              ]}
+              rows={COMPARISON_ROWS.map((row) => [
+                <Text key={`${row.feature}-label`} as="span" variant="bodySm" fontWeight="medium">
+                  {row.feature}
+                </Text>,
+                ...row.values.map((val, idx) =>
+                  val === true ? (
+                    <CheckCircleIconView key={`${row.feature}-${idx}`} />
+                  ) : val === false ? (
+                    <CrossIconView key={`${row.feature}-${idx}`} />
+                  ) : (
+                    <Text key={`${row.feature}-${idx}`} as="span" variant="bodySm" fontWeight="medium">
+                      {val}
+                    </Text>
+                  ),
+                ),
+              ])}
+            />
+          </Card>
+        </BlockStack>
+
+        {/* Downgrade Confirmation Modal */}
+        <Modal
+          open={downgradeModalOpen}
+          onClose={() => setDowngradeModalOpen(false)}
+          title="Downgrade to Free Plan?"
+          primaryAction={{
+            content: "Confirm Downgrade",
+            destructive: true,
+            loading: isSubmitting && submittingPlan === "free",
+            onAction: confirmDowngradeToFree,
+          }}
+          secondaryActions={[
+            {
+              content: "Keep Current Plan",
+              onAction: () => setDowngradeModalOpen(false),
+            },
+          ]}
+        >
+          <Modal.Section>
+            <Box paddingInline={{ xs: "300", sm: "0" }}>
+            <BlockStack gap="200">
+              <Text as="p" variant="bodyMd">
+                Your active <strong>{currentPlan.name}</strong> subscription will
+                be cancelled immediately, and Shopify will apply a prorated credit
+                to your next monthly invoice.
               </Text>
               <Text as="p" variant="bodySm" tone="subdued">
-                Compare module access, SKU capacity, and sync intervals across
-                all MarginPilot AI tiers.
+                Your store will move to the Free tier (up to 10 SKUs, basic cost
+                waterfall, 8-hour catalog sync). You can upgrade again at any time.
               </Text>
             </BlockStack>
-          </Box>
-          <Divider />
-          <DataTable
-            columnContentTypes={["text", "text", "text", "text", "text"]}
-            headings={[
-              "Capability / Limit",
-              "Free ($0)",
-              "Starter ($9.99)",
-              "Essential ($19.99)",
-              "Professional ($39.99)",
-            ]}
-            rows={COMPARISON_ROWS.map((row) => [
-              <Text key={`${row.feature}-label`} as="span" variant="bodySm" fontWeight="medium">
-                {row.feature}
-              </Text>,
-              ...row.values.map((val, idx) =>
-                val === true ? (
-                  <CheckCircleIconView key={`${row.feature}-${idx}`} />
-                ) : val === false ? (
-                  <CrossIconView key={`${row.feature}-${idx}`} />
-                ) : (
-                  <Text key={`${row.feature}-${idx}`} as="span" variant="bodySm" fontWeight="medium">
-                    {val}
-                  </Text>
-                ),
-              ),
-            ])}
-          />
-        </Card>
-      </BlockStack>
-
-      {/* Downgrade Confirmation Modal */}
-      <Modal
-        open={downgradeModalOpen}
-        onClose={() => setDowngradeModalOpen(false)}
-        title="Downgrade to Free Plan?"
-        primaryAction={{
-          content: "Confirm Downgrade",
-          destructive: true,
-          loading: isSubmitting && submittingPlan === "free",
-          onAction: confirmDowngradeToFree,
-        }}
-        secondaryActions={[
-          {
-            content: "Keep Current Plan",
-            onAction: () => setDowngradeModalOpen(false),
-          },
-        ]}
-      >
-        <Modal.Section>
-          <BlockStack gap="200">
-            <Text as="p" variant="bodyMd">
-              Your active <strong>{currentPlan.name}</strong> subscription will
-              be cancelled immediately, and Shopify will apply a prorated credit
-              to your next monthly invoice.
-            </Text>
-            <Text as="p" variant="bodySm" tone="subdued">
-              Your store will move to the Free tier (up to 10 SKUs, basic cost
-              waterfall, 8-hour catalog sync). You can upgrade again at any time.
-            </Text>
-          </BlockStack>
-        </Modal.Section>
-      </Modal>
+            </Box>
+          </Modal.Section>
+        </Modal>
+      </Box>
     </Page>
   );
 }

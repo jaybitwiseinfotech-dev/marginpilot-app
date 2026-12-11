@@ -378,7 +378,7 @@ export default function ProfitLeakageDetectorPage() {
   const [selectedSeverity, setSelectedSeverity] = useState("ALL");
   const [sortBy, setSortBy] = useState("total_leak_desc");
 
-  // Manual Leakage Override State (isolated to Profit Leakage Detector — never alters Hidden Cost or AI Profit Calculator)
+  // Manual Leakage Override State (isolated to Profit Leakage Detector - never alters Hidden Cost or AI Profit Calculator)
   const [selectedManualProductKey, setSelectedManualProductKey] = useState("ALL");
   const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [savedLeakageByKey, setSavedLeakageByKey] = useState({});
@@ -393,187 +393,6 @@ export default function ProfitLeakageDetectorPage() {
   const [plugSimulationDiscount, setPlugSimulationDiscount] = useState("0");
   const [plugSimulationGatewayFee, setPlugSimulationGatewayFee] = useState("0");
   const [plugSimulationReturnCost, setPlugSimulationReturnCost] = useState("0");
-
-  // Default demo products if store catalog is empty
-  const defaultDemoProfiles = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        cogs: 22.0,
-        shippingCost: 6.5,
-        gatewayFee: 2.33,
-        discountPerUnit: 12.0,
-        returnRate: 0.075,
-        returnCostPerUnit: 15.0,
-        returnLoss: 1.13,
-        adSpendPerUnit: 24.0,
-        monthlyVolume: 1650,
-        competitor: {
-          storeName: "VoltTech Direct",
-          title: "GaN Fast Charger 100W",
-          salePrice: 64.99,
-          cogs: 24.0,
-          shippingCost: 7.0,
-          discountPerUnit: 9.0,
-          returnRate: 0.08,
-          returnCostPerUnit: 15.0,
-          returnLoss: 1.2,
-          adSpendPerUnit: 19.5,
-          monthlyVolume: 1800,
-        },
-      },
-      {
-        productId: "demo-2",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        cogs: 28.0,
-        shippingCost: 8.5,
-        gatewayFee: 1.89,
-        discountPerUnit: 8.0,
-        returnRate: 0.085,
-        returnCostPerUnit: 20.0,
-        returnLoss: 1.7,
-        adSpendPerUnit: 16.5,
-        monthlyVolume: 340,
-        competitor: {
-          storeName: "GlowTech Studio",
-          title: "RGB Monitor Lightbar",
-          salePrice: 49.99,
-          cogs: 26.0,
-          shippingCost: 8.0,
-          discountPerUnit: 6.0,
-          returnRate: 0.09,
-          returnCostPerUnit: 20.0,
-          returnLoss: 1.8,
-          adSpendPerUnit: 14.0,
-          monthlyVolume: 420,
-        },
-      },
-      {
-        productId: "demo-3",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        cogs: 12.0,
-        shippingCost: 6.2,
-        gatewayFee: 1.31,
-        discountPerUnit: 7.5,
-        returnRate: 0.045,
-        returnCostPerUnit: 10.0,
-        returnLoss: 0.45,
-        adSpendPerUnit: 11.0,
-        monthlyVolume: 600,
-        competitor: {
-          storeName: "MinimalDesk Co",
-          title: "XXL Desk Pad Leather",
-          salePrice: 39.99,
-          cogs: 13.0,
-          shippingCost: 6.5,
-          discountPerUnit: 5.0,
-          returnRate: 0.04,
-          returnCostPerUnit: 10.0,
-          returnLoss: 0.4,
-          adSpendPerUnit: 12.0,
-          monthlyVolume: 710,
-        },
-      },
-      {
-        productId: "demo-4",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        cogs: 18.5,
-        shippingCost: 5.5,
-        gatewayFee: 1.75,
-        discountPerUnit: 3.5,
-        returnRate: 0.018,
-        returnCostPerUnit: 12.0,
-        returnLoss: 0.22,
-        adSpendPerUnit: 7.2,
-        monthlyVolume: 920,
-        competitor: {
-          storeName: "ErgoGear Prime",
-          title: "Aluminum Laptop Elevator",
-          salePrice: 52.0,
-          cogs: 19.0,
-          shippingCost: 6.0,
-          discountPerUnit: 4.0,
-          returnRate: 0.02,
-          returnCostPerUnit: 12.0,
-          returnLoss: 0.24,
-          adSpendPerUnit: 9.0,
-          monthlyVolume: 880,
-        },
-      },
-      {
-        productId: "demo-5",
-        title: "Wireless Ergonomic Mechanical Keyboard",
-        sku: "KB-WL-01",
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        cogs: 42.0,
-        shippingCost: 8.5,
-        gatewayFee: 4.07,
-        discountPerUnit: 5.0,
-        returnRate: 0.025,
-        returnCostPerUnit: 18.0,
-        returnLoss: 0.45,
-        adSpendPerUnit: 14.5,
-        monthlyVolume: 850,
-        competitor: {
-          storeName: "DeskMaster Supply",
-          title: "Pro Ergonomic Board",
-          salePrice: 139.99,
-          cogs: 45.0,
-          shippingCost: 9.0,
-          discountPerUnit: 6.0,
-          returnRate: 0.03,
-          returnCostPerUnit: 18.0,
-          returnLoss: 0.54,
-          adSpendPerUnit: 18.0,
-          monthlyVolume: 790,
-        },
-      },
-      {
-        productId: "demo-6",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        imageUrl: "",
-        salePrice: 24.99,
-        cogs: 6.8,
-        shippingCost: 3.8,
-        gatewayFee: 1.02,
-        discountPerUnit: 2.0,
-        returnRate: 0.015,
-        returnCostPerUnit: 8.0,
-        returnLoss: 0.12,
-        adSpendPerUnit: 4.8,
-        monthlyVolume: 1200,
-        competitor: {
-          storeName: "CablePro Direct",
-          title: "4K USB-C Braided Cable",
-          salePrice: 22.99,
-          cogs: 7.0,
-          shippingCost: 4.0,
-          discountPerUnit: 2.0,
-          returnRate: 0.02,
-          returnCostPerUnit: 8.0,
-          returnLoss: 0.16,
-          adSpendPerUnit: 5.0,
-          monthlyVolume: 1350,
-        },
-      },
-    ],
-    []
-  );
 
   // Merge and calculate full leakage list
   const analyzedProducts = useMemo(() => {
@@ -683,11 +502,6 @@ export default function ProfitLeakageDetectorPage() {
           };
         });
       });
-    } else {
-      rawList = defaultDemoProfiles.map((p) => ({
-        ...p,
-        collectionIds: [],
-      }));
     }
 
     const allSaved = savedLeakageByKey["ALL"] || {};
@@ -786,12 +600,12 @@ export default function ProfitLeakageDetectorPage() {
       const profitTrend =
         olderSnapshot && latestSnapshot
           ? {
-              profitChange: Number((Number(latestSnapshot.netProfit) - Number(olderSnapshot.netProfit)).toFixed(2)),
-              marginChange: Number(
-                (Number(latestSnapshot.netMarginPercent) - Number(olderSnapshot.netMarginPercent)).toFixed(1)
-              ),
-              snapshots: profitHistory,
-            }
+            profitChange: Number((Number(latestSnapshot.netProfit) - Number(olderSnapshot.netProfit)).toFixed(2)),
+            marginChange: Number(
+              (Number(latestSnapshot.netMarginPercent) - Number(olderSnapshot.netMarginPercent)).toFixed(1)
+            ),
+            snapshots: profitHistory,
+          }
           : { profitChange: null, marginChange: null, snapshots: profitHistory };
 
       // Classify Severity
@@ -877,7 +691,7 @@ export default function ProfitLeakageDetectorPage() {
     });
 
     return filtered;
-  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, defaultDemoProfiles, searchValue, selectedSeverity, sortBy, savedLeakageByKey, manualOverridesByKey]);
+  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, searchValue, selectedSeverity, sortBy, savedLeakageByKey, manualOverridesByKey]);
 
   // Overall catalog summary stats
   const stats = useMemo(() => {
@@ -1342,818 +1156,822 @@ export default function ProfitLeakageDetectorPage() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Profit Leakage Detector..."
-          description="Combining product discounts, transaction fees, return losses, and net margins."
-        />
-      ) : (
-        <>
-          <BlockStack gap="500">
-            {/* Core pattern-level leakage KPIs */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    DISCOUNT, FEE &amp; RETURN LEAKAGE
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="critical">
-                    ${stats.totalMonthlyLeak.toLocaleString()}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Estimated recurring monthly impact
-                  </Text>
-                </BlockStack>
-              </Card>
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Profit Leakage Detector..."
+            description="Combining product discounts, transaction fees, return losses, and net margins."
+          />
+        ) : (
+          <>
+            <BlockStack gap="500">
+              {/* Core pattern-level leakage KPIs */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      DISCOUNT, FEE &amp; RETURN LEAKAGE
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="critical">
+                      ${stats.totalMonthlyLeak.toLocaleString()}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Estimated recurring monthly impact
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="critical">
-                    NEGATIVE OR MARGINAL PRODUCTS
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="critical">
-                    {stats.flaggedCount}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="critical">
-                    Net margin below 15% with pattern leakage
-                  </Text>
-                </BlockStack>
-              </Card>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="critical">
+                      NEGATIVE OR MARGINAL PRODUCTS
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="critical">
+                      {stats.flaggedCount}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="critical">
+                      Net margin below 15% with pattern leakage
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    DISCOUNT MARGIN EROSION
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="caution">
-                    ${stats.totalDiscountLeak.toLocaleString()}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    {stats.leakBreakdown.discountPct}% of total catalog leakage
-                  </Text>
-                </BlockStack>
-              </Card>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      DISCOUNT MARGIN EROSION
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="caution">
+                      ${stats.totalDiscountLeak.toLocaleString()}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      {stats.leakBreakdown.discountPct}% of total catalog leakage
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    CUSTOMER RETURN LOSSES
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="caution">
-                    ${stats.totalReturnLeak.toLocaleString()}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Two-way shipping &amp; damaged stock
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      CUSTOMER RETURN LOSSES
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="caution">
+                      ${stats.totalReturnLeak.toLocaleString()}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Two-way shipping &amp; damaged stock
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
 
-            {/* Visual Leakage Distribution Bar */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                  <InlineStack gap="300" blockAlign="center" wrap={false}>
-                    <Box padding="200" borderRadius="200" background="bg-surface-secondary">
-                      <Icon source={ChartDonutIcon} tone="base" />
-                    </Box>
-                    <Box minWidth="0">
-                      <BlockStack gap="050">
-                        <InlineStack gap="150" blockAlign="center" wrap>
-                          <Text variant="headingMd" as="h3">
-                            Where Is Your Profit Leaking?
+              {/* Visual Leakage Distribution Bar */}
+              <Card>
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                    <InlineStack gap="300" blockAlign="center" wrap={false}>
+                      <Box padding="200" borderRadius="200" background="bg-surface-secondary">
+                        <Icon source={ChartDonutIcon} tone="base" />
+                      </Box>
+                      <Box minWidth="0">
+                        <BlockStack gap="050">
+                          <InlineStack gap="150" blockAlign="center" wrap>
+                            <Text variant="headingMd" as="h3">
+                              Where Is Your Profit Leaking?
+                            </Text>
+                            <Badge tone="info">Discounts · Fees · Returns</Badge>
+                          </InlineStack>
+                          <Text variant="bodyXs" as="span" tone="subdued">
+                            Share of the three combined monthly leakage drivers
                           </Text>
-                          <Badge tone="info">Discounts · Fees · Returns</Badge>
+                        </BlockStack>
+                      </Box>
+                    </InlineStack>
+                  </InlineStack>
+
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
+                    <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Box padding="200" borderRadius="200" background="bg-surface-warning">
+                            <Icon source={DiscountIcon} tone="caution" />
+                          </Box>
+                          <Text variant="headingLg" tone="caution">
+                            {stats.leakBreakdown.discountPct}%
+                          </Text>
                         </InlineStack>
-                        <Text variant="bodyXs" as="span" tone="subdued">
-                          Share of the three combined monthly leakage drivers
-                        </Text>
+                        <ProgressBar progress={stats.leakBreakdown.discountPct} size="small" tone="highlight" />
+                        <BlockStack gap="050">
+                          <Text variant="bodySm" tone="caution" fontWeight="semibold">
+                            Discounts &amp; Promotions
+                          </Text>
+                          <Text variant="bodyXs" tone="subdued">
+                            ${stats.totalDiscountLeak.toLocaleString()} / mo
+                          </Text>
+                        </BlockStack>
                       </BlockStack>
                     </Box>
-                  </InlineStack>
-                </InlineStack>
 
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                  <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Box padding="200" borderRadius="200" background="bg-surface-warning">
-                          <Icon source={DiscountIcon} tone="caution" />
-                        </Box>
-                        <Text variant="headingLg" tone="caution">
-                          {stats.leakBreakdown.discountPct}%
-                        </Text>
-                      </InlineStack>
-                      <ProgressBar progress={stats.leakBreakdown.discountPct} size="small" tone="highlight" />
-                      <BlockStack gap="050">
-                        <Text variant="bodySm" tone="caution" fontWeight="semibold">
-                          Discounts &amp; Promotions
-                        </Text>
-                        <Text variant="bodyXs" tone="subdued">
-                          ${stats.totalDiscountLeak.toLocaleString()} / mo
-                        </Text>
+                    <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Box padding="200" borderRadius="200" background="bg-surface-critical">
+                            <Icon source={ReturnIcon} tone="critical" />
+                          </Box>
+                          <Text variant="headingLg" tone="critical">
+                            {stats.leakBreakdown.returnPct}%
+                          </Text>
+                        </InlineStack>
+                        <ProgressBar progress={stats.leakBreakdown.returnPct} size="small" tone="critical" />
+                        <BlockStack gap="050">
+                          <Text variant="bodySm" tone="critical" fontWeight="semibold">
+                            Customer Returns
+                          </Text>
+                          <Text variant="bodyXs" tone="subdued">
+                            ${stats.totalReturnLeak.toLocaleString()} / mo
+                          </Text>
+                        </BlockStack>
                       </BlockStack>
-                    </BlockStack>
-                  </Box>
+                    </Box>
 
-                  <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Box padding="200" borderRadius="200" background="bg-surface-critical">
-                          <Icon source={ReturnIcon} tone="critical" />
-                        </Box>
-                        <Text variant="headingLg" tone="critical">
-                          {stats.leakBreakdown.returnPct}%
-                        </Text>
-                      </InlineStack>
-                      <ProgressBar progress={stats.leakBreakdown.returnPct} size="small" tone="critical" />
-                      <BlockStack gap="050">
-                        <Text variant="bodySm" tone="critical" fontWeight="semibold">
-                          Customer Returns
-                        </Text>
-                        <Text variant="bodyXs" tone="subdued">
-                          ${stats.totalReturnLeak.toLocaleString()} / mo
-                        </Text>
+                    <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Box padding="200" borderRadius="200" background="bg-surface-magic">
+                            <Icon source={CreditCardIcon} tone="magic" />
+                          </Box>
+                          <Text variant="headingLg" tone="magic">
+                            {stats.leakBreakdown.feePct}%
+                          </Text>
+                        </InlineStack>
+                        <ProgressBar progress={stats.leakBreakdown.feePct} size="small" tone="primary" />
+                        <BlockStack gap="050">
+                          <Text variant="bodySm" tone="magic" fontWeight="semibold">
+                            Payment Gateway Fees
+                          </Text>
+                          <Text variant="bodyXs" tone="subdued">
+                            ${stats.totalFeeLeak.toLocaleString()} / mo
+                          </Text>
+                        </BlockStack>
                       </BlockStack>
-                    </BlockStack>
-                  </Box>
+                    </Box>
 
-                  <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Box padding="200" borderRadius="200" background="bg-surface-magic">
-                          <Icon source={CreditCardIcon} tone="magic" />
-                        </Box>
-                        <Text variant="headingLg" tone="magic">
-                          {stats.leakBreakdown.feePct}%
-                        </Text>
-                      </InlineStack>
-                      <ProgressBar progress={stats.leakBreakdown.feePct} size="small" tone="primary" />
-                      <BlockStack gap="050">
-                        <Text variant="bodySm" tone="magic" fontWeight="semibold">
-                          Payment Gateway Fees
-                        </Text>
-                        <Text variant="bodyXs" tone="subdued">
-                          ${stats.totalFeeLeak.toLocaleString()} / mo
-                        </Text>
-                      </BlockStack>
-                    </BlockStack>
-                  </Box>
+                  </InlineGrid>
+                </BlockStack>
+              </Card>
 
-                </InlineGrid>
-              </BlockStack>
-            </Card>
-
-            {/* Manual Leakage Override Controls (Per Selected Product or All Products) */}
-            <Card>
-              {(() => {
-                const activeManualOverride = manualOverridesByKey[selectedManualProductKey] || {
-                  discountPercent: "",
-                  gatewayFee: "",
-                  returnLoss: "",
-                };
-                const hasAnyOverride = Object.keys(manualOverridesByKey).some((k) => {
-                  const o = manualOverridesByKey[k] || {};
-                  return (
-                    (o.discountPercent || "").trim() !== "" ||
-                    (o.gatewayFee || "").trim() !== "" ||
-                    (o.returnLoss || "").trim() !== ""
-                  );
-                });
-                const hasSavedOverrides = Object.keys(savedLeakageByKey).some((k) => {
-                  const o = savedLeakageByKey[k] || {};
-                  return (
-                    (o.discountPercent || "").trim() !== "" ||
-                    (o.gatewayFee || "").trim() !== "" ||
-                    (o.returnLoss || "").trim() !== ""
-                  );
-                });
-                const selectedManualProduct =
-                  selectedManualProductKey === "ALL"
-                    ? null
-                    : analyzedProducts.find(
+              {/* Manual Leakage Override Controls (Per Selected Product or All Products) */}
+              <Card>
+                {(() => {
+                  const activeManualOverride = manualOverridesByKey[selectedManualProductKey] || {
+                    discountPercent: "",
+                    gatewayFee: "",
+                    returnLoss: "",
+                  };
+                  const hasAnyOverride = Object.keys(manualOverridesByKey).some((k) => {
+                    const o = manualOverridesByKey[k] || {};
+                    return (
+                      (o.discountPercent || "").trim() !== "" ||
+                      (o.gatewayFee || "").trim() !== "" ||
+                      (o.returnLoss || "").trim() !== ""
+                    );
+                  });
+                  const hasSavedOverrides = Object.keys(savedLeakageByKey).some((k) => {
+                    const o = savedLeakageByKey[k] || {};
+                    return (
+                      (o.discountPercent || "").trim() !== "" ||
+                      (o.gatewayFee || "").trim() !== "" ||
+                      (o.returnLoss || "").trim() !== ""
+                    );
+                  });
+                  const selectedManualProduct =
+                    selectedManualProductKey === "ALL"
+                      ? null
+                      : analyzedProducts.find(
                         (item) => (item.itemKey || item.variantId || item.productId) === selectedManualProductKey
                       ) || null;
-                const previewProduct = selectedManualProduct || analyzedProducts[0] || null;
-                const updateManualField = (field, val) => {
-                  setManualOverridesByKey((prev) => ({
-                    ...prev,
-                    [selectedManualProductKey]: {
-                      ...(prev[selectedManualProductKey] || { discountPercent: "", gatewayFee: "", returnLoss: "" }),
-                      [field]: val,
-                    },
-                  }));
-                };
+                  const previewProduct = selectedManualProduct || analyzedProducts[0] || null;
+                  const updateManualField = (field, val) => {
+                    setManualOverridesByKey((prev) => ({
+                      ...prev,
+                      [selectedManualProductKey]: {
+                        ...(prev[selectedManualProductKey] || { discountPercent: "", gatewayFee: "", returnLoss: "" }),
+                        [field]: val,
+                      },
+                    }));
+                  };
 
-                const handleApplyManualLeakage = () => {
-                  const nextSaved = { ...savedLeakageByKey };
-                  Object.keys(manualOverridesByKey).forEach((key) => {
-                    const ov = manualOverridesByKey[key] || {};
-                    const prev = nextSaved[key] || {};
-                    const merged = {
-                      discountPercent:
-                        ov.discountPercent !== undefined && String(ov.discountPercent).trim() !== ""
-                          ? String(ov.discountPercent).trim()
-                          : prev.discountPercent || "",
-                      gatewayFee:
-                        ov.gatewayFee !== undefined && String(ov.gatewayFee).trim() !== ""
-                          ? String(ov.gatewayFee).trim()
-                          : prev.gatewayFee || "",
-                      returnLoss:
-                        ov.returnLoss !== undefined && String(ov.returnLoss).trim() !== ""
-                          ? String(ov.returnLoss).trim()
-                          : prev.returnLoss || "",
-                    };
-                    if (merged.discountPercent || merged.gatewayFee || merged.returnLoss) {
-                      nextSaved[key] = merged;
-                    }
-                  });
+                  const handleApplyManualLeakage = () => {
+                    const nextSaved = { ...savedLeakageByKey };
+                    Object.keys(manualOverridesByKey).forEach((key) => {
+                      const ov = manualOverridesByKey[key] || {};
+                      const prev = nextSaved[key] || {};
+                      const merged = {
+                        discountPercent:
+                          ov.discountPercent !== undefined && String(ov.discountPercent).trim() !== ""
+                            ? String(ov.discountPercent).trim()
+                            : prev.discountPercent || "",
+                        gatewayFee:
+                          ov.gatewayFee !== undefined && String(ov.gatewayFee).trim() !== ""
+                            ? String(ov.gatewayFee).trim()
+                            : prev.gatewayFee || "",
+                        returnLoss:
+                          ov.returnLoss !== undefined && String(ov.returnLoss).trim() !== ""
+                            ? String(ov.returnLoss).trim()
+                            : prev.returnLoss || "",
+                      };
+                      if (merged.discountPercent || merged.gatewayFee || merged.returnLoss) {
+                        nextSaved[key] = merged;
+                      }
+                    });
 
-                  setSavedLeakageByKey(nextSaved);
-                  writeLocalLeakageOverrides(shop, nextSaved);
-                  setManualOverridesByKey({});
-                  setApplyBanner({
-                    tone: "success",
-                    title:
-                      "Saved Profit Leakage Detector deductions locally. Hidden Cost Detector and AI Profit Calculator remain unchanged.",
-                  });
-                };
+                    setSavedLeakageByKey(nextSaved);
+                    writeLocalLeakageOverrides(shop, nextSaved);
+                    setManualOverridesByKey({});
+                    setApplyBanner({
+                      tone: "success",
+                      title:
+                        "Saved Profit Leakage Detector deductions locally. Hidden Cost Detector and AI Profit Calculator remain unchanged.",
+                    });
+                  };
 
-                const handleResetSavedLeakage = () => {
-                  setSavedLeakageByKey({});
-                  setManualOverridesByKey({});
-                  writeLocalLeakageOverrides(shop, {});
-                  setApplyBanner({
-                    tone: "info",
-                    title: "Cleared saved Profit Leakage Detector overrides.",
-                  });
-                };
+                  const handleResetSavedLeakage = () => {
+                    setSavedLeakageByKey({});
+                    setManualOverridesByKey({});
+                    writeLocalLeakageOverrides(shop, {});
+                    setApplyBanner({
+                      tone: "info",
+                      title: "Cleared saved Profit Leakage Detector overrides.",
+                    });
+                  };
 
-                return (
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center" wrap>
-                      <InlineStack gap="200" blockAlign="center">
-                        <Text variant="headingSm" as="h3">
-                          Manual Leakage Input Simulator (Selected Product)
-                        </Text>
-                        <Badge tone={hasAnyOverride ? "attention" : hasSavedOverrides ? "success" : "info"}>
-                          {hasAnyOverride
-                            ? "Manual Values Active"
-                            : hasSavedOverrides
-                              ? "Saved Leakage Active"
-                              : "Using Catalog Defaults"}
-                        </Badge>
-                      </InlineStack>
-                      <InlineStack gap="200" blockAlign="center">
-                        {hasSavedOverrides && (
-                          <Button size="slim" onClick={handleResetSavedLeakage}>
-                            Clear Saved
-                          </Button>
-                        )}
-                        {hasAnyOverride && (
-                          <Button
-                            size="slim"
-                            onClick={() => setManualOverridesByKey({})}
-                          >
-                            Reset All to Saved Values
-                          </Button>
-                        )}
-                        <Button
-                          variant="primary"
-                          size="slim"
-                          onClick={handleApplyManualLeakage}
-                          loading={applyFetcher.state !== "idle"}
-                          disabled={!hasAnyOverride || analyzedProducts.length === 0}
-                        >
-                          Apply
-                        </Button>
-                      </InlineStack>
-                    </InlineStack>
-
-                    {applyBanner && (
-                      <Banner
-                        title={applyBanner.title}
-                        tone={applyBanner.tone}
-                        onDismiss={() => setApplyBanner(null)}
-                      />
-                    )}
-
-                    <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                      <BlockStack gap="100">
-                        <Text as="label" variant="bodyMd">
-                          Select Product
-                        </Text>
-                        <Popover
-                          active={productPickerOpen}
-                          autofocusTarget="first-node"
-                          preferredPosition="below"
-                          preferredAlignment="left"
-                          onClose={() => setProductPickerOpen(false)}
-                          activator={
-                            <Button
-                              fullWidth
-                              disclosure
-                              textAlign="left"
-                              onClick={() => setProductPickerOpen((open) => !open)}
-                            >
-                              {selectedManualProduct
-                                ? `${selectedManualProduct.title}${selectedManualProduct.variantTitle ? ` (${selectedManualProduct.variantTitle})` : ""}`
-                                : "All Products (Store-Wide)"}
+                  return (
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <InlineStack gap="200" blockAlign="center">
+                          <Text variant="headingSm" as="h3">
+                            Manual Leakage Input Simulator (Selected Product)
+                          </Text>
+                          <Badge tone={hasAnyOverride ? "attention" : hasSavedOverrides ? "success" : "info"}>
+                            {hasAnyOverride
+                              ? "Manual Values Active"
+                              : hasSavedOverrides
+                                ? "Saved Leakage Active"
+                                : "Using Catalog Defaults"}
+                          </Badge>
+                        </InlineStack>
+                        <InlineStack gap="200" blockAlign="center">
+                          {hasSavedOverrides && (
+                            <Button size="slim" onClick={handleResetSavedLeakage}>
+                              Clear Saved
                             </Button>
-                          }
-                        >
-                          <Box width="360px" maxWidth="90vw" padding="200">
-                            <Scrollable shadow>
-                              <BlockStack gap="100">
-                                <Button
-                                  fullWidth
-                                  textAlign="left"
-                                  variant={selectedManualProductKey === "ALL" ? "secondary" : "tertiary"}
-                                  onClick={() => {
-                                    setSelectedManualProductKey("ALL");
-                                    setProductPickerOpen(false);
-                                  }}
-                                >
-                                  <InlineStack align="space-between" blockAlign="center" gap="200">
-                                    <InlineStack gap="200" blockAlign="center">
-                                      <Icon source={ProductIcon} tone="base" />
-                                      <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                        All Products (Store-Wide)
-                                      </Text>
-                                    </InlineStack>
-                                    {selectedManualProductKey === "ALL" && (
-                                      <Icon source={CheckIcon} tone="success" />
-                                    )}
-                                  </InlineStack>
-                                </Button>
+                          )}
+                          {hasAnyOverride && (
+                            <Button
+                              size="slim"
+                              onClick={() => setManualOverridesByKey({})}
+                            >
+                              Reset All to Saved Values
+                            </Button>
+                          )}
+                          <Button
+                            variant="primary"
+                            size="slim"
+                            onClick={handleApplyManualLeakage}
+                            loading={applyFetcher.state !== "idle"}
+                            disabled={!hasAnyOverride || analyzedProducts.length === 0}
+                          >
+                            Apply
+                          </Button>
+                        </InlineStack>
+                      </InlineStack>
 
-                                {analyzedProducts.map((item) => {
-                                  const key = item.itemKey || item.variantId || item.productId;
-                                  const isSelected = key === selectedManualProductKey;
-                                  return (
-                                    <Button
-                                      key={key}
-                                      fullWidth
-                                      textAlign="left"
-                                      variant={isSelected ? "secondary" : "tertiary"}
-                                      onClick={() => {
-                                        setSelectedManualProductKey(key);
-                                        setProductPickerOpen(false);
-                                      }}
-                                    >
-                                      <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
-                                        <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                          <Thumbnail
-                                            source={item.imageUrl || ProductIcon}
-                                            alt={item.title}
-                                            size="small"
-                                          />
-                                          <BlockStack gap="050">
-                                            <Text as="span" variant="bodyMd" fontWeight="medium">
-                                              {item.title}
-                                              {item.variantTitle ? ` (${item.variantTitle})` : ""}
-                                            </Text>
-                                            <Text as="span" variant="bodySm" tone="subdued">
-                                              SKU: {item.sku || "N/A"} · ${Number(item.salePrice || 0).toFixed(2)}
-                                            </Text>
-                                          </BlockStack>
-                                        </InlineStack>
-                                        {isSelected && <Icon source={CheckIcon} tone="success" />}
+                      {applyBanner && (
+                        <Banner
+                          title={applyBanner.title}
+                          tone={applyBanner.tone}
+                          onDismiss={() => setApplyBanner(null)}
+                        />
+                      )}
+
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                        <BlockStack gap="100">
+                          <Text as="label" variant="bodyMd">
+                            Select Product
+                          </Text>
+                          <Popover
+                            active={productPickerOpen}
+                            autofocusTarget="first-node"
+                            preferredPosition="below"
+                            preferredAlignment="left"
+                            onClose={() => setProductPickerOpen(false)}
+                            activator={
+                              <Button
+                                fullWidth
+                                disclosure
+                                textAlign="left"
+                                onClick={() => setProductPickerOpen((open) => !open)}
+                              >
+                                {selectedManualProduct
+                                  ? `${selectedManualProduct.title}${selectedManualProduct.variantTitle ? ` (${selectedManualProduct.variantTitle})` : ""}`
+                                  : "All Products (Store-Wide)"}
+                              </Button>
+                            }
+                          >
+                            <Box width="360px" maxWidth="90vw" padding="200">
+                              <Scrollable shadow>
+                                <BlockStack gap="100">
+                                  <Button
+                                    fullWidth
+                                    textAlign="left"
+                                    variant={selectedManualProductKey === "ALL" ? "secondary" : "tertiary"}
+                                    onClick={() => {
+                                      setSelectedManualProductKey("ALL");
+                                      setProductPickerOpen(false);
+                                    }}
+                                  >
+                                    <InlineStack align="space-between" blockAlign="center" gap="200">
+                                      <InlineStack gap="200" blockAlign="center">
+                                        <Icon source={ProductIcon} tone="base" />
+                                        <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                          All Products (Store-Wide)
+                                        </Text>
                                       </InlineStack>
-                                    </Button>
-                                  );
-                                })}
+                                      {selectedManualProductKey === "ALL" && (
+                                        <Icon source={CheckIcon} tone="success" />
+                                      )}
+                                    </InlineStack>
+                                  </Button>
+
+                                  {analyzedProducts.map((item) => {
+                                    const key = item.itemKey || item.variantId || item.productId;
+                                    const isSelected = key === selectedManualProductKey;
+                                    return (
+                                      <Button
+                                        key={key}
+                                        fullWidth
+                                        textAlign="left"
+                                        variant={isSelected ? "secondary" : "tertiary"}
+                                        onClick={() => {
+                                          setSelectedManualProductKey(key);
+                                          setProductPickerOpen(false);
+                                        }}
+                                      >
+                                        <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
+                                          <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                            <Thumbnail
+                                              source={item.imageUrl || ProductIcon}
+                                              alt={item.title}
+                                              size="small"
+                                            />
+                                            <BlockStack gap="050">
+                                              <Text as="span" variant="bodyMd" fontWeight="medium">
+                                                {item.title}
+                                                {item.variantTitle ? ` (${item.variantTitle})` : ""}
+                                              </Text>
+                                              <Text as="span" variant="bodySm" tone="subdued">
+                                                SKU: {item.sku || "N/A"} · ${Number(item.salePrice || 0).toFixed(2)}
+                                              </Text>
+                                            </BlockStack>
+                                          </InlineStack>
+                                          {isSelected && <Icon source={CheckIcon} tone="success" />}
+                                        </InlineStack>
+                                      </Button>
+                                    );
+                                  })}
+                                </BlockStack>
+                              </Scrollable>
+                            </Box>
+                          </Popover>
+                        </BlockStack>
+                        <PercentageField
+                          label="Compounding Discount (%)"
+                          min={0}
+                          max={100}
+                          value={activeManualOverride.discountPercent || ""}
+                          onChange={(val) => updateManualField("discountPercent", val)}
+                          placeholder="Leave blank for default"
+                          helpText="Deducted % of selling price"
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Transaction Fee ($/unit)"
+                          step="0.1"
+                          value={activeManualOverride.gatewayFee || ""}
+                          onChange={(val) => updateManualField("gatewayFee", val)}
+                          placeholder="Leave blank for default"
+                          helpText="Deducted after discount"
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Customer Return Cost ($/unit)"
+                          step="0.25"
+                          value={activeManualOverride.returnLoss || ""}
+                          onChange={(val) => updateManualField("returnLoss", val)}
+                          placeholder="Leave blank for default"
+                          helpText="Deducted after transaction fee"
+                          autoComplete="off"
+                        />
+                      </InlineGrid>
+
+                      {previewProduct && (
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <BlockStack gap="150">
+                            <InlineStack align="space-between" blockAlign="center" wrap>
+                              <Text variant="bodySm" fontWeight="bold" as="span">
+                                Sequential Profit Leakage Waterfall - {previewProduct.title}
+                                {previewProduct.variantTitle ? ` (${previewProduct.variantTitle})` : ""}
+                              </Text>
+                              <Badge tone="info">Isolated from Hidden Cost &amp; AI Profit Calculator</Badge>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">Selling Price</Text>
+                              <Text variant="bodyXs" fontWeight="semibold">${previewProduct.salePrice.toFixed(2)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">
+                                Less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
+                              </Text>
+                              <Text variant="bodyXs" tone="critical">-${previewProduct.baseCosts.toFixed(2)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
+                              <Text variant="bodyXs" fontWeight="semibold">${previewProduct.profitAfterBaseCosts.toFixed(2)}</Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="caution">
+                                Less: Discounting ({previewProduct.discountPercent}% of ${previewProduct.salePrice.toFixed(2)})
+                              </Text>
+                              <Text variant="bodyXs" tone="caution">
+                                -${previewProduct.discountPerUnit.toFixed(2)} → ${previewProduct.profitAfterDiscount.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">
+                                Less: Transaction Fee
+                              </Text>
+                              <Text variant="bodyXs" tone="critical">
+                                -${previewProduct.gatewayFee.toFixed(2)} → ${previewProduct.profitAfterTransactionFee.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="critical">
+                                Less: Customer Return Cost
+                              </Text>
+                              <Text variant="bodyXs" tone="critical">
+                                -${previewProduct.returnLoss.toFixed(2)} → ${previewProduct.netProfit.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">
+                                Total Leakage Deductions (${previewProduct.discountPerUnit.toFixed(2)} + ${previewProduct.gatewayFee.toFixed(2)} + ${previewProduct.returnLoss.toFixed(2)})
+                              </Text>
+                              <Text variant="bodyXs" fontWeight="semibold" tone="critical">
+                                -${previewProduct.combinedPatternLeak.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">
+                                Total All Costs (Base/Hidden ${previewProduct.baseCosts.toFixed(2)} + Leakage ${previewProduct.combinedPatternLeak.toFixed(2)})
+                              </Text>
+                              <Text variant="bodyXs" fontWeight="semibold">
+                                ${previewProduct.totalDeductions.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" fontWeight="bold" tone={previewProduct.netProfit > 0 ? "success" : "critical"}>
+                                Final Profit &amp; Margin Result
+                              </Text>
+                              <Text variant="bodySm" fontWeight="bold" tone={previewProduct.netProfit > 0 ? "success" : "critical"}>
+                                ${previewProduct.netProfit.toFixed(2)} ({previewProduct.netMarginPercent}%)
+                              </Text>
+                            </InlineStack>
+                          </BlockStack>
+                        </Box>
+                      )}
+                    </BlockStack>
+                  );
+                })()}
+              </Card>
+
+              {/* Critical Bleed Warning Banner */}
+              {stats.flaggedCount > 0 && (
+                <Banner
+                  title={`Flagged Profit Leakage: ${stats.flaggedCount} Product${stats.flaggedCount === 1 ? " is" : "s are"} in Negative or Marginal Territory`}
+                  tone="critical"
+                >
+                  <p>
+                    Discounts, transaction fees, and amortized return losses are compared with each product&apos;s fully
+                    loaded net margin. Saved profit snapshots show margin changes between updates; they are not
+                    transaction-level order history.
+                  </p>
+                </Banner>
+              )}
+
+              {/* Navigation Tabs between Merchant Store & Competitor Benchmark */}
+              <Card padding="0">
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+              </Card>
+
+              {/* Search & Filters Card */}
+              <Card>
+                <BlockStack gap="400">
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
+                    <TextField
+                      label="Search product or SKU"
+                      value={searchValue}
+                      onChange={setSearchValue}
+                      placeholder="e.g. GaN Charger, CHG-100W"
+                      prefix={<Icon source={SearchIcon} />}
+                      autoComplete="off"
+                      clearButton
+                      onClearButtonClick={() => setSearchValue("")}
+                    />
+
+                    <Select
+                      label="Leakage Severity"
+                      options={severityOptions}
+                      value={selectedSeverity}
+                      onChange={setSelectedSeverity}
+                    />
+
+                    <Select
+                      label="Sort Order"
+                      options={sortOptions}
+                      value={sortBy}
+                      onChange={setSortBy}
+                    />
+                  </InlineGrid>
+                </BlockStack>
+              </Card>
+
+              {/* Polaris IndexTable for Leakage Analysis */}
+              <Card padding="0">
+                {analyzedProducts.length === 0 ? (
+                  <Box padding="600">
+                    <Text tone="subdued" alignment="center" as="p">
+                      No products match the current filters.
+                    </Text>
+                  </Box>
+                ) : mdUp ? (
+                  <IndexTable
+                    resourceName={{ singular: "product", plural: "products" }}
+                    itemCount={paginatedAnalyzedProducts.length}
+                    headings={[
+                      { title: "Product" },
+                      { title: "Base Profit" },
+                      { title: "Discount (%)" },
+                      { title: "Transaction Fee" },
+                      { title: "Customer Return Cost" },
+                      { title: "Monthly Leakage" },
+                      { title: "Final Margin" },
+                      { title: "Status" },
+                      { title: "Actions" },
+                    ]}
+                    selectable={false}
+                  >
+                    {rowMarkup}
+                  </IndexTable>
+                ) : (
+                  <Box padding="400">
+                    <BlockStack gap="300">
+                      {mobileCardMarkup}
+                    </BlockStack>
+                  </Box>
+                )}
+                <ListPagination
+                  page={analyzedPage}
+                  totalPages={analyzedTotalPages}
+                  totalItems={analyzedTotalItems}
+                  onPageChange={setAnalyzedPage}
+                />
+              </Card>
+
+            </BlockStack>
+
+            {/* Drilldown "Inspect & Plug Leak" Polaris Modal */}
+            {activeModalProduct && (
+              <Modal
+                open={Boolean(activeModalProduct)}
+                onClose={handleCloseModal}
+                title={`Inspect & Plug Leak: ${activeModalProduct.title}`}
+                primaryAction={{
+                  content: "Open Smart Pricing Advisor",
+                  onAction: () => {
+                    handleCloseModal();
+                    navigate("/app/smart-pricing-advisor");
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: handleCloseModal,
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="400">
+                    <Banner
+                      title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
+                      tone={activeModalProduct.severityTone}
+                    >
+                      <p>{activeModalProduct.recommendedFix}</p>
+                    </Banner>
+
+                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                      <BlockStack gap="200">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Text variant="headingSm" as="h4">Saved Profit History</Text>
+                          <Badge tone={activeModalProduct.profitTrend.snapshots.length > 1 ? "info" : "attention"}>
+                            {activeModalProduct.profitTrend.snapshots.length > 1
+                              ? `${activeModalProduct.profitTrend.snapshots.length} snapshots`
+                              : "History building"}
+                          </Badge>
+                        </InlineStack>
+                        <Text variant="bodyXs" tone="subdued" as="p">
+                          Margin snapshots are recorded when product costs are saved. They show saved estimate changes,
+                          not actual order-by-order performance.
+                        </Text>
+                        {activeModalProduct.profitTrend.snapshots.length > 0 ? (
+                          activeModalProduct.profitTrend.snapshots.map((snapshot, index) => (
+                            <InlineStack key={`${snapshot.savedAt || "snapshot"}-${index}`} align="space-between" blockAlign="center">
+                              <Text variant="bodySm" as="span">
+                                {snapshot.savedAt && !Number.isNaN(Date.parse(snapshot.savedAt))
+                                  ? new Date(snapshot.savedAt).toLocaleDateString()
+                                  : "Saved snapshot"}
+                              </Text>
+                              <BlockStack gap="050" align="end">
+                                <Text variant="bodySm" as="span">
+                                  {Number(snapshot.netMarginPercent || 0).toFixed(1)}% margin · ${Number(snapshot.netProfit || 0).toFixed(2)} / unit
+                                </Text>
+                                {snapshot.discountPerUnit !== undefined &&
+                                  snapshot.gatewayFee !== undefined &&
+                                  snapshot.amortizedReturnLoss !== undefined && (
+                                    <Text variant="bodyXs" tone="subdued" as="span">
+                                      Discounts ${Number(snapshot.discountPerUnit).toFixed(2)} · Fees ${Number(snapshot.gatewayFee).toFixed(2)} · Returns ${Number(snapshot.amortizedReturnLoss).toFixed(2)} / unit
+                                    </Text>
+                                  )}
                               </BlockStack>
-                            </Scrollable>
-                          </Box>
-                        </Popover>
+                            </InlineStack>
+                          ))
+                        ) : (
+                          <Text variant="bodySm" tone="subdued" as="p">
+                            No saved profit history yet. Save this product&apos;s cost profile to start tracking changes.
+                          </Text>
+                        )}
                       </BlockStack>
+                    </Box>
+
+                    <InlineGrid columns={2} gap="300">
+                      <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="subdued">Retail Selling Price</Text>
+                        <Text variant="headingMd">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                      </Box>
+                      <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="subdued">COGS + Freight</Text>
+                        <Text variant="headingMd">${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}</Text>
+                      </Box>
+                      <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="caution">Discount Per Unit</Text>
+                        <Text variant="headingMd" tone="caution">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
+                      </Box>
+                      <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="critical">Return Loss Per Unit</Text>
+                        <Text variant="headingMd" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                      </Box>
+                    </InlineGrid>
+
+                    {/* Sequential Profit Leakage Waterfall Breakdown */}
+                    <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" fontWeight="bold">Sequential Profit Leakage Waterfall:</Text>
+                          <Badge tone="info">Per Unit Breakdown</Badge>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">Selling Price</Text>
+                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">
+                            &nbsp;&nbsp;less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
+                          </Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.baseCosts.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
+                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.profitAfterBaseCosts.toFixed(2)}</Text>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="caution">
+                            &nbsp;&nbsp;less: Discounting ({activeModalProduct.discountPercent}% of ${activeModalProduct.salePrice.toFixed(2)})
+                          </Text>
+                          <Text variant="bodyXs" tone="caution">
+                            -${activeModalProduct.discountPerUnit.toFixed(2)} → ${activeModalProduct.profitAfterDiscount.toFixed(2)}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: Transaction Fee</Text>
+                          <Text variant="bodyXs" tone="critical">
+                            -${activeModalProduct.gatewayFee.toFixed(2)} → ${activeModalProduct.profitAfterTransactionFee.toFixed(2)}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="critical">&nbsp;&nbsp;less: Customer Return Cost</Text>
+                          <Text variant="bodyXs" tone="critical">
+                            -${activeModalProduct.returnLoss.toFixed(2)} → ${activeModalProduct.netProfit.toFixed(2)}
+                          </Text>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
+                            Final Profit &amp; Margin
+                          </Text>
+                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
+                            ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
+
+                    <Divider />
+
+                    <Text variant="headingSm" as="h4">
+                      Simulate Margin Recovery
+                    </Text>
+                    <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
                       <PercentageField
-                        label="Compounding Discount (%)"
+                        label="Simulated Discount (%)"
                         min={0}
                         max={100}
-                        value={activeManualOverride.discountPercent || ""}
-                        onChange={(val) => updateManualField("discountPercent", val)}
-                        placeholder="Leave blank for default"
-                        helpText="Deducted % of selling price"
-                        autoComplete="off"
+                        value={plugSimulationDiscount}
+                        onChange={setPlugSimulationDiscount}
+                        helpText="Discount % deducted from profit after base & hidden costs."
                       />
                       <DollarField
-                        label="Transaction Fee ($/unit)"
+                        label="Simulated Transaction Fee ($)"
                         step="0.1"
-                        value={activeManualOverride.gatewayFee || ""}
-                        onChange={(val) => updateManualField("gatewayFee", val)}
-                        placeholder="Leave blank for default"
-                        helpText="Deducted after discount"
-                        autoComplete="off"
+                        value={plugSimulationGatewayFee}
+                        onChange={setPlugSimulationGatewayFee}
+                        helpText="Transaction fee deducted after discount."
                       />
                       <DollarField
-                        label="Customer Return Cost ($/unit)"
+                        label="Simulated Customer Return Cost ($)"
                         step="0.25"
-                        value={activeManualOverride.returnLoss || ""}
-                        onChange={(val) => updateManualField("returnLoss", val)}
-                        placeholder="Leave blank for default"
-                        helpText="Deducted after transaction fee"
-                        autoComplete="off"
+                        value={plugSimulationReturnCost}
+                        onChange={setPlugSimulationReturnCost}
+                        helpText="Customer return cost deducted after transaction fee."
                       />
                     </InlineGrid>
 
-                    {previewProduct && (
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <BlockStack gap="150">
-                          <InlineStack align="space-between" blockAlign="center" wrap>
-                            <Text variant="bodySm" fontWeight="bold" as="span">
-                              Sequential Profit Leakage Waterfall — {previewProduct.title}
-                              {previewProduct.variantTitle ? ` (${previewProduct.variantTitle})` : ""}
-                            </Text>
-                            <Badge tone="info">Isolated from Hidden Cost &amp; AI Profit Calculator</Badge>
-                          </InlineStack>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">Selling Price</Text>
-                            <Text variant="bodyXs" fontWeight="semibold">${previewProduct.salePrice.toFixed(2)}</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">
-                              Less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
-                            </Text>
-                            <Text variant="bodyXs" tone="critical">-${previewProduct.baseCosts.toFixed(2)}</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
-                            <Text variant="bodyXs" fontWeight="semibold">${previewProduct.profitAfterBaseCosts.toFixed(2)}</Text>
-                          </InlineStack>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="caution">
-                              Less: Discounting ({previewProduct.discountPercent}% of ${previewProduct.salePrice.toFixed(2)})
-                            </Text>
-                            <Text variant="bodyXs" tone="caution">
-                              -${previewProduct.discountPerUnit.toFixed(2)} → ${previewProduct.profitAfterDiscount.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">
-                              Less: Transaction Fee
-                            </Text>
-                            <Text variant="bodyXs" tone="critical">
-                              -${previewProduct.gatewayFee.toFixed(2)} → ${previewProduct.profitAfterTransactionFee.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="critical">
-                              Less: Customer Return Cost
-                            </Text>
-                            <Text variant="bodyXs" tone="critical">
-                              -${previewProduct.returnLoss.toFixed(2)} → ${previewProduct.netProfit.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">
-                              Total Leakage Deductions (${previewProduct.discountPerUnit.toFixed(2)} + ${previewProduct.gatewayFee.toFixed(2)} + ${previewProduct.returnLoss.toFixed(2)})
-                            </Text>
-                            <Text variant="bodyXs" fontWeight="semibold" tone="critical">
-                              -${previewProduct.combinedPatternLeak.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">
-                              Total All Costs (Base/Hidden ${previewProduct.baseCosts.toFixed(2)} + Leakage ${previewProduct.combinedPatternLeak.toFixed(2)})
-                            </Text>
-                            <Text variant="bodyXs" fontWeight="semibold">
-                              ${previewProduct.totalDeductions.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" fontWeight="bold" tone={previewProduct.netProfit > 0 ? "success" : "critical"}>
-                              Final Profit &amp; Margin Result
-                            </Text>
-                            <Text variant="bodySm" fontWeight="bold" tone={previewProduct.netProfit > 0 ? "success" : "critical"}>
-                              ${previewProduct.netProfit.toFixed(2)} ({previewProduct.netMarginPercent}%)
-                            </Text>
-                          </InlineStack>
-                        </BlockStack>
-                      </Box>
-                    )}
-                  </BlockStack>
-                );
-              })()}
-            </Card>
+                    {(() => {
+                      const simWaterfall = computeLeakageWaterfall({
+                        salePrice: activeModalProduct.salePrice,
+                        baseCosts: activeModalProduct.baseCosts,
+                        discountPercent: parseFloat(plugSimulationDiscount) || 0,
+                        transactionFee: parseFloat(plugSimulationGatewayFee) || 0,
+                        customerReturnCost: parseFloat(plugSimulationReturnCost) || 0,
+                      });
+                      const simNetProfit = simWaterfall.finalNetProfit;
+                      const simMargin = simWaterfall.netMarginPercent;
+                      const recoveredPerMonth = (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
 
-            {/* Critical Bleed Warning Banner */}
-            {stats.flaggedCount > 0 && (
-              <Banner
-                title={`Flagged Profit Leakage: ${stats.flaggedCount} Product${stats.flaggedCount === 1 ? " is" : "s are"} in Negative or Marginal Territory`}
-                tone="critical"
-              >
-                <p>
-                  Discounts, transaction fees, and amortized return losses are compared with each product&apos;s fully
-                  loaded net margin. Saved profit snapshots show margin changes between updates; they are not
-                  transaction-level order history.
-                </p>
-              </Banner>
-            )}
-
-            {/* Navigation Tabs between Merchant Store & Competitor Benchmark */}
-            <Card padding="0">
-              <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
-            </Card>
-
-            {/* Search & Filters Card */}
-            <Card>
-              <BlockStack gap="400">
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                  <TextField
-                    label="Search product or SKU"
-                    value={searchValue}
-                    onChange={setSearchValue}
-                    placeholder="e.g. GaN Charger, CHG-100W"
-                    prefix={<Icon source={SearchIcon} />}
-                    autoComplete="off"
-                    clearButton
-                    onClearButtonClick={() => setSearchValue("")}
-                  />
-
-                  <Select
-                    label="Leakage Severity"
-                    options={severityOptions}
-                    value={selectedSeverity}
-                    onChange={setSelectedSeverity}
-                  />
-
-                  <Select
-                    label="Sort Order"
-                    options={sortOptions}
-                    value={sortBy}
-                    onChange={setSortBy}
-                  />
-                </InlineGrid>
-              </BlockStack>
-            </Card>
-
-            {/* Polaris IndexTable for Leakage Analysis */}
-            <Card padding="0">
-              {analyzedProducts.length === 0 ? (
-                <Box padding="600">
-                  <Text tone="subdued" alignment="center" as="p">
-                    No products match the current filters.
-                  </Text>
-                </Box>
-              ) : mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "product", plural: "products" }}
-                  itemCount={paginatedAnalyzedProducts.length}
-                  headings={[
-                    { title: "Product" },
-                    { title: "Base Profit" },
-                    { title: "Discount (%)" },
-                    { title: "Transaction Fee" },
-                    { title: "Customer Return Cost" },
-                    { title: "Monthly Leakage" },
-                    { title: "Final Margin" },
-                    { title: "Status" },
-                    { title: "Actions" },
-                  ]}
-                  selectable={false}
-                >
-                  {rowMarkup}
-                </IndexTable>
-              ) : (
-                <Box padding="400">
-                  <BlockStack gap="300">
-                    {mobileCardMarkup}
-                  </BlockStack>
-                </Box>
-              )}
-              <ListPagination
-                page={analyzedPage}
-                totalPages={analyzedTotalPages}
-                totalItems={analyzedTotalItems}
-                onPageChange={setAnalyzedPage}
-              />
-            </Card>
-
-          </BlockStack>
-
-          {/* Drilldown "Inspect & Plug Leak" Polaris Modal */}
-          {activeModalProduct && (
-            <Modal
-              open={Boolean(activeModalProduct)}
-              onClose={handleCloseModal}
-              title={`Inspect & Plug Leak: ${activeModalProduct.title}`}
-              primaryAction={{
-                content: "Open Smart Pricing Advisor",
-                onAction: () => {
-                  handleCloseModal();
-                  navigate("/app/smart-pricing-advisor");
-                },
-              }}
-              secondaryActions={[
-                {
-                  content: "Close",
-                  onAction: handleCloseModal,
-                },
-              ]}
-            >
-              <Modal.Section>
-                <BlockStack gap="400">
-                  <Banner
-                    title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
-                    tone={activeModalProduct.severityTone}
-                  >
-                    <p>{activeModalProduct.recommendedFix}</p>
-                  </Banner>
-
-                  <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                    <BlockStack gap="200">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text variant="headingSm" as="h4">Saved Profit History</Text>
-                        <Badge tone={activeModalProduct.profitTrend.snapshots.length > 1 ? "info" : "attention"}>
-                          {activeModalProduct.profitTrend.snapshots.length > 1
-                            ? `${activeModalProduct.profitTrend.snapshots.length} snapshots`
-                            : "History building"}
-                        </Badge>
-                      </InlineStack>
-                      <Text variant="bodyXs" tone="subdued" as="p">
-                        Margin snapshots are recorded when product costs are saved. They show saved estimate changes,
-                        not actual order-by-order performance.
-                      </Text>
-                      {activeModalProduct.profitTrend.snapshots.length > 0 ? (
-                        activeModalProduct.profitTrend.snapshots.map((snapshot, index) => (
-                          <InlineStack key={`${snapshot.savedAt || "snapshot"}-${index}`} align="space-between" blockAlign="center">
-                            <Text variant="bodySm" as="span">
-                              {snapshot.savedAt && !Number.isNaN(Date.parse(snapshot.savedAt))
-                                ? new Date(snapshot.savedAt).toLocaleDateString()
-                                : "Saved snapshot"}
-                            </Text>
-                            <BlockStack gap="050" align="end">
-                              <Text variant="bodySm" as="span">
-                                {Number(snapshot.netMarginPercent || 0).toFixed(1)}% margin · ${Number(snapshot.netProfit || 0).toFixed(2)} / unit
+                      return (
+                        <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <BlockStack gap="050">
+                              <Text variant="bodyMd" fontWeight="semibold" tone="success">
+                                Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
                               </Text>
-                              {snapshot.discountPerUnit !== undefined &&
-                                snapshot.gatewayFee !== undefined &&
-                                snapshot.amortizedReturnLoss !== undefined && (
-                                  <Text variant="bodyXs" tone="subdued" as="span">
-                                    Discounts ${Number(snapshot.discountPerUnit).toFixed(2)} · Fees ${Number(snapshot.gatewayFee).toFixed(2)} · Returns ${Number(snapshot.amortizedReturnLoss).toFixed(2)} / unit
-                                  </Text>
-                                )}
+                              <Text variant="bodyXs" tone="subdued">
+                                Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050" align="end">
+                              <Text variant="headingSm" tone="success">
+                                +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
+                              </Text>
+                              <Text variant="bodyXs" tone="subdued">
+                                Recovered Profit
+                              </Text>
                             </BlockStack>
                           </InlineStack>
-                        ))
-                      ) : (
-                        <Text variant="bodySm" tone="subdued" as="p">
-                          No saved profit history yet. Save this product&apos;s cost profile to start tracking changes.
-                        </Text>
-                      )}
-                    </BlockStack>
+                        </Box>
+                      );
+                    })()}
+                  </BlockStack>
                   </Box>
-
-                  <InlineGrid columns={2} gap="300">
-                    <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="subdued">Retail Selling Price</Text>
-                      <Text variant="headingMd">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                    </Box>
-                    <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="subdued">COGS + Freight</Text>
-                      <Text variant="headingMd">${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}</Text>
-                    </Box>
-                    <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="caution">Discount Per Unit</Text>
-                      <Text variant="headingMd" tone="caution">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
-                    </Box>
-                    <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="critical">Return Loss Per Unit</Text>
-                      <Text variant="headingMd" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                    </Box>
-                  </InlineGrid>
-
-                  {/* Sequential Profit Leakage Waterfall Breakdown */}
-                  <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" fontWeight="bold">Sequential Profit Leakage Waterfall:</Text>
-                        <Badge tone="info">Per Unit Breakdown</Badge>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">Selling Price</Text>
-                        <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">
-                          &nbsp;&nbsp;less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
-                        </Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.baseCosts.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
-                        <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.profitAfterBaseCosts.toFixed(2)}</Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="caution">
-                          &nbsp;&nbsp;less: Discounting ({activeModalProduct.discountPercent}% of ${activeModalProduct.salePrice.toFixed(2)})
-                        </Text>
-                        <Text variant="bodyXs" tone="caution">
-                          -${activeModalProduct.discountPerUnit.toFixed(2)} → ${activeModalProduct.profitAfterDiscount.toFixed(2)}
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: Transaction Fee</Text>
-                        <Text variant="bodyXs" tone="critical">
-                          -${activeModalProduct.gatewayFee.toFixed(2)} → ${activeModalProduct.profitAfterTransactionFee.toFixed(2)}
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="critical">&nbsp;&nbsp;less: Customer Return Cost</Text>
-                        <Text variant="bodyXs" tone="critical">
-                          -${activeModalProduct.returnLoss.toFixed(2)} → ${activeModalProduct.netProfit.toFixed(2)}
-                        </Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
-                          Final Profit &amp; Margin
-                        </Text>
-                        <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
-                          ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
-                  </Box>
-
-                  <Divider />
-
-                  <Text variant="headingSm" as="h4">
-                    Simulate Margin Recovery
-                  </Text>
-                  <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                    <PercentageField
-                      label="Simulated Discount (%)"
-                      min={0}
-                      max={100}
-                      value={plugSimulationDiscount}
-                      onChange={setPlugSimulationDiscount}
-                      helpText="Discount % deducted from profit after base & hidden costs."
-                    />
-                    <DollarField
-                      label="Simulated Transaction Fee ($)"
-                      step="0.1"
-                      value={plugSimulationGatewayFee}
-                      onChange={setPlugSimulationGatewayFee}
-                      helpText="Transaction fee deducted after discount."
-                    />
-                    <DollarField
-                      label="Simulated Customer Return Cost ($)"
-                      step="0.25"
-                      value={plugSimulationReturnCost}
-                      onChange={setPlugSimulationReturnCost}
-                      helpText="Customer return cost deducted after transaction fee."
-                    />
-                  </InlineGrid>
-
-                  {(() => {
-                    const simWaterfall = computeLeakageWaterfall({
-                      salePrice: activeModalProduct.salePrice,
-                      baseCosts: activeModalProduct.baseCosts,
-                      discountPercent: parseFloat(plugSimulationDiscount) || 0,
-                      transactionFee: parseFloat(plugSimulationGatewayFee) || 0,
-                      customerReturnCost: parseFloat(plugSimulationReturnCost) || 0,
-                    });
-                    const simNetProfit = simWaterfall.finalNetProfit;
-                    const simMargin = simWaterfall.netMarginPercent;
-                    const recoveredPerMonth = (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
-
-                    return (
-                      <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <BlockStack gap="050">
-                            <Text variant="bodyMd" fontWeight="semibold" tone="success">
-                              Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
-                            </Text>
-                            <Text variant="bodyXs" tone="subdued">
-                              Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
-                            </Text>
-                          </BlockStack>
-                          <BlockStack gap="050" align="end">
-                            <Text variant="headingSm" tone="success">
-                              +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
-                            </Text>
-                            <Text variant="bodyXs" tone="subdued">
-                              Recovered Profit
-                            </Text>
-                          </BlockStack>
-                        </InlineStack>
-                      </Box>
-                    );
-                  })()}
-                </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </>
-      )}
+                </Modal.Section>
+              </Modal>
+            )}
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

@@ -22,93 +22,7 @@ import DollarField from "../components/DollarField";
 
 const BACKEND_URL = "http://localhost:5000";
 
-const DEFAULT_PRODUCTS = [
-  {
-    productId: "gid://shopify/Product/1001",
-    title: "Silk Summer Dress",
-    sku: "SSD-01",
-    salePrice: 50.0,
-    cogs: 18.0,
-    shippingCost: 9.5,
-    paymentGatewayRate: 0.029,
-    paymentGatewayFixed: 0.3,
-    adSpendPerUnit: 12.0,
-    discountPerUnit: 2.5,
-    returnRate: 0.05,
-    returnCostPerUnit: 20.0,
-    netProfit: 5.25,
-    netMarginPercent: 10.5,
-    status: "warning",
-  },
-  {
-    productId: "gid://shopify/Product/1002",
-    title: "Premium Leather Messenger Bag",
-    sku: "PLB-02",
-    salePrice: 140.0,
-    cogs: 42.0,
-    shippingCost: 14.0,
-    paymentGatewayRate: 0.029,
-    paymentGatewayFixed: 0.3,
-    adSpendPerUnit: 35.0,
-    discountPerUnit: 0.0,
-    returnRate: 0.04,
-    returnCostPerUnit: 25.0,
-    netProfit: 43.64,
-    netMarginPercent: 31.2,
-    status: "healthy",
-  },
-  {
-    productId: "gid://shopify/Product/1003",
-    title: "Matte Ceramic Coffee Mug (Set of 2)",
-    sku: "MPC-03",
-    salePrice: 28.0,
-    cogs: 8.5,
-    shippingCost: 7.0,
-    paymentGatewayRate: 0.029,
-    paymentGatewayFixed: 0.3,
-    adSpendPerUnit: 14.5,
-    discountPerUnit: 0.0,
-    returnRate: 0.08,
-    returnCostPerUnit: 12.0,
-    netProfit: -4.07,
-    netMarginPercent: -14.5,
-    status: "losing",
-  },
-  {
-    productId: "gid://shopify/Product/1004",
-    title: "Wireless Noise-Canceling Earbuds",
-    sku: "WNE-04",
-    salePrice: 89.0,
-    cogs: 26.0,
-    shippingCost: 6.0,
-    paymentGatewayRate: 0.029,
-    paymentGatewayFixed: 0.3,
-    adSpendPerUnit: 20.0,
-    discountPerUnit: 5.0,
-    returnRate: 0.06,
-    returnCostPerUnit: 18.0,
-    netProfit: 28.04,
-    netMarginPercent: 31.5,
-    status: "healthy",
-  },
-  {
-    productId: "gid://shopify/Product/1005",
-    title: "Organic Green Tea Blend 100g",
-    sku: "OGT-05",
-    salePrice: 24.0,
-    cogs: 7.0,
-    shippingCost: 5.5,
-    paymentGatewayRate: 0.029,
-    paymentGatewayFixed: 0.3,
-    adSpendPerUnit: 7.5,
-    discountPerUnit: 3.0,
-    returnRate: 0.07,
-    returnCostPerUnit: 15.0,
-    netProfit: -0.16,
-    netMarginPercent: -0.6,
-    status: "losing",
-  },
-];
+const DEFAULT_PRODUCTS = [];
 
 async function fetchProfitData(shop) {
   const [prodsRes, sumRes] = await Promise.all([
@@ -478,7 +392,8 @@ export default function ProfitCalculator() {
       ]}
       fullWidth
     >
-      {loading ? (
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {loading ? (
         <PageLoadingState
           title="Loading AI Profit Calculator..."
           description="Fetching store catalog, pricing matrix, and inventory data."
@@ -906,6 +821,7 @@ export default function ProfitCalculator() {
           </Card>
         </BlockStack>
       )}
+      </Box>
     </Page>
   );
 }

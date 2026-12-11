@@ -1147,7 +1147,7 @@ export default function SmartPricingAdvisor() {
               </Text>
             </BlockStack>
           ) : (
-            "—"
+            "-"
           )}
         </IndexTable.Cell>
         <IndexTable.Cell>
@@ -1395,7 +1395,7 @@ export default function SmartPricingAdvisor() {
                     </Text>
                   ) : (
                     <Text variant="bodySm" tone="subdued" as="span">
-                      —
+                      -
                     </Text>
                   )}
                 </BlockStack>
@@ -1435,7 +1435,7 @@ export default function SmartPricingAdvisor() {
 
   return (
     <Page
-      title="MarginPilot AI — Smart Pricing Advisor"
+      title="MarginPilot AI - Smart Pricing Advisor"
       subtitle="Recommends the best selling price based on fully loaded costs and target margins, cross-checked with competitor intelligence."
       primaryAction={{
         content: "Pricing Rules",
@@ -1444,964 +1444,970 @@ export default function SmartPricingAdvisor() {
       }}
       secondaryActions={[syncAction, refreshAction]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Smart Pricing Advisor..."
-          description="Computing target margin recommendations, loaded costs, and competitor intelligence."
-        />
-      ) : (
-        <>
-          <BlockStack gap="500">
-            {/* 1. DOCUMENT SPECIFICATION BANNER */}
-            <Banner tone="info">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <BlockStack gap="100">
-                  <Text variant="headingSm" as="h4">
-                    What Smart Pricing Advisor Does (From App Specification)
-                  </Text>
-                  <Text variant="bodySm" as="p">
-                    Recommends the best selling price based on fully loaded costs and target margins — turning profit calculations into concrete pricing actions. Combines internal cost reality with external competitor market intelligence (Feature #4) so pricing decisions reflect both what the business needs and what the market supports.
-                  </Text>
-                </BlockStack>
-              </InlineStack>
-            </Banner>
-
-            {/* 2. TOP EXECUTIVE SUMMARY BAR */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    ANNUAL PROFIT LIFT POTENTIAL
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="success">
-                    +${summaryMetrics.totalAnnualLift.toFixed(2)}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Additional profit by aligning underpriced SKUs to target margins
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    AVERAGE MARGIN LIFT
-                  </Text>
-                  <InlineStack gap="150" blockAlign="baseline">
-                    <Text variant="headingXl" as="p" tone="subdued">
-                      {summaryMetrics.avgCurrentMargin}%
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Smart Pricing Advisor..."
+            description="Computing target margin recommendations, loaded costs, and competitor intelligence."
+          />
+        ) : (
+          <>
+            <BlockStack gap="500">
+              {/* 1. DOCUMENT SPECIFICATION BANNER */}
+              <Banner tone="info">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <BlockStack gap="100">
+                    <Text variant="headingSm" as="h4">
+                      What Smart Pricing Advisor Does (From App Specification)
                     </Text>
-                    <Icon source={ArrowRightIcon} tone="subdued" />
-                    <Text variant="headingXl" as="p" tone="success">
-                      {summaryMetrics.avgRecMargin}%
+                    <Text variant="bodySm" as="p">
+                      Recommends the best selling price based on fully loaded costs and target margins - turning profit calculations into concrete pricing actions. Combines internal cost reality with external competitor market intelligence (Feature #4) so pricing decisions reflect both what the business needs and what the market supports.
                     </Text>
-                  </InlineStack>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Store-wide net margin improvement
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    UNDERPRICED SKUS
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="critical">
-                    {summaryMetrics.underpriced}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Products currently generating below target margin
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    MARKET COMPETITIVE SKUS
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="highlight">
-                    {summaryMetrics.competitiveAdvantage}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Recommended prices equal to or below competitor benchmark
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* 3. WORKED EXAMPLE CARD: SOLVING THE $50 -> $3 MARGIN EROSION */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center" wrap>
-                  <Text variant="headingSm" as="h4">
-                    The Pricing Solution: How Smart Pricing Fixes the $3 Profit Problem
-                  </Text>
-                  <Badge tone="magic">Spec Worked Example ($50 Price $\rightarrow$ $47 Loaded Cost)</Badge>
+                  </BlockStack>
                 </InlineStack>
+              </Banner>
 
-                <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
-                  <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                    <BlockStack gap="100">
-                      <Text variant="headingXs" tone="subdued" as="h6">
-                        1. CURRENT PROBLEM (UNDERPRICED)
-                      </Text>
-                      <Text variant="bodySm" as="p">Selling Price: <strong>$50.00</strong></Text>
-                      <Text variant="bodySm" as="p">Total Loaded Cost (COGS + Hidden): <strong>$47.00</strong></Text>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="headingSm" as="span">Actual Net Profit:</Text>
-                        <Text variant="headingSm" tone="critical" as="span">$3.00 (6% Margin)</Text>
-                      </InlineStack>
-                      <Text variant="bodyXs" tone="subdued" as="p">
-                        Merchant loses money on ad variance or return spikes.
-                      </Text>
-                    </BlockStack>
+              {/* 2. TOP EXECUTIVE SUMMARY BAR */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      ANNUAL PROFIT LIFT POTENTIAL
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="success">
+                      +${summaryMetrics.totalAnnualLift.toFixed(2)}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Additional profit by aligning underpriced SKUs to target margins
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-                    <BlockStack gap="100">
-                      <Text variant="headingXs" tone="subdued" as="h6">
-                        2. SMART PRICING ADVICE (25% TARGET)
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      AVERAGE MARGIN LIFT
+                    </Text>
+                    <InlineStack gap="150" blockAlign="baseline">
+                      <Text variant="headingXl" as="p" tone="subdued">
+                        {summaryMetrics.avgCurrentMargin}%
                       </Text>
-                      <Text variant="bodySm" as="p">Target Desired Net Margin: <strong>25.0%</strong></Text>
-                      <Text variant="bodySm" as="p">Required Selling Price: <strong>$59.99</strong></Text>
-                      <Text variant="bodySm" as="p">Competitor Benchmark Price: <strong>$62.00</strong></Text>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="headingSm" as="span">New Net Profit:</Text>
-                        <Text variant="headingSm" tone="success" as="span">$12.95 (21.6% Net)</Text>
-                      </InlineStack>
-                    </BlockStack>
-
-                    <BlockStack gap="100">
-                      <Text variant="headingXs" tone="subdued" as="h6">
-                        3. PROFIT LIFT &amp; MARKET SAFETY
+                      <Icon source={ArrowRightIcon} tone="subdued" />
+                      <Text variant="headingXl" as="p" tone="success">
+                        {summaryMetrics.avgRecMargin}%
                       </Text>
-                      <Text variant="bodySm" as="p">Unit Profit Lift: <strong>+$9.95 per order</strong></Text>
-                      <Text variant="bodySm" as="p">Monthly Lift (30 sales): <strong>+$298.50/mo</strong></Text>
-                      <Divider />
-                      <Box background="bg-surface-success" padding="200" borderRadius="100">
-                        <Text variant="bodyXs" tone="success" as="p" fontWeight="semibold">
-                          ✓ Competitive Advantage: $59.99 is still $2.01 cheaper than competitor ($62.00) while capturing +331% more profit!
-                        </Text>
-                      </Box>
-                    </BlockStack>
-                  </InlineGrid>
-                </Box>
-              </BlockStack>
-            </Card>
+                    </InlineStack>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Store-wide net margin improvement
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-            {/* 4. INTERACTIVE SMART PRICING SIMULATOR & INSPECTOR */}
-            <div id="smart-pricing-simulator-section">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      UNDERPRICED SKUS
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="critical">
+                      {summaryMetrics.underpriced}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Products currently generating below target margin
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      MARKET COMPETITIVE SKUS
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="highlight">
+                      {summaryMetrics.competitiveAdvantage}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Recommended prices equal to or below competitor benchmark
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* 3. WORKED EXAMPLE CARD: SOLVING THE $50 -> $3 MARGIN EROSION */}
               <Card>
-                <BlockStack gap="400">
-                  {/* Header */}
+                <BlockStack gap="300">
                   <InlineStack align="space-between" blockAlign="center" wrap>
-                    <BlockStack gap="100">
-                      <InlineStack gap="200" blockAlign="center">
-                        <Text variant="headingMd" as="h2">
-                          Interactive Smart Pricing Simulator &amp; Fee Optimizer
-                        </Text>
-                        {selectedProduct?.productId && (
-                          <Badge tone="success">ACTIVE SIMULATION</Badge>
-                        )}
-                      </InlineStack>
-                      <Text variant="bodySm" tone="subdued" as="p">
-                        Find the selling price needed to cover each product&apos;s costs and meet your target net margin.
-                      </Text>
-                    </BlockStack>
+                    <Text variant="headingSm" as="h4">
+                      The Pricing Solution: How Smart Pricing Fixes the $3 Profit Problem
+                    </Text>
+                    <Badge tone="magic">Spec Worked Example ($50 Price $\rightarrow$ $47 Loaded Cost)</Badge>
                   </InlineStack>
 
-                  {/* Active Product Banner */}
-                  {catalog.length === 0 || !selectedProduct?.productId ? (
-                    <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
-                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                        <Text variant="bodyMd" tone="subdued" as="p">
-                          No saved products available to simulate. Please save a product profile in the AI Profit Calculator first.
+                  <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
+                    <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
+                      <BlockStack gap="100">
+                        <Text variant="headingXs" tone="subdued" as="h6">
+                          1. CURRENT PROBLEM (UNDERPRICED)
                         </Text>
-                        <Button variant="primary" size="slim" url="/app">
-                          Go to AI Profit Calculator
-                        </Button>
-                      </InlineStack>
-                    </Box>
-                  ) : (
-                    <Box background="bg-surface-selected" padding="300" borderRadius="200" borderColor="border-focus" borderWidth="050">
-                      <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                        <InlineStack gap="300" blockAlign="center">
-                          <Thumbnail size="small" source={selectedProduct.imageUrl || ProductIcon} alt={selectedProduct.title} />
-                          <BlockStack gap="050">
-                            <InlineStack gap="200" blockAlign="center" wrap>
-                              <Text variant="bodyMd" fontWeight="bold" as="span">
-                                Selected for Simulation: {selectedProduct.title}
-                              </Text>
-                              {selectedProduct.variantTitle && (
-                                <Badge tone="attention">Variant: {selectedProduct.variantTitle}</Badge>
-                              )}
-                              <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
-                            </InlineStack>
-                            <Text variant="bodyXs" tone="subdued" as="p">
-                              Current Price: <strong>${sim.currentPrice.toFixed(2)}</strong> | Loaded Cost: <strong>${sim.currentLoadedCost.toFixed(2)}</strong> | Current Profit: <strong>${sim.currentNetProfit.toFixed(2)} ({sim.currentMarginPercent}%)</strong>
-                            </Text>
-                          </BlockStack>
-                        </InlineStack>
-                        <Badge
-                          tone={
-                            sim.marketRisk === "advantage"
-                              ? "success"
-                              : sim.marketRisk === "safe"
-                                ? "info"
-                                : sim.marketRisk === "moderate"
-                                  ? "warning"
-                                  : "critical"
-                          }
-                        >
-                          {sim.marketPosition.replace("_", " ")}
-                        </Badge>
-                      </InlineStack>
-                    </Box>
-                  )}
-
-                  {/* Simulator Controls & Side-by-Side Comparison */}
-                  <InlineGrid columns={{ xs: 1, md: "1.1fr 1.3fr" }} gap="500">
-                    {/* Left: Input Levers */}
-                    <BlockStack gap="300">
-                      <Text variant="headingSm" as="h4">
-                        Pricing Parameters &amp; Market Intelligence
-                      </Text>
-
-                      <PercentageField
-                        label="Target Desired Net Margin (%)"
-                        min={0}
-                        max={100}
-                        value={targetMarginInput}
-                        onChange={setTargetMarginInput}
-                        helpText="The net margin percentage you want to guarantee after all costs"
-                        autoComplete="off"
-                      />
-
-                      <InlineGrid columns={{ xs: 1, sm: 2 }} gap="200">
-                        <DollarField
-                          label="Competitor Benchmark Price ($)"
-                          value={competitorPriceInput}
-                          onChange={(val) => setCompetitorPriceInput(val)}
-                          helpText="Rival store selling price"
-                          autoComplete="off"
-                        />
-                        <DollarField
-                          label="Competitor Est. Deductions ($)"
-                          value={competitorCostInput}
-                          onChange={(val) => setCompetitorCostInput(val)}
-                          helpText="Est. competitor cost & fulfillment"
-                          autoComplete="off"
-                        />
-                      </InlineGrid>
-
-                      <Select
-                        label="Price Rounding Strategy"
-                        options={[
-                          { label: "Psychological Charm Ending ($X.99)", value: "99" },
-                          { label: "High-Value Ending ($X.95)", value: "95" },
-                          { label: "Nearest Whole Dollar ($X.00)", value: "round" },
-                          { label: "Exact Calculated Price", value: "exact" },
-                        ]}
-                        value={roundingStrategyInput}
-                        onChange={(val) => setRoundingStrategyInput(val)}
-                        helpText="Formats recommended prices to match customer expectations"
-                      />
-
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <BlockStack gap="100">
-                          <Text variant="bodyXs" fontWeight="bold" as="p">
-                            Underlying Fully Loaded Cost Structure:
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            • Base Supplier COGS: ${(parseFloat(selectedProduct.cogs) || 0).toFixed(2)}
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            • Packaging & Labor: ${((parseFloat(selectedProduct.packagingCost) || 1.80) + (parseFloat(selectedProduct.handlingLabor) || 1.20)).toFixed(2)}
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            • Carrier Shipping Gap: ${(parseFloat(selectedProduct.carrierDeficit) || 2.50).toFixed(2)}
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            • Payment Gateway Fees: {((parseFloat(selectedProduct.gatewayRate) || 0.029) * 100).toFixed(1)}% + ${(parseFloat(selectedProduct.gatewayFixed) || 0.30).toFixed(2)}
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            • Ad CAC & Returns: ${((parseFloat(selectedProduct.adSpendPerUnit) || 0) + ((parseFloat(selectedProduct.returnRate) || 0.06) * (parseFloat(selectedProduct.returnCost) || 14.50))).toFixed(2)}
-                          </Text>
-                          <Divider />
-                          <Text variant="bodyXs" as="p">
-                            • Competitor Est. Profit:{" "}
-                            {sim.compPrice > 0 ? (
-                              <>
-                                <strong>${sim.compNetProfit.toFixed(2)}</strong> ({sim.compMarginPercent.toFixed(1)}% margin)
-                              </>
-                            ) : (
-                              <strong>---</strong>
-                            )}
-                          </Text>
-                        </BlockStack>
-                      </Box>
-                    </BlockStack>
-
-                    {/* Right: Side-by-Side Comparison & Recommendation Card */}
-                    <Box
-                      background={sim.unitProfitLift > 0 ? "bg-surface-success" : "bg-surface-secondary"}
-                      padding="400"
-                      borderRadius="300"
-                      borderWidth="025"
-                      borderColor={sim.unitProfitLift > 0 ? "border-success" : "border-secondary"}
-                    >
-                      <BlockStack gap="300">
+                        <Text variant="bodySm" as="p">Selling Price: <strong>$50.00</strong></Text>
+                        <Text variant="bodySm" as="p">Total Loaded Cost (COGS + Hidden): <strong>$47.00</strong></Text>
+                        <Divider />
                         <InlineStack align="space-between">
-                          <Text variant="headingSm" as="h4">
-                            Recommended Price &amp; Profit Lift Outcome
+                          <Text variant="headingSm" as="span">Actual Net Profit:</Text>
+                          <Text variant="headingSm" tone="critical" as="span">$3.00 (6% Margin)</Text>
+                        </InlineStack>
+                        <Text variant="bodyXs" tone="subdued" as="p">
+                          Merchant loses money on ad variance or return spikes.
+                        </Text>
+                      </BlockStack>
+
+                      <BlockStack gap="100">
+                        <Text variant="headingXs" tone="subdued" as="h6">
+                          2. SMART PRICING ADVICE (25% TARGET)
+                        </Text>
+                        <Text variant="bodySm" as="p">Target Desired Net Margin: <strong>25.0%</strong></Text>
+                        <Text variant="bodySm" as="p">Required Selling Price: <strong>$59.99</strong></Text>
+                        <Text variant="bodySm" as="p">Competitor Benchmark Price: <strong>$62.00</strong></Text>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="headingSm" as="span">New Net Profit:</Text>
+                          <Text variant="headingSm" tone="success" as="span">$12.95 (21.6% Net)</Text>
+                        </InlineStack>
+                      </BlockStack>
+
+                      <BlockStack gap="100">
+                        <Text variant="headingXs" tone="subdued" as="h6">
+                          3. PROFIT LIFT &amp; MARKET SAFETY
+                        </Text>
+                        <Text variant="bodySm" as="p">Unit Profit Lift: <strong>+$9.95 per order</strong></Text>
+                        <Text variant="bodySm" as="p">Monthly Lift (30 sales): <strong>+$298.50/mo</strong></Text>
+                        <Divider />
+                        <Box background="bg-surface-success" padding="200" borderRadius="100">
+                          <Text variant="bodyXs" tone="success" as="p" fontWeight="semibold">
+                            ✓ Competitive Advantage: $59.99 is still $2.01 cheaper than competitor ($62.00) while capturing +331% more profit!
                           </Text>
-                          <Badge tone={sim.unitProfitLift > 0 ? "success" : "info"}>
-                            {sim.unitProfitLift > 0 ? `+${sim.marginLiftPoints}% MARGIN LIFT` : "OPTIMAL"}
+                        </Box>
+                      </BlockStack>
+                    </InlineGrid>
+                  </Box>
+                </BlockStack>
+              </Card>
+
+              {/* 4. INTERACTIVE SMART PRICING SIMULATOR & INSPECTOR */}
+              <div id="smart-pricing-simulator-section">
+                <Card>
+                  <BlockStack gap="400">
+                    {/* Header */}
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <BlockStack gap="100">
+                        <InlineStack gap="200" blockAlign="center">
+                          <Text variant="headingMd" as="h2">
+                            Interactive Smart Pricing Simulator &amp; Fee Optimizer
+                          </Text>
+                          {selectedProduct?.productId && (
+                            <Badge tone="success">ACTIVE SIMULATION</Badge>
+                          )}
+                        </InlineStack>
+                        <Text variant="bodySm" tone="subdued" as="p">
+                          Find the selling price needed to cover each product&apos;s costs and meet your target net margin.
+                        </Text>
+                      </BlockStack>
+                    </InlineStack>
+
+                    {/* Active Product Banner */}
+                    {catalog.length === 0 || !selectedProduct?.productId ? (
+                      <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                          <Text variant="bodyMd" tone="subdued" as="p">
+                            No saved products available to simulate. Please save a product profile in the AI Profit Calculator first.
+                          </Text>
+                          <Button variant="primary" size="slim" url="/app">
+                            Go to AI Profit Calculator
+                          </Button>
+                        </InlineStack>
+                      </Box>
+                    ) : (
+                      <Box background="bg-surface-selected" padding="300" borderRadius="200" borderColor="border-focus" borderWidth="050">
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                          <InlineStack gap="300" blockAlign="center">
+                            <Thumbnail size="small" source={selectedProduct.imageUrl || ProductIcon} alt={selectedProduct.title} />
+                            <BlockStack gap="050">
+                              <InlineStack gap="200" blockAlign="center" wrap>
+                                <Text variant="bodyMd" fontWeight="bold" as="span">
+                                  Selected for Simulation: {selectedProduct.title}
+                                </Text>
+                                {selectedProduct.variantTitle && (
+                                  <Badge tone="attention">Variant: {selectedProduct.variantTitle}</Badge>
+                                )}
+                                <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
+                              </InlineStack>
+                              <Text variant="bodyXs" tone="subdued" as="p">
+                                Current Price: <strong>${sim.currentPrice.toFixed(2)}</strong> | Loaded Cost: <strong>${sim.currentLoadedCost.toFixed(2)}</strong> | Current Profit: <strong>${sim.currentNetProfit.toFixed(2)} ({sim.currentMarginPercent}%)</strong>
+                              </Text>
+                            </BlockStack>
+                          </InlineStack>
+                          <Badge
+                            tone={
+                              sim.marketRisk === "advantage"
+                                ? "success"
+                                : sim.marketRisk === "safe"
+                                  ? "info"
+                                  : sim.marketRisk === "moderate"
+                                    ? "warning"
+                                    : "critical"
+                            }
+                          >
+                            {sim.marketPosition.replace("_", " ")}
                           </Badge>
                         </InlineStack>
+                      </Box>
+                    )}
 
-                        {/* 3-Way Side-by-side comparison: Current Store vs AI Recommended vs Competitor Benchmark */}
-                        <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
-                          {/* Box 1: Current Price */}
-                          <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">CURRENT PRICE</Text>
-                              <Text variant="headingXl" as="p" fontWeight="bold">
-                                ${sim.currentPrice.toFixed(2)}
-                              </Text>
-                              <Text variant="bodySm" tone={sim.currentNetProfit > 0 ? "subdued" : "critical"} as="p">
-                                Profit: ${sim.currentNetProfit.toFixed(2)}
-                              </Text>
-                              <Text variant="bodyXs" tone={sim.currentNetProfit > 0 ? "subdued" : "critical"} as="p">
-                                ({sim.currentMarginPercent}% Margin)
-                              </Text>
-                            </BlockStack>
-                          </Box>
+                    {/* Simulator Controls & Side-by-Side Comparison */}
+                    <InlineGrid columns={{ xs: 1, md: "1.1fr 1.3fr" }} gap="500">
+                      {/* Left: Input Levers */}
+                      <BlockStack gap="300">
+                        <Text variant="headingSm" as="h4">
+                          Pricing Parameters &amp; Market Intelligence
+                        </Text>
 
-                          {/* Box 2: AI Recommended Price */}
-                          <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-success" borderWidth="050">
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="success" fontWeight="bold" as="span">
-                                AI RECOMMENDED PRICE
-                              </Text>
-                              <InlineStack gap="100" blockAlign="center" wrap={false}>
-                                <Text variant="headingXl" as="p" fontWeight="bold" tone="success">
-                                  ${sim.recommendedPrice.toFixed(2)}
-                                </Text>
-                                <Tooltip content="Best selling price based on your costs and target margin.">
-                                  <Box as="span">
-                                    <Icon source={InfoIcon} tone="subdued" />
-                                  </Box>
-                                </Tooltip>
-                              </InlineStack>
-                              <Text variant="bodySm" tone="success" fontWeight="bold" as="p">
-                                Profit: ${sim.recNetProfit.toFixed(2)}
-                              </Text>
-                              <Text variant="bodyXs" tone="success" as="p">
-                                ({sim.recMarginPercent}% Margin / AI Target: {sim.targetMargin}%)
-                              </Text>
-                            </BlockStack>
-                          </Box>
+                        <PercentageField
+                          label="Target Desired Net Margin (%)"
+                          min={0}
+                          max={100}
+                          value={targetMarginInput}
+                          onChange={setTargetMarginInput}
+                          helpText="The net margin percentage you want to guarantee after all costs"
+                          autoComplete="off"
+                        />
 
-                          {/* Box 3: Competitor Benchmark */}
-                          <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-highlight" borderWidth="025">
-                            <BlockStack gap="050">
-                              <InlineStack align="space-between" blockAlign="center" wrap>
-                                <Text variant="bodyXs" tone="highlight" fontWeight="bold" as="span">COMPETITOR STORE</Text>
-                                {Array.isArray(selectedProduct.competitors) && selectedProduct.competitors.length > 0 && (
-                                  <Badge tone="magic" size="small">
-                                    {selectedProduct.competitors.length} store{selectedProduct.competitors.length === 1 ? "" : "s"}
-                                  </Badge>
-                                )}
-                              </InlineStack>
-                              {sim.compPrice > 0 ? (
-                                <>
-                                  <Text variant="headingXl" as="p" fontWeight="bold" tone="highlight">
-                                    ${sim.compPrice.toFixed(2)}
-                                  </Text>
-                                  <Text variant="bodySm" tone="subdued" as="p">
-                                    Est. Profit: ${sim.compNetProfit.toFixed(2)}
-                                  </Text>
-                                  <Text variant="bodyXs" tone={sim.compMarginPercent >= 15 ? "subdued" : "critical"} as="p">
-                                    ({sim.compMarginPercent.toFixed(1)}% Est. Margin)
-                                  </Text>
-                                </>
-                              ) : (
-                                <>
-                                  <Text variant="headingXl" as="p" fontWeight="bold" tone="subdued">
-                                    ---
-                                  </Text>
-                                  <Text variant="bodySm" tone="subdued" as="p">
-                                    Est. Profit: ---
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    (Not set in Calculator / Hidden Cost)
-                                  </Text>
-                                </>
-                              )}
-                              {Array.isArray(selectedProduct.competitors) && selectedProduct.competitors.length > 0 && (
-                                <Box paddingBlockStart="100">
-                                  <Select
-                                    label="Select Competitor Store"
-                                    labelHidden
-                                    options={selectedProduct.competitors.map((comp, idx) => ({
-                                      label: `${comp.storeName} — $${Number(comp.salePrice || 0).toFixed(2)}`,
-                                      value: comp.competitorId || `comp-${idx + 1}`,
-                                    }))}
-                                    value={selectedCompetitorId || selectedProduct.competitors[0].competitorId || "comp-1"}
-                                    onChange={(val) => {
-                                      setSelectedCompetitorId(val);
-                                      const match = selectedProduct.competitors.find(
-                                        (c, idx) => (c.competitorId || `comp-${idx + 1}`) === val
-                                      );
-                                      if (match) {
-                                        setCompetitorPriceInput(String(match.salePrice || 0));
-                                        setCompetitorCostInput(String(match.totalDeductions || 0));
-                                      }
-                                    }}
-                                  />
-                                </Box>
-                              )}
-                            </BlockStack>
-                          </Box>
+                        <InlineGrid columns={{ xs: 1, sm: 2 }} gap="200">
+                          <DollarField
+                            label="Competitor Benchmark Price ($)"
+                            value={competitorPriceInput}
+                            onChange={(val) => setCompetitorPriceInput(val)}
+                            helpText="Rival store selling price"
+                            autoComplete="off"
+                          />
+                          <DollarField
+                            label="Competitor Est. Deductions ($)"
+                            value={competitorCostInput}
+                            onChange={(val) => setCompetitorCostInput(val)}
+                            helpText="Est. competitor cost & fulfillment"
+                            autoComplete="off"
+                          />
                         </InlineGrid>
 
-                        {/* Hidden Cost Detector Duration Profit & Margin Basis */}
-                        <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
-                          <BlockStack gap="200">
-                            <InlineStack align="space-between" blockAlign="center" wrap>
-                              <Text variant="bodyXs" fontWeight="bold" as="span">
-                                Hidden Cost Duration Profit &amp; Margin Basis
+                        <Select
+                          label="Price Rounding Strategy"
+                          options={[
+                            { label: "Psychological Charm Ending ($X.99)", value: "99" },
+                            { label: "High-Value Ending ($X.95)", value: "95" },
+                            { label: "Nearest Whole Dollar ($X.00)", value: "round" },
+                            { label: "Exact Calculated Price", value: "exact" },
+                          ]}
+                          value={roundingStrategyInput}
+                          onChange={(val) => setRoundingStrategyInput(val)}
+                          helpText="Formats recommended prices to match customer expectations"
+                        />
+
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text variant="bodyXs" fontWeight="bold" as="p">
+                              Underlying Fully Loaded Cost Structure:
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              • Base Supplier COGS: ${(parseFloat(selectedProduct.cogs) || 0).toFixed(2)}
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              • Packaging & Labor: ${((parseFloat(selectedProduct.packagingCost) || 1.80) + (parseFloat(selectedProduct.handlingLabor) || 1.20)).toFixed(2)}
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              • Carrier Shipping Gap: ${(parseFloat(selectedProduct.carrierDeficit) || 2.50).toFixed(2)}
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              • Payment Gateway Fees: {((parseFloat(selectedProduct.gatewayRate) || 0.029) * 100).toFixed(1)}% + ${(parseFloat(selectedProduct.gatewayFixed) || 0.30).toFixed(2)}
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              • Ad CAC & Returns: ${((parseFloat(selectedProduct.adSpendPerUnit) || 0) + ((parseFloat(selectedProduct.returnRate) || 0.06) * (parseFloat(selectedProduct.returnCost) || 14.50))).toFixed(2)}
+                            </Text>
+                            <Divider />
+                            <Text variant="bodyXs" as="p">
+                              • Competitor Est. Profit:{" "}
+                              {sim.compPrice > 0 ? (
+                                <>
+                                  <strong>${sim.compNetProfit.toFixed(2)}</strong> ({sim.compMarginPercent.toFixed(1)}% margin)
+                                </>
+                              ) : (
+                                <strong>---</strong>
+                              )}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </BlockStack>
+
+                      {/* Right: Side-by-Side Comparison & Recommendation Card */}
+                      <Box
+                        background={sim.unitProfitLift > 0 ? "bg-surface-success" : "bg-surface-secondary"}
+                        padding="400"
+                        borderRadius="300"
+                        borderWidth="025"
+                        borderColor={sim.unitProfitLift > 0 ? "border-success" : "border-secondary"}
+                      >
+                        <BlockStack gap="300">
+                          <InlineStack align="space-between">
+                            <Text variant="headingSm" as="h4">
+                              Recommended Price &amp; Profit Lift Outcome
+                            </Text>
+                            <Badge tone={sim.unitProfitLift > 0 ? "success" : "info"}>
+                              {sim.unitProfitLift > 0 ? `+${sim.marginLiftPoints}% MARGIN LIFT` : "OPTIMAL"}
+                            </Badge>
+                          </InlineStack>
+
+                          {/* 3-Way Side-by-side comparison: Current Store vs AI Recommended vs Competitor Benchmark */}
+                          <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
+                            {/* Box 1: Current Price */}
+                            <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">CURRENT PRICE</Text>
+                                <Text variant="headingXl" as="p" fontWeight="bold">
+                                  ${sim.currentPrice.toFixed(2)}
+                                </Text>
+                                <Text variant="bodySm" tone={sim.currentNetProfit > 0 ? "subdued" : "critical"} as="p">
+                                  Profit: ${sim.currentNetProfit.toFixed(2)}
+                                </Text>
+                                <Text variant="bodyXs" tone={sim.currentNetProfit > 0 ? "subdued" : "critical"} as="p">
+                                  ({sim.currentMarginPercent}% Margin)
+                                </Text>
+                              </BlockStack>
+                            </Box>
+
+                            {/* Box 2: AI Recommended Price */}
+                            <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-success" borderWidth="050">
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" tone="success" fontWeight="bold" as="span">
+                                  AI RECOMMENDED PRICE
+                                </Text>
+                                <InlineStack gap="100" blockAlign="center" wrap={false}>
+                                  <Text variant="headingXl" as="p" fontWeight="bold" tone="success">
+                                    ${sim.recommendedPrice.toFixed(2)}
+                                  </Text>
+                                  <Tooltip content="Best selling price based on your costs and target margin.">
+                                    <Box as="span">
+                                      <Icon source={InfoIcon} tone="subdued" />
+                                    </Box>
+                                  </Tooltip>
+                                </InlineStack>
+                                <Text variant="bodySm" tone="success" fontWeight="bold" as="p">
+                                  Profit: ${sim.recNetProfit.toFixed(2)}
+                                </Text>
+                                <Text variant="bodyXs" tone="success" as="p">
+                                  ({sim.recMarginPercent}% Margin / AI Target: {sim.targetMargin}%)
+                                </Text>
+                              </BlockStack>
+                            </Box>
+
+                            {/* Box 3: Competitor Benchmark */}
+                            <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-highlight" borderWidth="025">
+                              <BlockStack gap="050">
+                                <InlineStack align="space-between" blockAlign="center" wrap>
+                                  <Text variant="bodyXs" tone="highlight" fontWeight="bold" as="span">COMPETITOR STORE</Text>
+                                  {Array.isArray(selectedProduct.competitors) && selectedProduct.competitors.length > 0 && (
+                                    <Badge tone="magic" size="small">
+                                      {selectedProduct.competitors.length} store{selectedProduct.competitors.length === 1 ? "" : "s"}
+                                    </Badge>
+                                  )}
+                                </InlineStack>
+                                {sim.compPrice > 0 ? (
+                                  <>
+                                    <Text variant="headingXl" as="p" fontWeight="bold" tone="highlight">
+                                      ${sim.compPrice.toFixed(2)}
+                                    </Text>
+                                    <Text variant="bodySm" tone="subdued" as="p">
+                                      Est. Profit: ${sim.compNetProfit.toFixed(2)}
+                                    </Text>
+                                    <Text variant="bodyXs" tone={sim.compMarginPercent >= 15 ? "subdued" : "critical"} as="p">
+                                      ({sim.compMarginPercent.toFixed(1)}% Est. Margin)
+                                    </Text>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Text variant="headingXl" as="p" fontWeight="bold" tone="subdued">
+                                      ---
+                                    </Text>
+                                    <Text variant="bodySm" tone="subdued" as="p">
+                                      Est. Profit: ---
+                                    </Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      (Not set in Calculator / Hidden Cost)
+                                    </Text>
+                                  </>
+                                )}
+                                {Array.isArray(selectedProduct.competitors) && selectedProduct.competitors.length > 0 && (
+                                  <Box paddingBlockStart="100">
+                                    <Select
+                                      label="Select Competitor Store"
+                                      labelHidden
+                                      options={selectedProduct.competitors.map((comp, idx) => ({
+                                        label: `${comp.storeName} - $${Number(comp.salePrice || 0).toFixed(2)}`,
+                                        value: comp.competitorId || `comp-${idx + 1}`,
+                                      }))}
+                                      value={selectedCompetitorId || selectedProduct.competitors[0].competitorId || "comp-1"}
+                                      onChange={(val) => {
+                                        setSelectedCompetitorId(val);
+                                        const match = selectedProduct.competitors.find(
+                                          (c, idx) => (c.competitorId || `comp-${idx + 1}`) === val
+                                        );
+                                        if (match) {
+                                          setCompetitorPriceInput(String(match.salePrice || 0));
+                                          setCompetitorCostInput(String(match.totalDeductions || 0));
+                                        }
+                                      }}
+                                    />
+                                  </Box>
+                                )}
+                              </BlockStack>
+                            </Box>
+                          </InlineGrid>
+
+                          {/* Hidden Cost Detector Duration Profit & Margin Basis */}
+                          <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" wrap>
+                                <Text variant="bodyXs" fontWeight="bold" as="span">
+                                  Hidden Cost Duration Profit &amp; Margin Basis
+                                </Text>
+                                <Badge tone="info">
+                                  {`Duration: ${sim.durationMetrics?.rangeLabel || "Last 30 Days"}`}
+                                </Badge>
+                              </InlineStack>
+                              <InlineGrid columns={{ xs: 2, sm: 4 }} gap="200">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="span">Avg Profit</Text>
+                                  <Text variant="bodySm" fontWeight="semibold" as="span">
+                                    ${(sim.durationMetrics?.avgProfit ?? 0).toFixed(2)}
+                                  </Text>
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="span">Avg Margin</Text>
+                                  <Text variant="bodySm" fontWeight="semibold" as="span">
+                                    {(sim.durationMetrics?.avgMargin ?? 0).toFixed(1)}%
+                                  </Text>
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="span">Margin Trend</Text>
+                                  <Text
+                                    variant="bodySm"
+                                    fontWeight="semibold"
+                                    tone={(sim.durationMetrics?.marginTrend ?? 0) >= 0 ? "success" : "critical"}
+                                    as="span"
+                                  >
+                                    {(sim.durationMetrics?.marginTrend ?? 0) >= 0 ? "+" : ""}
+                                    {(sim.durationMetrics?.marginTrend ?? 0).toFixed(1)}%
+                                  </Text>
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="span">Records</Text>
+                                  <Text variant="bodySm" fontWeight="semibold" as="span">
+                                    {sim.durationMetrics?.recordCount ?? 0} saved
+                                  </Text>
+                                </BlockStack>
+                              </InlineGrid>
+                              <Text variant="bodyXs" tone="subdued" as="p">
+                                {sim.durationAdjustment?.adjustmentReason}
                               </Text>
-                              <Badge tone="info">
-                                {`Duration: ${sim.durationMetrics?.rangeLabel || "Last 30 Days"}`}
-                              </Badge>
-                            </InlineStack>
-                            <InlineGrid columns={{ xs: 2, sm: 4 }} gap="200">
+                            </BlockStack>
+                          </Box>
+
+                          {/* Head-to-Head Comparison vs Competitor */}
+                          <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
+                            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
                               <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="span">Avg Profit</Text>
-                                <Text variant="bodySm" fontWeight="semibold" as="span">
-                                  ${(sim.durationMetrics?.avgProfit ?? 0).toFixed(2)}
+                                <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">PRICE GAP VS COMPETITOR</Text>
+                                {sim.compPrice > 0 ? (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone={sim.priceDiffVsComp <= 0 ? "success" : "critical"}>
+                                      {sim.priceDiffVsComp <= 0
+                                        ? `-$${Math.abs(sim.priceDiffVsComp).toFixed(2)} (${Math.abs(sim.compDeltaPercent).toFixed(1)}% Cheaper)`
+                                        : `+$${sim.priceDiffVsComp.toFixed(2)} (${sim.compDeltaPercent.toFixed(1)}% Higher)`}
+                                    </Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      {sim.priceDiffVsComp <= 0 ? "You undercut competitor" : "Priced above competitor"}
+                                    </Text>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone="subdued">---</Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">No competitor price set</Text>
+                                  </>
+                                )}
+                              </BlockStack>
+
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">PROFIT EDGE / UNIT</Text>
+                                {sim.compPrice > 0 ? (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone={sim.profitDiffVsComp >= 0 ? "success" : "caution"}>
+                                      {sim.profitDiffVsComp >= 0
+                                        ? `+$${sim.profitDiffVsComp.toFixed(2)} More Profit`
+                                        : `-$${Math.abs(sim.profitDiffVsComp).toFixed(2)} Less Profit`}
+                                    </Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Recommended vs competitor return
+                                    </Text>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone="subdued">---</Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">No competitor calculation</Text>
+                                  </>
+                                )}
+                              </BlockStack>
+
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">NET MARGIN SPREAD</Text>
+                                {sim.compPrice > 0 ? (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone={sim.marginDiffVsComp >= 0 ? "success" : "subdued"}>
+                                      {sim.marginDiffVsComp >= 0
+                                        ? `+${sim.marginDiffVsComp.toFixed(1)}% Margin Lead`
+                                        : `${sim.marginDiffVsComp.toFixed(1)}% Margin Gap`}
+                                    </Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      {sim.recMarginPercent}% vs. {sim.compMarginPercent.toFixed(1)}% competitor
+                                    </Text>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Text variant="headingSm" as="p" tone="subdued">---</Text>
+                                    <Text variant="bodyXs" tone="subdued" as="p">No competitor margin set</Text>
+                                  </>
+                                )}
+                              </BlockStack>
+                            </InlineGrid>
+                          </Box>
+
+                          {/* Profit Lift Metrics */}
+                          <Box background="bg-surface" padding="300" borderRadius="200">
+                            <InlineGrid columns={3} gap="200">
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" tone="subdued" as="span">UNIT PROFIT LIFT</Text>
+                                <Text variant="headingMd" as="p" tone={sim.unitProfitLift > 0 ? "success" : "subdued"}>
+                                  {sim.unitProfitLift > 0 ? `+$${sim.unitProfitLift.toFixed(2)}` : "$0.00"}
                                 </Text>
                               </BlockStack>
                               <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="span">Avg Margin</Text>
-                                <Text variant="bodySm" fontWeight="semibold" as="span">
-                                  {(sim.durationMetrics?.avgMargin ?? 0).toFixed(1)}%
+                                <Text variant="bodyXs" tone="subdued" as="span">MONTHLY LIFT (30 units)</Text>
+                                <Text variant="headingMd" as="p" tone={sim.monthlyProfitLift > 0 ? "success" : "subdued"}>
+                                  {sim.monthlyProfitLift > 0 ? `+$${sim.monthlyProfitLift.toFixed(2)}` : "$0.00"}
                                 </Text>
                               </BlockStack>
                               <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="span">Margin Trend</Text>
-                                <Text
-                                  variant="bodySm"
-                                  fontWeight="semibold"
-                                  tone={(sim.durationMetrics?.marginTrend ?? 0) >= 0 ? "success" : "critical"}
-                                  as="span"
-                                >
-                                  {(sim.durationMetrics?.marginTrend ?? 0) >= 0 ? "+" : ""}
-                                  {(sim.durationMetrics?.marginTrend ?? 0).toFixed(1)}%
-                                </Text>
-                              </BlockStack>
-                              <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="span">Records</Text>
-                                <Text variant="bodySm" fontWeight="semibold" as="span">
-                                  {sim.durationMetrics?.recordCount ?? 0} saved
+                                <Text variant="bodyXs" tone="subdued" as="span">ANNUAL POTENTIAL</Text>
+                                <Text variant="headingMd" as="p" tone={sim.annualProfitLift > 0 ? "success" : "subdued"}>
+                                  {sim.annualProfitLift > 0 ? `+$${sim.annualProfitLift.toFixed(2)}` : "$0.00"}
                                 </Text>
                               </BlockStack>
                             </InlineGrid>
-                            <Text variant="bodyXs" tone="subdued" as="p">
-                              {sim.durationAdjustment?.adjustmentReason}
-                            </Text>
-                          </BlockStack>
-                        </Box>
-
-                        {/* Head-to-Head Comparison vs Competitor */}
-                        <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-subdued" borderWidth="025">
-                          <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">PRICE GAP VS COMPETITOR</Text>
-                              {sim.compPrice > 0 ? (
-                                <>
-                                  <Text variant="headingSm" as="p" tone={sim.priceDiffVsComp <= 0 ? "success" : "critical"}>
-                                    {sim.priceDiffVsComp <= 0
-                                      ? `-$${Math.abs(sim.priceDiffVsComp).toFixed(2)} (${Math.abs(sim.compDeltaPercent).toFixed(1)}% Cheaper)`
-                                      : `+$${sim.priceDiffVsComp.toFixed(2)} (${sim.compDeltaPercent.toFixed(1)}% Higher)`}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    {sim.priceDiffVsComp <= 0 ? "You undercut competitor" : "Priced above competitor"}
-                                  </Text>
-                                </>
-                              ) : (
-                                <>
-                                  <Text variant="headingSm" as="p" tone="subdued">---</Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">No competitor price set</Text>
-                                </>
-                              )}
-                            </BlockStack>
-
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">PROFIT EDGE / UNIT</Text>
-                              {sim.compPrice > 0 ? (
-                                <>
-                                  <Text variant="headingSm" as="p" tone={sim.profitDiffVsComp >= 0 ? "success" : "caution"}>
-                                    {sim.profitDiffVsComp >= 0
-                                      ? `+$${sim.profitDiffVsComp.toFixed(2)} More Profit`
-                                      : `-$${Math.abs(sim.profitDiffVsComp).toFixed(2)} Less Profit`}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    Recommended vs competitor return
-                                  </Text>
-                                </>
-                              ) : (
-                                <>
-                                  <Text variant="headingSm" as="p" tone="subdued">---</Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">No competitor calculation</Text>
-                                </>
-                              )}
-                            </BlockStack>
-
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">NET MARGIN SPREAD</Text>
-                              {sim.compPrice > 0 ? (
-                                <>
-                                  <Text variant="headingSm" as="p" tone={sim.marginDiffVsComp >= 0 ? "success" : "subdued"}>
-                                    {sim.marginDiffVsComp >= 0
-                                      ? `+${sim.marginDiffVsComp.toFixed(1)}% Margin Lead`
-                                      : `${sim.marginDiffVsComp.toFixed(1)}% Margin Gap`}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    {sim.recMarginPercent}% vs. {sim.compMarginPercent.toFixed(1)}% competitor
-                                  </Text>
-                                </>
-                              ) : (
-                                <>
-                                  <Text variant="headingSm" as="p" tone="subdued">---</Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">No competitor margin set</Text>
-                                </>
-                              )}
-                            </BlockStack>
-                          </InlineGrid>
-                        </Box>
-
-                        {/* Profit Lift Metrics */}
-                        <Box background="bg-surface" padding="300" borderRadius="200">
-                          <InlineGrid columns={3} gap="200">
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span">UNIT PROFIT LIFT</Text>
-                              <Text variant="headingMd" as="p" tone={sim.unitProfitLift > 0 ? "success" : "subdued"}>
-                                {sim.unitProfitLift > 0 ? `+$${sim.unitProfitLift.toFixed(2)}` : "$0.00"}
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span">MONTHLY LIFT (30 units)</Text>
-                              <Text variant="headingMd" as="p" tone={sim.monthlyProfitLift > 0 ? "success" : "subdued"}>
-                                {sim.monthlyProfitLift > 0 ? `+$${sim.monthlyProfitLift.toFixed(2)}` : "$0.00"}
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050">
-                              <Text variant="bodyXs" tone="subdued" as="span">ANNUAL POTENTIAL</Text>
-                              <Text variant="headingMd" as="p" tone={sim.annualProfitLift > 0 ? "success" : "subdued"}>
-                                {sim.annualProfitLift > 0 ? `+$${sim.annualProfitLift.toFixed(2)}` : "$0.00"}
-                              </Text>
-                            </BlockStack>
-                          </InlineGrid>
-                        </Box>
-
-                        {/* Competitor Positioning Alert */}
-                        {sim.compPrice > 0 && (
-                          <Box
-                            background={sim.marketRisk === "advantage" || sim.marketRisk === "safe" ? "bg-surface-info" : "bg-surface-caution"}
-                            padding="300"
-                            borderRadius="200"
-                          >
-                            <Text variant="bodyXs" as="p">
-                              {sim.marketRisk === "advantage" && (
-                                <strong>✓ Strong Market Advantage: Recommended price (${sim.recommendedPrice.toFixed(2)}) is ${Math.abs(sim.compDelta).toFixed(2)} ({Math.abs(sim.compDeltaPercent).toFixed(1)}%) CHEAPER than competitor benchmark (${sim.compPrice.toFixed(2)}) while achieving your {sim.targetMargin}% margin!</strong>
-                              )}
-                              {sim.marketRisk === "safe" && (
-                                <strong>✓ Market Aligned: Recommended price (${sim.recommendedPrice.toFixed(2)}) closely matches competitor benchmark (${sim.compPrice.toFixed(2)}).</strong>
-                              )}
-                              {sim.marketRisk === "moderate" && (
-                                <span>Slight Premium: Recommended price is {sim.compDeltaPercent.toFixed(1)}% above competitor benchmark. Ensure your product offers superior packaging or faster shipping.</span>
-                              )}
-                              {sim.marketRisk === "risk" && (
-                                <strong>⚠️ Price Resistance Warning: Recommended price (${sim.recommendedPrice.toFixed(2)}) is {sim.compDeltaPercent.toFixed(1)}% above competitor benchmark (${sim.compPrice.toFixed(2)}). Consider lowering supplier COGS or shipping costs rather than pushing price too far above market.</strong>
-                              )}
-                            </Text>
                           </Box>
-                        )}
 
-                        {/* Primary Action Button */}
-                        <InlineStack gap="200">
-                          <Button
-                            variant="primary"
-                            icon={CheckIcon}
-                            onClick={() => handleApplyPriceToShopify(selectedProduct, sim.recommendedPrice)}
-                          >
-                            Apply Recommended Price to Shopify (${sim.recommendedPrice.toFixed(2)})
-                          </Button>
-                        </InlineStack>
-                      </BlockStack>
+                          {/* Competitor Positioning Alert */}
+                          {sim.compPrice > 0 && (
+                            <Box
+                              background={sim.marketRisk === "advantage" || sim.marketRisk === "safe" ? "bg-surface-info" : "bg-surface-caution"}
+                              padding="300"
+                              borderRadius="200"
+                            >
+                              <Text variant="bodyXs" as="p">
+                                {sim.marketRisk === "advantage" && (
+                                  <strong>✓ Strong Market Advantage: Recommended price (${sim.recommendedPrice.toFixed(2)}) is ${Math.abs(sim.compDelta).toFixed(2)} ({Math.abs(sim.compDeltaPercent).toFixed(1)}%) CHEAPER than competitor benchmark (${sim.compPrice.toFixed(2)}) while achieving your {sim.targetMargin}% margin!</strong>
+                                )}
+                                {sim.marketRisk === "safe" && (
+                                  <strong>✓ Market Aligned: Recommended price (${sim.recommendedPrice.toFixed(2)}) closely matches competitor benchmark (${sim.compPrice.toFixed(2)}).</strong>
+                                )}
+                                {sim.marketRisk === "moderate" && (
+                                  <span>Slight Premium: Recommended price is {sim.compDeltaPercent.toFixed(1)}% above competitor benchmark. Ensure your product offers superior packaging or faster shipping.</span>
+                                )}
+                                {sim.marketRisk === "risk" && (
+                                  <strong>⚠️ Price Resistance Warning: Recommended price (${sim.recommendedPrice.toFixed(2)}) is {sim.compDeltaPercent.toFixed(1)}% above competitor benchmark (${sim.compPrice.toFixed(2)}). Consider lowering supplier COGS or shipping costs rather than pushing price too far above market.</strong>
+                                )}
+                              </Text>
+                            </Box>
+                          )}
+
+                          {/* Primary Action Button */}
+                          <InlineStack gap="200">
+                            <Button
+                              variant="primary"
+                              icon={CheckIcon}
+                              onClick={() => handleApplyPriceToShopify(selectedProduct, sim.recommendedPrice)}
+                            >
+                              Apply Recommended Price to Shopify (${sim.recommendedPrice.toFixed(2)})
+                            </Button>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+                    </InlineGrid>
+                  </BlockStack>
+                </Card>
+              </div>
+
+              {/* 5. ALL SAVED PRODUCTS PRICING OPPORTUNITIES MATRIX */}
+              <Card padding="0">
+                <Box padding="400">
+                  <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                    <BlockStack gap="100">
+                      <Text variant="headingMd" as="h3">
+                        All Saved Products Pricing Opportunities Matrix
+                      </Text>
+                      <Text variant="bodySm" tone="subdued" as="p">
+                        Displays only saved products from the AI Profit Calculator ({catalog.length} saved).
+                      </Text>
+                    </BlockStack>
+
+                    <Box width={mdUp ? "auto" : "100%"}>
+                      <InlineStack gap="300" wrap>
+                        <Box minWidth={mdUp ? "220px" : "100%"} maxWidth={mdUp ? "220px" : "100%"}>
+                          <TextField
+                            label="Search SKU or Title"
+                            labelHidden
+                            placeholder="Search saved products..."
+                            value={searchTerm}
+                            onChange={(val) => setSearchTerm(val)}
+                            autoComplete="off"
+                          />
+                        </Box>
+                        <Box minWidth={mdUp ? "180px" : "100%"} maxWidth={mdUp ? "180px" : "100%"}>
+                          <Select
+                            label="Status Filter"
+                            labelHidden
+                            options={[
+                              { label: "All Products", value: "all" },
+                              { label: "Underpriced Only", value: "underpriced" },
+                              { label: "Optimal Margin Only", value: "optimal" },
+                              { label: "Competitor Price Risk", value: "risk" },
+                            ]}
+                            value={statusFilter}
+                            onChange={(val) => setStatusFilter(val)}
+                          />
+                        </Box>
+                      </InlineStack>
                     </Box>
+                  </InlineStack>
+                </Box>
+
+                {catalog.length === 0 ? (
+                  <Box padding="600">
+                    <BlockStack gap="200" inlineAlign="center">
+                      <Text variant="headingSm" tone="subdued" as="h4">
+                        No Saved Products Found in AI Profit Calculator
+                      </Text>
+                      <Text variant="bodySm" tone="subdued" as="p">
+                        Smart Pricing Advisor builds price recommendations on products saved from the AI Profit Calculator. Save a product profile in the AI Profit Calculator first.
+                      </Text>
+                      <Button variant="primary" url="/app">
+                        Go to AI Profit Calculator
+                      </Button>
+                    </BlockStack>
+                  </Box>
+                ) : filteredCatalog.length === 0 ? (
+                  <Box padding="600">
+                    <Text tone="subdued" alignment="center" as="p">
+                      No saved products match the search filter.
+                    </Text>
+                  </Box>
+                ) : mdUp ? (
+                  <IndexTable
+                    resourceName={{ singular: "product", plural: "products" }}
+                    itemCount={filteredCatalog.length}
+                    headings={[
+                      { title: "Product / SKU" },
+                      { title: "Price" },
+                      { title: "Loaded Cost" },
+                      { title: "Current Margin" },
+                      { title: "Target" },
+                      { title: "Rec. Price" },
+                      { title: "Competitor" },
+                      { title: "Unit Lift" },
+                      { title: "Market Position" },
+                      { title: "Status" },
+                      { title: "Action" },
+                    ]}
+                    selectable={false}
+                  >
+                    {rowMarkup}
+                  </IndexTable>
+                ) : (
+                  <Box padding="400" paddingBlockStart="0">
+                    <BlockStack gap="300">
+                      {mobileCardMarkup}
+                    </BlockStack>
+                  </Box>
+                )}
+                <ListPagination
+                  page={catalogPage}
+                  totalPages={catalogTotalPages}
+                  totalItems={catalogTotalItems}
+                  onPageChange={setCatalogPage}
+                />
+              </Card>
+            </BlockStack>
+
+            {/* MODAL 1: STORE-WIDE PRICING RULES SETTINGS */}
+            <Modal
+              open={isSettingsModalOpen}
+              onClose={() => setIsSettingsModalOpen(false)}
+              title="Store-wide Smart Pricing Strategy Settings"
+              primaryAction={{
+                content: "Save Pricing Rules",
+                icon: SaveIcon,
+                onAction: handleSaveStoreDefaults,
+              }}
+              secondaryActions={[
+                {
+                  content: "Cancel",
+                  onAction: () => setIsSettingsModalOpen(false),
+                },
+              ]}
+            >
+              <Modal.Section>
+                <Box paddingInline={{ xs: "300", sm: "0" }}>
+                <BlockStack gap="400">
+                  <Text variant="bodySm" tone="subdued" as="p">
+                    Configure baseline target margins and psychological pricing rules for your store. These rules automatically drive price recommendations across all saved products.
+                  </Text>
+
+                  <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                    <PercentageField
+                      label="Default Target Net Margin (%)"
+                      min={0}
+                      max={100}
+                      value={settingsForm.defaultTargetMarginPercent}
+                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultTargetMarginPercent: val })}
+                      helpText="Standard goal margin across catalog (e.g. 25%)"
+                      autoComplete="off"
+                    />
+                    <PercentageField
+                      label="Minimum Acceptable Margin Floor (%)"
+                      max={100}
+                      value={settingsForm.minimumMarginFloorPercent}
+                      onChange={(val) => setSettingsForm({ ...settingsForm, minimumMarginFloorPercent: val })}
+                      helpText="Margin below which a product is flagged critical"
+                      autoComplete="off"
+                    />
+                    <Select
+                      label="Default Price Rounding Strategy"
+                      options={[
+                        { label: "Psychological Charm Ending ($X.99)", value: "99" },
+                        { label: "High-Value Ending ($X.95)", value: "95" },
+                        { label: "Nearest Whole Dollar ($X.00)", value: "round" },
+                        { label: "Exact Calculated Price", value: "exact" },
+                      ]}
+                      value={settingsForm.roundingStrategy}
+                      onChange={(val) => setSettingsForm({ ...settingsForm, roundingStrategy: val })}
+                      helpText="How recommended prices are formatted"
+                    />
+                    <PercentageField
+                      label="Max Competitor Premium (%)"
+                      min={0}
+                      max={100}
+                      value={settingsForm.maxCompetitorPremiumPercent}
+                      onChange={(val) => setSettingsForm({ ...settingsForm, maxCompetitorPremiumPercent: val })}
+                      helpText="Acceptable price tolerance above competitor benchmark"
+                      autoComplete="off"
+                    />
                   </InlineGrid>
                 </BlockStack>
-              </Card>
-            </div>
-
-            {/* 5. ALL SAVED PRODUCTS PRICING OPPORTUNITIES MATRIX */}
-            <Card padding="0">
-              <Box padding="400">
-                <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                  <BlockStack gap="100">
-                    <Text variant="headingMd" as="h3">
-                      All Saved Products Pricing Opportunities Matrix
-                    </Text>
-                    <Text variant="bodySm" tone="subdued" as="p">
-                      Displays only saved products from the AI Profit Calculator ({catalog.length} saved).
-                    </Text>
-                  </BlockStack>
-
-                  <Box width={mdUp ? "auto" : "100%"}>
-                    <InlineStack gap="300" wrap>
-                      <Box minWidth={mdUp ? "220px" : "100%"} maxWidth={mdUp ? "220px" : "100%"}>
-                        <TextField
-                          label="Search SKU or Title"
-                          labelHidden
-                          placeholder="Search saved products..."
-                          value={searchTerm}
-                          onChange={(val) => setSearchTerm(val)}
-                          autoComplete="off"
-                        />
-                      </Box>
-                      <Box minWidth={mdUp ? "180px" : "100%"} maxWidth={mdUp ? "180px" : "100%"}>
-                        <Select
-                          label="Status Filter"
-                          labelHidden
-                          options={[
-                            { label: "All Products", value: "all" },
-                            { label: "Underpriced Only", value: "underpriced" },
-                            { label: "Optimal Margin Only", value: "optimal" },
-                            { label: "Competitor Price Risk", value: "risk" },
-                          ]}
-                          value={statusFilter}
-                          onChange={(val) => setStatusFilter(val)}
-                        />
-                      </Box>
-                    </InlineStack>
-                  </Box>
-                </InlineStack>
-              </Box>
-
-              {catalog.length === 0 ? (
-                <Box padding="600">
-                  <BlockStack gap="200" inlineAlign="center">
-                    <Text variant="headingSm" tone="subdued" as="h4">
-                      No Saved Products Found in AI Profit Calculator
-                    </Text>
-                    <Text variant="bodySm" tone="subdued" as="p">
-                      Smart Pricing Advisor builds price recommendations on products saved from the AI Profit Calculator. Save a product profile in the AI Profit Calculator first.
-                    </Text>
-                    <Button variant="primary" url="/app">
-                      Go to AI Profit Calculator
-                    </Button>
-                  </BlockStack>
                 </Box>
-              ) : filteredCatalog.length === 0 ? (
-                <Box padding="600">
-                  <Text tone="subdued" alignment="center" as="p">
-                    No saved products match the search filter.
-                  </Text>
-                </Box>
-              ) : mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "product", plural: "products" }}
-                  itemCount={filteredCatalog.length}
-                  headings={[
-                    { title: "Product / SKU" },
-                    { title: "Price" },
-                    { title: "Loaded Cost" },
-                    { title: "Current Margin" },
-                    { title: "Target" },
-                    { title: "Rec. Price" },
-                    { title: "Competitor" },
-                    { title: "Unit Lift" },
-                    { title: "Market Position" },
-                    { title: "Status" },
-                    { title: "Action" },
-                  ]}
-                  selectable={false}
-                >
-                  {rowMarkup}
-                </IndexTable>
-              ) : (
-                <Box padding="400" paddingBlockStart="0">
-                  <BlockStack gap="300">
-                    {mobileCardMarkup}
-                  </BlockStack>
-                </Box>
-              )}
-              <ListPagination
-                page={catalogPage}
-                totalPages={catalogTotalPages}
-                totalItems={catalogTotalItems}
-                onPageChange={setCatalogPage}
-              />
-            </Card>
-          </BlockStack>
+              </Modal.Section>
+            </Modal>
 
-          {/* MODAL 1: STORE-WIDE PRICING RULES SETTINGS */}
-          <Modal
-            open={isSettingsModalOpen}
-            onClose={() => setIsSettingsModalOpen(false)}
-            title="Store-wide Smart Pricing Strategy Settings"
-            primaryAction={{
-              content: "Save Pricing Rules",
-              icon: SaveIcon,
-              onAction: handleSaveStoreDefaults,
-            }}
-            secondaryActions={[
-              {
-                content: "Cancel",
-                onAction: () => setIsSettingsModalOpen(false),
-              },
-            ]}
-          >
-            <Modal.Section>
-              <BlockStack gap="400">
-                <Text variant="bodySm" tone="subdued" as="p">
-                  Configure baseline target margins and psychological pricing rules for your store. These rules automatically drive price recommendations across all saved products.
-                </Text>
-
-                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                  <PercentageField
-                    label="Default Target Net Margin (%)"
-                    min={0}
-                    max={100}
-                    value={settingsForm.defaultTargetMarginPercent}
-                    onChange={(val) => setSettingsForm({ ...settingsForm, defaultTargetMarginPercent: val })}
-                    helpText="Standard goal margin across catalog (e.g. 25%)"
-                    autoComplete="off"
-                  />
-                  <PercentageField
-                    label="Minimum Acceptable Margin Floor (%)"
-                    max={100}
-                    value={settingsForm.minimumMarginFloorPercent}
-                    onChange={(val) => setSettingsForm({ ...settingsForm, minimumMarginFloorPercent: val })}
-                    helpText="Margin below which a product is flagged critical"
-                    autoComplete="off"
-                  />
-                  <Select
-                    label="Default Price Rounding Strategy"
-                    options={[
-                      { label: "Psychological Charm Ending ($X.99)", value: "99" },
-                      { label: "High-Value Ending ($X.95)", value: "95" },
-                      { label: "Nearest Whole Dollar ($X.00)", value: "round" },
-                      { label: "Exact Calculated Price", value: "exact" },
-                    ]}
-                    value={settingsForm.roundingStrategy}
-                    onChange={(val) => setSettingsForm({ ...settingsForm, roundingStrategy: val })}
-                    helpText="How recommended prices are formatted"
-                  />
-                  <PercentageField
-                    label="Max Competitor Premium (%)"
-                    min={0}
-                    max={100}
-                    value={settingsForm.maxCompetitorPremiumPercent}
-                    onChange={(val) => setSettingsForm({ ...settingsForm, maxCompetitorPremiumPercent: val })}
-                    helpText="Acceptable price tolerance above competitor benchmark"
-                    autoComplete="off"
-                  />
-                </InlineGrid>
-              </BlockStack>
-            </Modal.Section>
-          </Modal>
-
-          {/* MODAL 2: COLLECTION & PRODUCT CHOOSER (SAVED PRODUCTS) */}
-          <Modal
-            open={isModalOpen}
-            onClose={() => setIsModalOpen(false)}
-            title={
-              modalStep === "collections"
-                ? "Step 1: Choose Collection"
-                : `Step 2: Choose Product (${chosenCollection?.title || "All"})`
-            }
-            primaryAction={{
-              content: "Close",
-              onAction: () => setIsModalOpen(false),
-            }}
-          >
-            <Modal.Section>
-              {modalStep === "collections" ? (
-                <BlockStack gap="400">
-                  <TextField
-                    label="Search Collections"
-                    value={collectionSearchQuery}
-                    onChange={(val) => setCollectionSearchQuery(val)}
-                    placeholder="Search collection name..."
-                    autoComplete="off"
-                    prefix={<Icon source={SearchIcon} />}
-                  />
-                  <Scrollable shadow>
-                    <BlockStack gap="200">
-                      <Box
-                        padding="300"
-                        borderRadius="200"
-                        background="bg-surface-secondary"
-                        borderWidth="025"
-                        borderColor="border-secondary"
-                      >
-                        <Button
-                          variant="plain"
-                          onClick={() => {
-                            setChosenCollection({ id: "all", title: "All Saved Products" });
-                            setModalStep("products");
-                          }}
-                          textAlign="left"
-                          fullWidth
-                        >
-                          <InlineStack align="space-between" blockAlign="center">
-                            <Text variant="bodyMd" fontWeight="bold" as="span">
-                              All Saved Products
-                            </Text>
-                            <Badge tone="info">{catalog.length} saved</Badge>
-                          </InlineStack>
-                        </Button>
-                      </Box>
-
-                      {modalCollectionsPagination.paginatedItems.map((col) => {
-                        const countInSaved = catalog.filter(
-                          (p) => p.collectionIds && p.collectionIds.includes(col.id)
-                        ).length;
-
-                        return (
-                          <Box
-                            key={col.id}
-                            padding="300"
-                            borderRadius="200"
-                            background="bg-surface"
-                            borderWidth="025"
-                            borderColor="border-secondary"
-                          >
-                            <Button
-                              variant="plain"
-                              onClick={() => {
-                                setChosenCollection(col);
-                                setModalStep("products");
-                              }}
-                              textAlign="left"
-                              fullWidth
-                            >
-                              <InlineStack align="space-between" blockAlign="center">
-                                <Text variant="bodyMd" as="span">
-                                  {col.title}
-                                </Text>
-                                <Badge tone="subdued">{countInSaved} saved</Badge>
-                              </InlineStack>
-                            </Button>
-                          </Box>
-                        );
-                      })}
-                      <ListPagination
-                        page={modalCollectionsPagination.page}
-                        totalPages={modalCollectionsPagination.totalPages}
-                        totalItems={modalCollectionsPagination.totalItems}
-                        onPageChange={modalCollectionsPagination.setPage}
-                      />
-                    </BlockStack>
-                  </Scrollable>
-                </BlockStack>
-              ) : (
-                <BlockStack gap="400">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <Button variant="plain" onClick={() => setModalStep("collections")}>
-                      ← Back to Collections
-                    </Button>
-                    <Badge tone="info">{chosenCollection?.title}</Badge>
-                  </InlineStack>
-
-                  <TextField
-                    label="Search Products"
-                    value={productSearchQuery}
-                    onChange={(val) => setProductSearchQuery(val)}
-                    placeholder="Search by product title or SKU..."
-                    autoComplete="off"
-                    prefix={<Icon source={SearchIcon} />}
-                  />
-
-                  <Scrollable shadow>
-                    {filteredModalProducts.length === 0 ? (
-                      <Box padding="400">
-                        <Text tone="subdued" alignment="center" as="p">
-                          No saved products found in this collection.
-                        </Text>
-                      </Box>
-                    ) : (
+            {/* MODAL 2: COLLECTION & PRODUCT CHOOSER (SAVED PRODUCTS) */}
+            <Modal
+              open={isModalOpen}
+              onClose={() => setIsModalOpen(false)}
+              title={
+                modalStep === "collections"
+                  ? "Step 1: Choose Collection"
+                  : `Step 2: Choose Product (${chosenCollection?.title || "All"})`
+              }
+              primaryAction={{
+                content: "Close",
+                onAction: () => setIsModalOpen(false),
+              }}
+            >
+              <Modal.Section>
+                <Box paddingInline={{ xs: "300", sm: "0" }}>
+                {modalStep === "collections" ? (
+                  <BlockStack gap="400">
+                    <TextField
+                      label="Search Collections"
+                      value={collectionSearchQuery}
+                      onChange={(val) => setCollectionSearchQuery(val)}
+                      placeholder="Search collection name..."
+                      autoComplete="off"
+                      prefix={<Icon source={SearchIcon} />}
+                    />
+                    <Scrollable shadow>
                       <BlockStack gap="200">
-                        {modalProductsPagination.paginatedItems.map((prod) => (
-                          <Box
-                            key={prod.productId}
-                            padding="250"
-                            borderRadius="200"
-                            background={
-                              selectedProduct.productId === prod.productId
-                                ? "bg-surface-selected"
-                                : "bg-surface"
-                            }
-                            borderWidth="025"
-                            borderColor="border-secondary"
+                        <Box
+                          padding="300"
+                          borderRadius="200"
+                          background="bg-surface-secondary"
+                          borderWidth="025"
+                          borderColor="border-secondary"
+                        >
+                          <Button
+                            variant="plain"
+                            onClick={() => {
+                              setChosenCollection({ id: "all", title: "All Saved Products" });
+                              setModalStep("products");
+                            }}
+                            textAlign="left"
+                            fullWidth
                           >
-                            <Button
-                              variant="plain"
-                              onClick={() => {
-                                handleSelectProduct(prod);
-                                setIsModalOpen(false);
-                              }}
-                              textAlign="left"
-                              fullWidth
+                            <InlineStack align="space-between" blockAlign="center">
+                              <Text variant="bodyMd" fontWeight="bold" as="span">
+                                All Saved Products
+                              </Text>
+                              <Badge tone="info">{catalog.length} saved</Badge>
+                            </InlineStack>
+                          </Button>
+                        </Box>
+
+                        {modalCollectionsPagination.paginatedItems.map((col) => {
+                          const countInSaved = catalog.filter(
+                            (p) => p.collectionIds && p.collectionIds.includes(col.id)
+                          ).length;
+
+                          return (
+                            <Box
+                              key={col.id}
+                              padding="300"
+                              borderRadius="200"
+                              background="bg-surface"
+                              borderWidth="025"
+                              borderColor="border-secondary"
                             >
-                              <InlineStack align="space-between" blockAlign="center">
-                                <InlineStack gap="300" blockAlign="center">
-                                  <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
-                                  <BlockStack gap="050">
-                                    <InlineStack gap="150" blockAlign="center" wrap>
-                                      <Text variant="bodyMd" fontWeight="bold" as="span">
-                                        {prod.title}
-                                      </Text>
-                                      {prod.variantTitle && (
-                                        <Badge tone="attention" size="small">
-                                          {prod.variantTitle}
-                                        </Badge>
-                                      )}
-                                    </InlineStack>
-                                    <Text variant="bodyXs" tone="subdued" as="span">
-                                      SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | Margin: {prod.currentMarginPercent}%
-                                    </Text>
-                                  </BlockStack>
+                              <Button
+                                variant="plain"
+                                onClick={() => {
+                                  setChosenCollection(col);
+                                  setModalStep("products");
+                                }}
+                                textAlign="left"
+                                fullWidth
+                              >
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <Text variant="bodyMd" as="span">
+                                    {col.title}
+                                  </Text>
+                                  <Badge tone="subdued">{countInSaved} saved</Badge>
                                 </InlineStack>
-                                <Badge tone={prod.currentMarginPercent < prod.targetMarginPercent ? "critical" : "success"}>
-                                  {prod.currentMarginPercent < prod.targetMarginPercent ? "UNDERPRICED" : "OPTIMAL"}
-                                </Badge>
-                              </InlineStack>
-                            </Button>
-                          </Box>
-                        ))}
+                              </Button>
+                            </Box>
+                          );
+                        })}
                         <ListPagination
-                          page={modalProductsPagination.page}
-                          totalPages={modalProductsPagination.totalPages}
-                          totalItems={modalProductsPagination.totalItems}
-                          onPageChange={modalProductsPagination.setPage}
+                          page={modalCollectionsPagination.page}
+                          totalPages={modalCollectionsPagination.totalPages}
+                          totalItems={modalCollectionsPagination.totalItems}
+                          onPageChange={modalCollectionsPagination.setPage}
                         />
                       </BlockStack>
-                    )}
-                  </Scrollable>
-                </BlockStack>
-              )}
-            </Modal.Section>
-          </Modal>
-        </>
-      )}
+                    </Scrollable>
+                  </BlockStack>
+                ) : (
+                  <BlockStack gap="400">
+                    <InlineStack align="space-between" blockAlign="center">
+                      <Button variant="plain" onClick={() => setModalStep("collections")}>
+                        ← Back to Collections
+                      </Button>
+                      <Badge tone="info">{chosenCollection?.title}</Badge>
+                    </InlineStack>
+
+                    <TextField
+                      label="Search Products"
+                      value={productSearchQuery}
+                      onChange={(val) => setProductSearchQuery(val)}
+                      placeholder="Search by product title or SKU..."
+                      autoComplete="off"
+                      prefix={<Icon source={SearchIcon} />}
+                    />
+
+                    <Scrollable shadow>
+                      {filteredModalProducts.length === 0 ? (
+                        <Box padding="400">
+                          <Text tone="subdued" alignment="center" as="p">
+                            No saved products found in this collection.
+                          </Text>
+                        </Box>
+                      ) : (
+                        <BlockStack gap="200">
+                          {modalProductsPagination.paginatedItems.map((prod) => (
+                            <Box
+                              key={prod.productId}
+                              padding="250"
+                              borderRadius="200"
+                              background={
+                                selectedProduct.productId === prod.productId
+                                  ? "bg-surface-selected"
+                                  : "bg-surface"
+                              }
+                              borderWidth="025"
+                              borderColor="border-secondary"
+                            >
+                              <Button
+                                variant="plain"
+                                onClick={() => {
+                                  handleSelectProduct(prod);
+                                  setIsModalOpen(false);
+                                }}
+                                textAlign="left"
+                                fullWidth
+                              >
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <InlineStack gap="300" blockAlign="center">
+                                    <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text variant="bodyMd" fontWeight="bold" as="span">
+                                          {prod.title}
+                                        </Text>
+                                        {prod.variantTitle && (
+                                          <Badge tone="attention" size="small">
+                                            {prod.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <Text variant="bodyXs" tone="subdued" as="span">
+                                        SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | Margin: {prod.currentMarginPercent}%
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineStack>
+                                  <Badge tone={prod.currentMarginPercent < prod.targetMarginPercent ? "critical" : "success"}>
+                                    {prod.currentMarginPercent < prod.targetMarginPercent ? "UNDERPRICED" : "OPTIMAL"}
+                                  </Badge>
+                                </InlineStack>
+                              </Button>
+                            </Box>
+                          ))}
+                          <ListPagination
+                            page={modalProductsPagination.page}
+                            totalPages={modalProductsPagination.totalPages}
+                            totalItems={modalProductsPagination.totalItems}
+                            onPageChange={modalProductsPagination.setPage}
+                          />
+                        </BlockStack>
+                      )}
+                    </Scrollable>
+                  </BlockStack>
+                )}
+                </Box>
+              </Modal.Section>
+            </Modal>
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

@@ -171,91 +171,6 @@ export default function AutomatedProfitReportsPage() {
   const [cadence, setCadence] = useState("weekly");
   const [activeModalStatement, setActiveModalStatement] = useState(false);
 
-  // Baseline demo catalog
-  const defaultDemoProducts = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        vendor: "Shenzhen PowerTech Co.",
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        cogs: 22.0,
-        shippingCost: 6.5,
-        adSpendPerUnit: 18.0,
-        returnLoss: 0.75,
-        monthlyVolume: 260,
-      },
-      {
-        productId: "demo-2",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        vendor: "Dongguan Opto Electronics",
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        cogs: 28.0,
-        shippingCost: 8.5,
-        adSpendPerUnit: 14.0,
-        returnLoss: 1.2,
-        monthlyVolume: 80,
-      },
-      {
-        productId: "demo-3",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        vendor: "Hangzhou Craftsmen Ltd.",
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        cogs: 12.0,
-        shippingCost: 6.2,
-        adSpendPerUnit: 8.0,
-        returnLoss: 0.3,
-        monthlyVolume: 120,
-      },
-      {
-        productId: "demo-4",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        vendor: "Suzhou Precision Metals",
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        cogs: 18.5,
-        shippingCost: 5.5,
-        adSpendPerUnit: 7.2,
-        returnLoss: 0.24,
-        monthlyVolume: 155,
-      },
-      {
-        productId: "demo-5",
-        title: "Mechanical Ergonomic Split Keyboard",
-        sku: "KEY-MECH-01",
-        vendor: "KeyPro Technology Co.",
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        cogs: 42.0,
-        shippingCost: 8.5,
-        adSpendPerUnit: 14.5,
-        returnLoss: 0.45,
-        monthlyVolume: 140,
-      },
-      {
-        productId: "demo-6",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        vendor: "Shenzhen Wire & Cable",
-        imageUrl: "",
-        salePrice: 24.99,
-        cogs: 6.8,
-        shippingCost: 3.8,
-        adSpendPerUnit: 4.8,
-        returnLoss: 0.12,
-        monthlyVolume: 200,
-      },
-    ],
-    []
-  );
-
   // Raw Products List
   const rawProducts = useMemo(() => {
     let list = [];
@@ -295,12 +210,10 @@ export default function AutomatedProfitReportsPage() {
           competitors: compsList,
         };
       });
-    } else {
-      list = defaultDemoProducts;
     }
 
     return list;
-  }, [mongoProfiles, shopifyProducts, defaultDemoProducts]);
+  }, [mongoProfiles, shopifyProducts]);
 
   // Compile Period Report Math (Doc Section 3 Waterfall)
   const reportData = useMemo(() => {
@@ -329,7 +242,7 @@ export default function AutomatedProfitReportsPage() {
             const compUnits = Number(comp.monthlyUnits || p.monthlyVolume || 100);
             return {
               productId: `${p.productId}::${comp.competitorId || `comp-${cIdx + 1}`}`,
-              title: `${comp.storeName || "Competitor"} — ${comp.title || p.title}`,
+              title: `${comp.storeName || "Competitor"} ${comp.title || p.title}`,
               sku: p.sku,
               vendor: comp.storeName || "Competitor Store",
               imageUrl: comp.imageUrl || p.imageUrl,
@@ -577,486 +490,490 @@ export default function AutomatedProfitReportsPage() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Automated Profit Reports..."
-          description="Reconciling daily, weekly, and monthly profit statements across all cost items."
-        />
-      ) : (
-        <>
-          <BlockStack gap="400">
-            {/* Cadence Switcher Toolbar */}
-            <Card>
-              <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                <InlineStack gap="200" blockAlign="center" align="start" wrap>
-                  <Icon source={ChartDonutIcon} tone="primary" />
-                  <Text as="h3" variant="headingMd" fontWeight="bold">
-                    {reportData.periodTitle}
-                  </Text>
-                  <Badge tone="info">{reportData.dateStr}</Badge>
-                </InlineStack>
-
-                <InlineStack gap="150" blockAlign="center" wrap>
-                  <Button
-                    size="slim"
-                    icon={CalendarIcon}
-                    variant={cadence === "daily" ? "primary" : "secondary"}
-                    onClick={() => setCadence("daily")}
-                  >
-                    Daily Flash
-                  </Button>
-                  <Button
-                    size="slim"
-                    icon={ChartVerticalIcon}
-                    variant={cadence === "weekly" ? "primary" : "secondary"}
-                    onClick={() => setCadence("weekly")}
-                  >
-                    Weekly Brief
-                  </Button>
-                  <Button
-                    size="slim"
-                    icon={PageIcon}
-                    variant={cadence === "monthly" ? "primary" : "secondary"}
-                    onClick={() => setCadence("monthly")}
-                  >
-                    Monthly Statement
-                  </Button>
-                </InlineStack>
-              </InlineStack>
-            </Card>
-
-            {/* Top 4 Executive KPI Cards */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Automated Profit Reports..."
+            description="Reconciling daily, weekly, and monthly profit statements across all cost items."
+          />
+        ) : (
+          <>
+            <BlockStack gap="400">
+              {/* Cadence Switcher Toolbar */}
               <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Net Take-Home Cash Profit
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold" tone="success">
-                    ${reportData.summary.netProfitTakeHome.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                  </Text>
-                  <InlineStack gap="100" align="start">
-                    <Text as="span" variant="bodySm" tone="success" fontWeight="semibold">
-                      {reportData.summary.netProfitMargin}% Net Margin
-                    </Text>
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      (+{reportData.summary.profitChangePercent}% growth)
-                    </Text>
-                  </InlineStack>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Net Sales Revenue
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold">
-                    ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    Gross: ${reportData.summary.totalGrossRevenue.toLocaleString()} (-${reportData.summary.totalDiscounts.toLocaleString()} discounts)
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Total Operating Deductions
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
-                    -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    COGS, freight, gateway, ads & returns
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text as="h3" variant="headingSm" tone="subdued">
-                    Period Unit Velocity
-                  </Text>
-                  <Text as="p" variant="headingLg" fontWeight="bold">
-                    {reportData.summary.totalUnitsSold.toLocaleString()} Units
-                  </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    ~${(reportData.summary.netProfitTakeHome / Math.max(1, reportData.summary.totalUnitsSold)).toFixed(2)} profit / unit
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* Dual-Tab Navigation: Store Reports vs Benchmark */}
-            <Card padding="0">
-              <Tabs tabs={tabs} selected={selectedTab} onSelect={(index) => setSelectedTab(index)} fitted />
-            </Card>
-
-            {/* Section 3 Reconciliation Table (Where the Profit Actually Goes) */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center">
-                  <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
-                    <Icon source={AdjustIcon} tone="base" />
+                <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                  <InlineStack gap="200" blockAlign="center" align="start" wrap>
+                    <Icon source={ChartDonutIcon} tone="primary" />
                     <Text as="h3" variant="headingMd" fontWeight="bold">
-                      Period Cost Waterfall Reconciliation (Doc Section 3 P&L)
+                      {reportData.periodTitle}
                     </Text>
+                    <Badge tone="info">{reportData.dateStr}</Badge>
                   </InlineStack>
-                  <Button size="slim" onClick={() => setActiveModalStatement(true)}>
-                    View Full Audit Modal
-                  </Button>
+
+                  <InlineStack gap="150" blockAlign="center" wrap>
+                    <Button
+                      size="slim"
+                      icon={CalendarIcon}
+                      variant={cadence === "daily" ? "primary" : "secondary"}
+                      onClick={() => setCadence("daily")}
+                    >
+                      Daily Flash
+                    </Button>
+                    <Button
+                      size="slim"
+                      icon={ChartVerticalIcon}
+                      variant={cadence === "weekly" ? "primary" : "secondary"}
+                      onClick={() => setCadence("weekly")}
+                    >
+                      Weekly Brief
+                    </Button>
+                    <Button
+                      size="slim"
+                      icon={PageIcon}
+                      variant={cadence === "monthly" ? "primary" : "secondary"}
+                      onClick={() => setCadence("monthly")}
+                    >
+                      Monthly Statement
+                    </Button>
+                  </InlineStack>
                 </InlineStack>
+              </Card>
 
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Complete accounting reconciliation of all revenue deductions for the {reportData.cadence} period, proving true take-home earnings.
-                </Text>
-
-                <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                  <BlockStack gap="150">
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm" fontWeight="bold">Statement Line Item</Text>
-                      <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Period Amount</Text>
-                      <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">% of Net Sales</Text>
-                    </InlineGrid>
-                    <Divider />
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">1. Gross Retail Orders</Text>
-                      <Text as="span" variant="bodySm" alignment="end">${reportData.summary.totalGrossRevenue.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">—</Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">2. Surrendered Discounts & Promotions</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalDiscounts.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">
-                        {((reportData.summary.totalDiscounts / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm" fontWeight="bold">3. Net Sales Revenue</Text>
-                      <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">${reportData.summary.netRevenue.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">100.0%</Text>
-                    </InlineGrid>
-                    <Divider />
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">4. Wholesale COGS (Product Cost)</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalCogs.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                        {((reportData.summary.totalCogs / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">5. Carrier Shipping & Packaging</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalShipping.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                        {((reportData.summary.totalShipping / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">6. Payment Processing Fees (2.9% + $0.30)</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalGateway.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                        {((reportData.summary.totalGateway / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">7. Advertising Spend (Blended CAC)</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalAdSpend.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                        {((reportData.summary.totalAdSpend / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodySm">8. Amortized Return & Damage Allowance (5%)</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalReturnLoss.toLocaleString()}</Text>
-                      <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                        {((reportData.summary.totalReturnLoss / reportData.summary.netRevenue) * 100).toFixed(1)}%
-                      </Text>
-                    </InlineGrid>
-                    <Divider />
-
-                    <InlineGrid columns={3} gap="200">
-                      <Text as="span" variant="bodyMd" fontWeight="bold">True Net Take-Home Cash Profit</Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold" tone="success" alignment="end">
-                        ${reportData.summary.netProfitTakeHome.toLocaleString()}
-                      </Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold" tone="success" alignment="end">
+              {/* Top 4 Executive KPI Cards */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Net Take-Home Cash Profit
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone="success">
+                      ${reportData.summary.netProfitTakeHome.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </Text>
+                    <InlineStack gap="100" align="start">
+                      <Text as="span" variant="bodySm" tone="success" fontWeight="semibold">
                         {reportData.summary.netProfitMargin}% Net Margin
                       </Text>
-                    </InlineGrid>
-                  </BlockStack>
-                </Box>
-              </BlockStack>
-            </Card>
-
-            {/* Top Profit Drivers vs Margin Bleeders Leaderboard */}
-            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="400">
-              {/* Top Profit Drivers */}
-              <Card>
-                <BlockStack gap="200">
-                  <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                    <Box minWidth="20px">
-                      <Icon source={StarIcon} tone="base" />
-                    </Box>
-                    <Text as="h3" variant="headingSm" fontWeight="bold">
-                      Top Profit Contributors (Star Drivers)
-                    </Text>
-                  </InlineStack>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    Products generating the highest absolute net cash profit this period.
-                  </Text>
-
-                  <BlockStack gap="150">
-                    {reportData.topProfitDrivers.map((p, idx) => (
-                      <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodySm" fontWeight="bold">
-                              {p.title}
-                            </Text>
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
-                            </Text>
-                          </BlockStack>
-                          <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                            +${p.netProfitTakeHome.toLocaleString()}
-                          </Text>
-                        </InlineStack>
-                      </Box>
-                    ))}
-                  </BlockStack>
-                </BlockStack>
-              </Card>
-
-              {/* Margin Bleeders */}
-              <Card>
-                <BlockStack gap="200">
-                  <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                    <Box minWidth="20px">
-                      <Icon source={AlertTriangleIcon} tone="base" />
-                    </Box>
-                    <Text as="h3" variant="headingSm" fontWeight="bold">
-                      Lowest Margin Yields (Profit Bleeders)
-                    </Text>
-                  </InlineStack>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    Products dragging down catalog margins due to high COGS or ad spend.
-                  </Text>
-
-                  <BlockStack gap="150">
-                    {reportData.marginBleeders.map((p, idx) => (
-                      <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodySm" fontWeight="bold">
-                              {p.title}
-                            </Text>
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
-                            </Text>
-                          </BlockStack>
-                          <Button
-                            size="slim"
-                            tone="critical"
-                            onClick={() => navigate("/app/smart-pricing-advisor")}
-                          >
-                            Reprice SKU
-                          </Button>
-                        </InlineStack>
-                      </Box>
-                    ))}
-                  </BlockStack>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* All-Competitors Profit & Pricing Recommendations */}
-            {Array.isArray(reportData.competitorRecommendations) &&
-              reportData.competitorRecommendations.length > 0 && (
-                <Card>
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center" wrap>
-                      <BlockStack gap="050">
-                        <Text as="h3" variant="headingMd" fontWeight="bold">
-                          Competitor-Aware Profit Recommendations (All Competitors)
-                        </Text>
-                        <Text as="p" variant="bodySm" tone="subdued">
-                          Actionable pricing and margin recommendations synthesized across all saved competitor stores for each product.
-                        </Text>
-                      </BlockStack>
-                      <Badge tone="magic">
-                        {reportData.competitorRecommendations.length} benchmarked product{reportData.competitorRecommendations.length === 1 ? "" : "s"}
-                      </Badge>
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        (+{reportData.summary.profitChangePercent}% growth)
+                      </Text>
                     </InlineStack>
+                  </BlockStack>
+                </Card>
 
-                    <Divider />
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Net Sales Revenue
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold">
+                      ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      Gross: ${reportData.summary.totalGrossRevenue.toLocaleString()} (-${reportData.summary.totalDiscounts.toLocaleString()} discounts)
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-                    <BlockStack gap="300">
-                      {reportData.competitorRecommendations.map((rec) => (
-                        <Box
-                          key={`report-comp-rec-${rec.productId}`}
-                          padding="300"
-                          background="bg-surface-secondary"
-                          borderRadius="200"
-                        >
-                          <BlockStack gap="200">
-                            <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                              <InlineStack gap="200" blockAlign="center" wrap>
-                                <Text as="span" variant="bodyMd" fontWeight="bold">
-                                  {rec.title}
-                                </Text>
-                                <Badge tone={rec.actionTone}>{rec.actionLabel}</Badge>
-                              </InlineStack>
-                              <Button
-                                size="slim"
-                                onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(rec.sku || "")}`)}
-                              >
-                                Optimize in Pricing Advisor
-                              </Button>
-                            </InlineStack>
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Total Operating Deductions
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
+                      -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      COGS, freight, gateway, ads & returns
+                    </Text>
+                  </BlockStack>
+                </Card>
 
-                            <Text as="p" variant="bodySm">
-                              {rec.recommendation}
+                <Card>
+                  <BlockStack gap="100">
+                    <Text as="h3" variant="headingSm" tone="subdued">
+                      Period Unit Velocity
+                    </Text>
+                    <Text as="p" variant="headingLg" fontWeight="bold">
+                      {reportData.summary.totalUnitsSold.toLocaleString()} Units
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      ~${(reportData.summary.netProfitTakeHome / Math.max(1, reportData.summary.totalUnitsSold)).toFixed(2)} profit / unit
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* Dual-Tab Navigation: Store Reports vs Benchmark */}
+              <Card padding="0">
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={(index) => setSelectedTab(index)} fitted />
+              </Card>
+
+              {/* Section 3 Reconciliation Table (Where the Profit Actually Goes) */}
+              <Card>
+                <BlockStack gap="300">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
+                      <Icon source={AdjustIcon} tone="base" />
+                      <Text as="h3" variant="headingMd" fontWeight="bold">
+                        Period Cost Waterfall Reconciliation (Doc Section 3 P&L)
+                      </Text>
+                    </InlineStack>
+                    <Button size="slim" onClick={() => setActiveModalStatement(true)}>
+                      View Full Audit Modal
+                    </Button>
+                  </InlineStack>
+
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Complete accounting reconciliation of all revenue deductions for the {reportData.cadence} period, proving true take-home earnings.
+                  </Text>
+
+                  <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                    <BlockStack gap="150">
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm" fontWeight="bold">Statement Line Item</Text>
+                        <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Period Amount</Text>
+                        <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">% of Net Sales</Text>
+                      </InlineGrid>
+                      <Divider />
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">1. Gross Retail Orders</Text>
+                        <Text as="span" variant="bodySm" alignment="end">${reportData.summary.totalGrossRevenue.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">-</Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">2. Surrendered Discounts & Promotions</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalDiscounts.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">
+                          {((reportData.summary.totalDiscounts / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm" fontWeight="bold">3. Net Sales Revenue</Text>
+                        <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">${reportData.summary.netRevenue.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">100.0%</Text>
+                      </InlineGrid>
+                      <Divider />
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">4. Wholesale COGS (Product Cost)</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalCogs.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">
+                          {((reportData.summary.totalCogs / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">5. Carrier Shipping & Packaging</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalShipping.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">
+                          {((reportData.summary.totalShipping / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">6. Payment Processing Fees (2.9% + $0.30)</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalGateway.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">
+                          {((reportData.summary.totalGateway / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">7. Advertising Spend (Blended CAC)</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalAdSpend.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">
+                          {((reportData.summary.totalAdSpend / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodySm">8. Amortized Return & Damage Allowance (5%)</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalReturnLoss.toLocaleString()}</Text>
+                        <Text as="span" variant="bodySm" alignment="end" tone="subdued">
+                          {((reportData.summary.totalReturnLoss / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                        </Text>
+                      </InlineGrid>
+                      <Divider />
+
+                      <InlineGrid columns={3} gap="200">
+                        <Text as="span" variant="bodyMd" fontWeight="bold">True Net Take-Home Cash Profit</Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="success" alignment="end">
+                          ${reportData.summary.netProfitTakeHome.toLocaleString()}
+                        </Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="success" alignment="end">
+                          {reportData.summary.netProfitMargin}% Net Margin
+                        </Text>
+                      </InlineGrid>
+                    </BlockStack>
+                  </Box>
+                </BlockStack>
+              </Card>
+
+              {/* Top Profit Drivers vs Margin Bleeders Leaderboard */}
+              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="400">
+                {/* Top Profit Drivers */}
+                <Card>
+                  <BlockStack gap="200">
+                    <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                      <Box minWidth="20px">
+                        <Icon source={StarIcon} tone="base" />
+                      </Box>
+                      <Text as="h3" variant="headingSm" fontWeight="bold">
+                        Top Profit Contributors (Star Drivers)
+                      </Text>
+                    </InlineStack>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Products generating the highest absolute net cash profit this period.
+                    </Text>
+
+                    <BlockStack gap="150">
+                      {reportData.topProfitDrivers.map((p, idx) => (
+                        <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodySm" fontWeight="bold">
+                                {p.title}
+                              </Text>
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
+                              </Text>
+                            </BlockStack>
+                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                              +${p.netProfitTakeHome.toLocaleString()}
                             </Text>
-
-                            <InlineStack gap="200" wrap>
-                              <Box padding="150" background="bg-surface" borderRadius="150" borderWidth="025" borderColor="border">
-                                <Text as="span" variant="bodyXs">
-                                  <strong>Your Store:</strong> ${rec.ownPrice.toFixed(2)} • Profit ${rec.ownUnitProfit.toFixed(2)} ({rec.ownMargin}%)
-                                </Text>
-                              </Box>
-                              {rec.competitors.map((comp, cIdx) => (
-                                <Box
-                                  key={comp.competitorId || `rep-comp-${cIdx}`}
-                                  padding="150"
-                                  background="bg-surface"
-                                  borderRadius="150"
-                                  borderWidth="025"
-                                  borderColor="border-subdued"
-                                >
-                                  <Text as="span" variant="bodyXs">
-                                    <strong>{comp.storeName}:</strong> ${comp.salePrice.toFixed(2)} • Profit ${comp.netProfit.toFixed(2)} ({comp.netMarginPercent}%)
-                                  </Text>
-                                </Box>
-                              ))}
-                            </InlineStack>
-                          </BlockStack>
+                          </InlineStack>
                         </Box>
                       ))}
                     </BlockStack>
                   </BlockStack>
                 </Card>
-              )}
 
-            {/* Automated Standing Schedule Settings */}
-            <Card>
-              <BlockStack gap="300">
-                <InlineStack align="space-between" blockAlign="center">
-                  <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
-                    <Icon source={LightbulbIcon} tone="primary" />
-                    <Text as="h3" variant="headingMd" fontWeight="bold">
-                      Automated Report Delivery Schedule (Doc Section 2.D)
-                    </Text>
-                  </InlineStack>
-                  <Badge tone="success">Active Delivery</Badge>
-                </InlineStack>
-
-                <Divider />
-
-                <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                  <BlockStack gap="100">
+                {/* Margin Bleeders */}
+                <Card>
+                  <BlockStack gap="200">
                     <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
                       <Box minWidth="20px">
-                        <Icon source={CalendarIcon} tone="base" />
+                        <Icon source={AlertTriangleIcon} tone="base" />
                       </Box>
-                      <Text as="h4" variant="headingSm" fontWeight="bold">
-                        Daily Flash (8:00 AM)
+                      <Text as="h3" variant="headingSm" fontWeight="bold">
+                        Lowest Margin Yields (Profit Bleeders)
                       </Text>
                     </InlineStack>
                     <Text as="p" variant="bodySm" tone="subdued">
-                      Sends yesterday&apos;s order net take-home and flags any sudden fee surges or single-day margin dips below 10%.
+                      Products dragging down catalog margins due to high COGS or ad spend.
                     </Text>
+
+                    <BlockStack gap="150">
+                      {reportData.marginBleeders.map((p, idx) => (
+                        <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodySm" fontWeight="bold">
+                                {p.title}
+                              </Text>
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
+                              </Text>
+                            </BlockStack>
+                            <Button
+                              size="slim"
+                              tone="critical"
+                              onClick={() => navigate("/app/smart-pricing-advisor")}
+                            >
+                              Reprice SKU
+                            </Button>
+                          </InlineStack>
+                        </Box>
+                      ))}
+                    </BlockStack>
                   </BlockStack>
+                </Card>
+              </InlineGrid>
 
-                  <BlockStack gap="100">
-                    <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={ChartVerticalIcon} tone="base" />
-                      </Box>
-                      <Text as="h4" variant="headingSm" fontWeight="bold">
-                        Weekly Brief (Mondays)
-                      </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Delivers Week-over-Week profit trajectory, top driver leaderboard, and audits actions taken from AI Recommendations.
-                    </Text>
-                  </BlockStack>
+              {/* All-Competitors Profit & Pricing Recommendations */}
+              {Array.isArray(reportData.competitorRecommendations) &&
+                reportData.competitorRecommendations.length > 0 && (
+                  <Card>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <BlockStack gap="050">
+                          <Text as="h3" variant="headingMd" fontWeight="bold">
+                            Competitor-Aware Profit Recommendations (All Competitors)
+                          </Text>
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            Actionable pricing and margin recommendations synthesized across all saved competitor stores for each product.
+                          </Text>
+                        </BlockStack>
+                        <Badge tone="magic">
+                          {reportData.competitorRecommendations.length} benchmarked product{reportData.competitorRecommendations.length === 1 ? "" : "s"}
+                        </Badge>
+                      </InlineStack>
 
-                  <BlockStack gap="100">
-                    <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={PageIcon} tone="base" />
-                      </Box>
-                      <Text as="h4" variant="headingSm" fontWeight="bold">
-                        Monthly P&L (1st of Month)
-                      </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Formal financial statement with full 6-item cost waterfall reconciliation for store owners, accountants, and CFOs.
-                    </Text>
-                  </BlockStack>
-                </InlineGrid>
-              </BlockStack>
-            </Card>
+                      <Divider />
 
-          </BlockStack>
+                      <BlockStack gap="300">
+                        {reportData.competitorRecommendations.map((rec) => (
+                          <Box
+                            key={`report-comp-rec-${rec.productId}`}
+                            padding="300"
+                            background="bg-surface-secondary"
+                            borderRadius="200"
+                          >
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                                <InlineStack gap="200" blockAlign="center" wrap>
+                                  <Text as="span" variant="bodyMd" fontWeight="bold">
+                                    {rec.title}
+                                  </Text>
+                                  <Badge tone={rec.actionTone}>{rec.actionLabel}</Badge>
+                                </InlineStack>
+                                <Button
+                                  size="slim"
+                                  onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(rec.sku || "")}`)}
+                                >
+                                  Optimize in Pricing Advisor
+                                </Button>
+                              </InlineStack>
 
-          {/* Full Statement Audit Modal */}
-          {activeModalStatement && (
-            <Modal
-              open={activeModalStatement}
-              onClose={() => setActiveModalStatement(false)}
-              title={`Financial Profit Statement: ${reportData.periodTitle}`}
-              primaryAction={{
-                content: "Close Statement",
-                onAction: () => setActiveModalStatement(false),
-              }}
-            >
-              <Modal.Section>
+                              <Text as="p" variant="bodySm">
+                                {rec.recommendation}
+                              </Text>
+
+                              <InlineStack gap="200" wrap>
+                                <Box padding="150" background="bg-surface" borderRadius="150" borderWidth="025" borderColor="border">
+                                  <Text as="span" variant="bodyXs">
+                                    <strong>Your Store:</strong> ${rec.ownPrice.toFixed(2)} • Profit ${rec.ownUnitProfit.toFixed(2)} ({rec.ownMargin}%)
+                                  </Text>
+                                </Box>
+                                {rec.competitors.map((comp, cIdx) => (
+                                  <Box
+                                    key={comp.competitorId || `rep-comp-${cIdx}`}
+                                    padding="150"
+                                    background="bg-surface"
+                                    borderRadius="150"
+                                    borderWidth="025"
+                                    borderColor="border-subdued"
+                                  >
+                                    <Text as="span" variant="bodyXs">
+                                      <strong>{comp.storeName}:</strong> ${comp.salePrice.toFixed(2)} • Profit ${comp.netProfit.toFixed(2)} ({comp.netMarginPercent}%)
+                                    </Text>
+                                  </Box>
+                                ))}
+                              </InlineStack>
+                            </BlockStack>
+                          </Box>
+                        ))}
+                      </BlockStack>
+                    </BlockStack>
+                  </Card>
+                )}
+
+              {/* Automated Standing Schedule Settings */}
+              <Card>
                 <BlockStack gap="300">
-                  <Banner status="success">
-                    <p>
-                      <strong>Statement Status: Reconciled.</strong> Total Net Cash Take-Home for this period is <strong>${reportData.summary.netProfitTakeHome.toLocaleString()}</strong> ({reportData.summary.netProfitMargin}% net profit margin).
-                    </p>
-                  </Banner>
+                  <InlineStack align="space-between" blockAlign="center">
+                    <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
+                      <Icon source={LightbulbIcon} tone="primary" />
+                      <Text as="h3" variant="headingMd" fontWeight="bold">
+                        Automated Report Delivery Schedule (Doc Section 2.D)
+                      </Text>
+                    </InlineStack>
+                    <Badge tone="success">Active Delivery</Badge>
+                  </InlineStack>
 
-                  <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                    <InlineGrid columns={2} gap="200">
-                      <BlockStack gap="050">
-                        <Text as="span" variant="bodySm" tone="subdued">Period Units Sold:</Text>
-                        <Text as="span" variant="bodyMd" fontWeight="bold">{reportData.summary.totalUnitsSold.toLocaleString()} units</Text>
-                      </BlockStack>
-                      <BlockStack gap="050">
-                        <Text as="span" variant="bodySm" tone="subdued">Period Loaded Deductions:</Text>
-                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">-${reportData.summary.totalLoadedCosts.toLocaleString()}</Text>
-                      </BlockStack>
-                    </InlineGrid>
-                  </Box>
+                  <Divider />
+
+                  <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                    <BlockStack gap="100">
+                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                        <Box minWidth="20px">
+                          <Icon source={CalendarIcon} tone="base" />
+                        </Box>
+                        <Text as="h4" variant="headingSm" fontWeight="bold">
+                          Daily Flash (8:00 AM)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Sends yesterday&apos;s order net take-home and flags any sudden fee surges or single-day margin dips below 10%.
+                      </Text>
+                    </BlockStack>
+
+                    <BlockStack gap="100">
+                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                        <Box minWidth="20px">
+                          <Icon source={ChartVerticalIcon} tone="base" />
+                        </Box>
+                        <Text as="h4" variant="headingSm" fontWeight="bold">
+                          Weekly Brief (Mondays)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Delivers Week-over-Week profit trajectory, top driver leaderboard, and audits actions taken from AI Recommendations.
+                      </Text>
+                    </BlockStack>
+
+                    <BlockStack gap="100">
+                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                        <Box minWidth="20px">
+                          <Icon source={PageIcon} tone="base" />
+                        </Box>
+                        <Text as="h4" variant="headingSm" fontWeight="bold">
+                          Monthly P&L (1st of Month)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Formal financial statement with full 6-item cost waterfall reconciliation for store owners, accountants, and CFOs.
+                      </Text>
+                    </BlockStack>
+                  </InlineGrid>
                 </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </>
-      )}
+              </Card>
+
+            </BlockStack>
+
+            {/* Full Statement Audit Modal */}
+            {activeModalStatement && (
+              <Modal
+                open={activeModalStatement}
+                onClose={() => setActiveModalStatement(false)}
+                title={`Financial Profit Statement: ${reportData.periodTitle}`}
+                primaryAction={{
+                  content: "Close Statement",
+                  onAction: () => setActiveModalStatement(false),
+                }}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                    <BlockStack gap="300">
+                      <Banner status="success">
+                        <p>
+                          <strong>Statement Status: Reconciled.</strong> Total Net Cash Take-Home for this period is <strong>${reportData.summary.netProfitTakeHome.toLocaleString()}</strong> ({reportData.summary.netProfitMargin}% net profit margin).
+                        </p>
+                      </Banner>
+
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <InlineGrid columns={2} gap="200">
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm" tone="subdued">Period Units Sold:</Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold">{reportData.summary.totalUnitsSold.toLocaleString()} units</Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm" tone="subdued">Period Loaded Deductions:</Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">-${reportData.summary.totalLoadedCosts.toLocaleString()}</Text>
+                          </BlockStack>
+                        </InlineGrid>
+                      </Box>
+                    </BlockStack>
+                  </Box>
+                </Modal.Section>
+              </Modal>
+            )}
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

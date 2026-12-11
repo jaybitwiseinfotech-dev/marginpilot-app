@@ -3,90 +3,6 @@ const CompetitorTracker = require("../models/CompetitorTracker");
 const BusinessRecommendationState = require("../models/BusinessRecommendationState");
 const { generateBusinessRecommendations } = require("../services/businessRecommendationsService");
 
-// Default demo product catalog with full 5-pillar signals (Profit, Cost, Pricing, Competitor, Forecasting)
-const DEMO_RECOMMENDATION_PRODUCTS = [
-  {
-    productId: "demo-1",
-    title: "Ultra-Fast USB-C GaN Charger 100W",
-    sku: "CHG-100W",
-    category: "Electronics",
-    vendor: "Shenzhen PowerTech Co.",
-    imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-    salePrice: 69.99,
-    previousCost: 18.5,
-    cogs: 22.0, // +$3.50 supplier hike
-    shippingCost: 6.5,
-    adSpendPerUnit: 18.0,
-    returnLoss: 0.75,
-    monthlyVolume: 260,
-    stockOnHand: 340,
-    trendVelocity: 1.12, // +12% demand forecast
-    competitor: {
-      salePrice: 74.99, // $5.00 competitor headroom
-    },
-  },
-  {
-    productId: "demo-2",
-    title: "RGB Lightbar Screen Monitor Lamp",
-    sku: "LAMP-RGB",
-    category: "Accessories",
-    vendor: "Dongguan Opto Electronics",
-    imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-    salePrice: 54.99,
-    previousCost: 22.0,
-    cogs: 28.0, // +$6.00 supplier hike, pushes unit profit negative
-    shippingCost: 8.5,
-    adSpendPerUnit: 16.0,
-    returnLoss: 2.1,
-    monthlyVolume: 80,
-    stockOnHand: 410, // 153 days of supply
-    trendVelocity: 0.84, // -16% declining forecast
-    competitor: {
-      salePrice: 54.99, // No headroom to raise price
-    },
-  },
-  {
-    productId: "demo-3",
-    title: "Vegan Leather Desk Mat (Extended XXL)",
-    sku: "MAT-XXL",
-    category: "Office",
-    vendor: "Hangzhou Craftsmen Ltd.",
-    imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-    salePrice: 34.99,
-    previousCost: 11.0,
-    cogs: 12.0,
-    shippingCost: 6.2,
-    adSpendPerUnit: 8.0,
-    returnLoss: 0.3,
-    monthlyVolume: 120,
-    stockOnHand: 220,
-    trendVelocity: 1.06, // +6% steady growth
-    competitor: {
-      salePrice: 39.99, // $5.00 competitor headroom
-    },
-  },
-  {
-    productId: "demo-5",
-    title: "Mechanical Ergonomic Split Keyboard",
-    sku: "KEY-MECH-01",
-    category: "Electronics",
-    vendor: "KeyPro Technology Co.",
-    imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-    salePrice: 129.99,
-    previousCost: 38.0,
-    cogs: 42.0,
-    shippingCost: 8.5,
-    adSpendPerUnit: 14.5,
-    returnLoss: 0.45,
-    monthlyVolume: 140,
-    stockOnHand: 110, // ~24 days of stock left with +14% demand growth
-    trendVelocity: 1.14,
-    competitor: {
-      salePrice: 139.99, // $10.00 headroom
-    },
-  },
-];
-
 /**
  * GET /api/business-recommendations
  * Generates prioritized executive business recommendations
@@ -160,10 +76,6 @@ async function getBusinessRecommendations(req, res) {
       } catch (dbErr) {
         console.warn("[Recommendations] DB query fallback:", dbErr.message);
       }
-    }
-
-    if (!products.length) {
-      products = DEMO_RECOMMENDATION_PRODUCTS;
     }
 
     const result = generateBusinessRecommendations(products);
@@ -251,5 +163,4 @@ module.exports = {
   getBusinessRecommendations,
   getRecommendationStates,
   updateRecommendationState,
-  DEMO_RECOMMENDATION_PRODUCTS,
 };

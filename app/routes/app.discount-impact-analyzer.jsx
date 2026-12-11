@@ -208,169 +208,6 @@ export default function DiscountImpactAnalyzerPage() {
   const [activeModalProduct, setActiveModalProduct] = useState(null);
   const [modalCustomDiscount, setModalCustomDiscount] = useState("15");
 
-  // Default demo profiles
-  const defaultDemoProfiles = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Fast USB-C GaN Charger 100W",
-        sku: "CHG-100W",
-        imageUrl: "https://images.unsplash.com/photo-1583863788434-e58a36330cf0?w=150&auto=format&fit=crop",
-        salePrice: 69.99,
-        cogs: 22.0,
-        shippingCost: 6.5,
-        gatewayFee: 2.33,
-        adSpendPerUnit: 18.0,
-        returnRate: 0.05,
-        returnCostPerUnit: 15.0,
-        returnLoss: 0.75,
-        monthlyVolume: 260,
-        competitor: {
-          storeName: "VoltTech Direct",
-          title: "GaN Fast Charger 100W",
-          salePrice: 64.99,
-          cogs: 24.0,
-          shippingCost: 7.0,
-          adSpendPerUnit: 16.0,
-          returnRate: 0.06,
-          returnLoss: 0.9,
-          monthlyVolume: 310,
-        },
-      },
-      {
-        productId: "demo-2",
-        title: "RGB Lightbar Screen Monitor Lamp",
-        sku: "LAMP-RGB",
-        imageUrl: "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=150&auto=format&fit=crop",
-        salePrice: 54.99,
-        cogs: 28.0,
-        shippingCost: 8.5,
-        gatewayFee: 1.89,
-        adSpendPerUnit: 14.0,
-        returnRate: 0.06,
-        returnCostPerUnit: 20.0,
-        returnLoss: 1.2,
-        monthlyVolume: 80,
-        competitor: {
-          storeName: "GlowTech Studio",
-          title: "RGB Monitor Lightbar",
-          salePrice: 49.99,
-          cogs: 26.0,
-          shippingCost: 8.0,
-          adSpendPerUnit: 12.0,
-          returnRate: 0.07,
-          returnLoss: 1.4,
-          monthlyVolume: 110,
-        },
-      },
-      {
-        productId: "demo-3",
-        title: "Vegan Leather Desk Mat (Extended XXL)",
-        sku: "MAT-XXL",
-        imageUrl: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=150&auto=format&fit=crop",
-        salePrice: 34.99,
-        cogs: 12.0,
-        shippingCost: 6.2,
-        gatewayFee: 1.31,
-        adSpendPerUnit: 8.0,
-        returnRate: 0.03,
-        returnCostPerUnit: 10.0,
-        returnLoss: 0.3,
-        monthlyVolume: 120,
-        competitor: {
-          storeName: "MinimalDesk Co",
-          title: "XXL Desk Pad Leather",
-          salePrice: 39.99,
-          cogs: 13.0,
-          shippingCost: 6.5,
-          adSpendPerUnit: 9.0,
-          returnRate: 0.03,
-          returnLoss: 0.3,
-          monthlyVolume: 140,
-        },
-      },
-      {
-        productId: "demo-4",
-        title: "Anodized Aluminum Laptop Stand",
-        sku: "ACC-STND",
-        imageUrl: "https://images.unsplash.com/photo-1580481077195-c22822a7f457?w=150&auto=format&fit=crop",
-        salePrice: 49.99,
-        cogs: 18.5,
-        shippingCost: 5.5,
-        gatewayFee: 1.75,
-        adSpendPerUnit: 7.2,
-        returnRate: 0.02,
-        returnCostPerUnit: 12.0,
-        returnLoss: 0.24,
-        monthlyVolume: 155,
-        competitor: {
-          storeName: "ErgoGear Prime",
-          title: "Aluminum Laptop Elevator",
-          salePrice: 52.0,
-          cogs: 19.0,
-          shippingCost: 6.0,
-          adSpendPerUnit: 8.0,
-          returnRate: 0.02,
-          returnLoss: 0.24,
-          monthlyVolume: 130,
-        },
-      },
-      {
-        productId: "demo-5",
-        title: "Wireless Ergonomic Mechanical Keyboard",
-        sku: "KB-WL-01",
-        imageUrl: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=150&auto=format&fit=crop",
-        salePrice: 129.99,
-        cogs: 42.0,
-        shippingCost: 8.5,
-        gatewayFee: 4.07,
-        adSpendPerUnit: 14.5,
-        returnRate: 0.025,
-        returnCostPerUnit: 18.0,
-        returnLoss: 0.45,
-        monthlyVolume: 140,
-        competitor: {
-          storeName: "DeskMaster Supply",
-          title: "Pro Ergonomic Board",
-          salePrice: 139.99,
-          cogs: 45.0,
-          shippingCost: 9.0,
-          adSpendPerUnit: 15.0,
-          returnRate: 0.03,
-          returnLoss: 0.54,
-          monthlyVolume: 125,
-        },
-      },
-      {
-        productId: "demo-6",
-        title: "Braided 4K DisplayPort to USB-C Cable",
-        sku: "CBL-4K-02",
-        imageUrl: "",
-        salePrice: 24.99,
-        cogs: 6.8,
-        shippingCost: 3.8,
-        gatewayFee: 1.02,
-        adSpendPerUnit: 4.8,
-        returnRate: 0.015,
-        returnCostPerUnit: 8.0,
-        returnLoss: 0.12,
-        monthlyVolume: 200,
-        competitor: {
-          storeName: "CablePro Direct",
-          title: "4K USB-C Braided Cable",
-          salePrice: 22.99,
-          cogs: 7.0,
-          shippingCost: 4.0,
-          adSpendPerUnit: 4.5,
-          returnRate: 0.02,
-          returnLoss: 0.16,
-          monthlyVolume: 240,
-        },
-      },
-    ],
-    []
-  );
-
   // Active simulated discount rate
   const activeDiscountRate = useMemo(() => {
     if (customValue.trim() && !isNaN(parseFloat(customValue))) {
@@ -450,27 +287,6 @@ export default function DiscountImpactAnalyzerPage() {
               monthlyVolume: volume,
             };
           });
-        });
-      } else {
-        rawList = defaultDemoProfiles.map((p) => {
-          const comp = p.competitor || {};
-          return {
-            productId: `comp-${p.productId}`,
-            title: comp.title || `${p.title} (Competitor)`,
-            storeName: comp.storeName || "Market Competitor",
-            sku: `COMP-${p.sku}`,
-            imageUrl: p.imageUrl,
-            collectionIds: [],
-            salePrice: comp.salePrice || p.salePrice,
-            cogs: comp.cogs || p.cogs,
-            shippingCost: comp.shippingCost || p.shippingCost,
-            gatewayFee: Number(((comp.salePrice || p.salePrice) * 0.029 + 0.3).toFixed(2)),
-            adSpendPerUnit: comp.adSpendPerUnit || p.adSpendPerUnit,
-            returnRate: comp.returnRate || p.returnRate,
-            returnCostPerUnit: comp.returnCostPerUnit || p.returnCostPerUnit,
-            returnLoss: comp.returnLoss || p.returnLoss,
-            monthlyVolume: comp.monthlyVolume || p.monthlyVolume,
-          };
         });
       }
     } else {
@@ -570,11 +386,6 @@ export default function DiscountImpactAnalyzerPage() {
             };
           });
         });
-      } else {
-        rawList = defaultDemoProfiles.map((p) => ({
-          ...p,
-          collectionIds: [],
-        }));
       }
     }
 
@@ -743,7 +554,7 @@ export default function DiscountImpactAnalyzerPage() {
     });
 
     return filtered;
-  }, [selectedTab, mongoProfiles, shopifyProducts, hiddenCostSummary, defaultDemoProfiles, activeDiscountRate, customDiscountType, customValue, productDiscountOverrides, searchValue, selectedCollection, selectedTier, sortBy]);
+  }, [selectedTab, mongoProfiles, shopifyProducts, hiddenCostSummary, activeDiscountRate, customDiscountType, customValue, productDiscountOverrides, searchValue, selectedCollection, selectedTier, sortBy]);
 
   const displayedCatalog = useMemo(() => {
     if (selectedDiscountKeys.length === 0) return analyzedCatalog;
@@ -1227,615 +1038,619 @@ export default function DiscountImpactAnalyzerPage() {
         },
       ]}
     >
-      {!pageReady ? (
-        <PageLoadingState
-          title="Loading Discount Impact Analyzer..."
-          description="Calculating discount safety floors, margin erosion, and break-even volume surges."
-        />
-      ) : (
-        <>
-          <BlockStack gap="500">
-            {/* Specification Banner above the four boxes */}
-            <Banner tone="info">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <BlockStack gap="100">
-                  <Text variant="headingSm" as="h4">
-                    What Discount Impact Analyzer Does (Pre-Campaign Profit Protection)
-                  </Text>
-                  <Text variant="bodySm" as="p">
-                    Calculates how discounts affect actual profit margins before promotional campaigns run, preventing profit erosion. Fixed overhead (COGS, freight, packaging, payment processor fees, marketing CAC, and returns) stays 100% fixed, so every dollar of markdown comes directly out of bottom-line profit. Evaluates both your stores catalog and competitor benchmarks to establish safe discount ceilings, identify cash-bleeding SKUs, and model break-even volume surges.
-                  </Text>
-                </BlockStack>
-              </InlineStack>
-            </Banner>
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
+          <PageLoadingState
+            title="Loading Discount Impact Analyzer..."
+            description="Calculating discount safety floors, margin erosion, and break-even volume surges."
+          />
+        ) : (
+          <>
+            <BlockStack gap="500">
+              {/* Specification Banner above the four boxes */}
+              <Banner tone="info">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <BlockStack gap="100">
+                    <Text variant="headingSm" as="h4">
+                      What Discount Impact Analyzer Does (Pre-Campaign Profit Protection)
+                    </Text>
+                    <Text variant="bodySm" as="p">
+                      Calculates how discounts affect actual profit margins before promotional campaigns run, preventing profit erosion. Fixed overhead (COGS, freight, packaging, payment processor fees, marketing CAC, and returns) stays 100% fixed, so every dollar of markdown comes directly out of bottom-line profit. Evaluates both your stores catalog and competitor benchmarks to establish safe discount ceilings, identify cash-bleeding SKUs, and model break-even volume surges.
+                    </Text>
+                  </BlockStack>
+                </InlineStack>
+              </Banner>
 
-            {/* Top 4 Summary KPI Cards */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              {/* Top 4 Summary KPI Cards */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      SAFE DISCOUNT CEILING
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="success">
+                      {stats.avgMaxSafeDiscount}%
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Average max discount before $0 net profit
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      HIGH-SENSITIVITY SKUS
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="critical">
+                      {stats.dangerBleedCount}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="critical">
+                      Products bleeding cash at {activeDiscountRate}% off
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      MONTHLY PROFIT SACRIFICED
+                    </Text>
+                    <Text variant="heading2xl" as="p" tone="caution">
+                      ${stats.totalMonthlyLoss.toLocaleString()}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      {stats.overallProfitErosionPercent}% of total store profit erased
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      VOLUME SURGE REQUIRED
+                    </Text>
+                    <Text variant="heading2xl" as="p">
+                      {stats.avgVolumeSurgeNeeded > 0 ? `+${stats.avgVolumeSurgeNeeded}%` : "N/A"}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      Sales uplift needed to stay profit-neutral
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* Pre-Campaign Discount Simulation Toolbar Card */}
               <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    SAFE DISCOUNT CEILING
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="success">
-                    {stats.avgMaxSafeDiscount}%
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Average max discount before $0 net profit
-                  </Text>
-                </BlockStack>
-              </Card>
+                {(() => {
+                  const targetKeys = selectedDiscountKeys.length > 0 ? selectedDiscountKeys : tableCheckedKeys;
+                  const isAllSelected = targetKeys.length === 0;
+                  const firstSelectedOverride = !isAllSelected ? productDiscountOverrides[targetKeys[0]] : null;
+                  const currentPct = isAllSelected ? discountPercent : (firstSelectedOverride?.percent ?? discountPercent);
+                  const currentType = isAllSelected ? customDiscountType : (firstSelectedOverride?.type ?? "percent");
+                  const currentCustom = isAllSelected ? customValue : (firstSelectedOverride?.customValue ?? "");
+                  const hasAnyProductOverride = Object.keys(productDiscountOverrides).length > 0;
 
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    HIGH-SENSITIVITY SKUS
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="critical">
-                    {stats.dangerBleedCount}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="critical">
-                    Products bleeding cash at {activeDiscountRate}% off
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    MONTHLY PROFIT SACRIFICED
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="caution">
-                    ${stats.totalMonthlyLoss.toLocaleString()}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    {stats.overallProfitErosionPercent}% of total store profit erased
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    VOLUME SURGE REQUIRED
-                  </Text>
-                  <Text variant="heading2xl" as="p">
-                    {stats.avgVolumeSurgeNeeded > 0 ? `+${stats.avgVolumeSurgeNeeded}%` : "N/A"}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    Sales uplift needed to stay profit-neutral
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* Pre-Campaign Discount Simulation Toolbar Card */}
-            <Card>
-              {(() => {
-                const targetKeys = selectedDiscountKeys.length > 0 ? selectedDiscountKeys : tableCheckedKeys;
-                const isAllSelected = targetKeys.length === 0;
-                const firstSelectedOverride = !isAllSelected ? productDiscountOverrides[targetKeys[0]] : null;
-                const currentPct = isAllSelected ? discountPercent : (firstSelectedOverride?.percent ?? discountPercent);
-                const currentType = isAllSelected ? customDiscountType : (firstSelectedOverride?.type ?? "percent");
-                const currentCustom = isAllSelected ? customValue : (firstSelectedOverride?.customValue ?? "");
-                const hasAnyProductOverride = Object.keys(productDiscountOverrides).length > 0;
-
-                const handleSelectPreset = (rate) => {
-                  if (isAllSelected) {
-                    setDiscountPercent(rate);
-                    setCustomValue("");
-                    setProductDiscountOverrides({});
-                  } else {
-                    setProductDiscountOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          percent: rate,
-                          type: currentType,
-                          customValue: "",
-                        };
+                  const handleSelectPreset = (rate) => {
+                    if (isAllSelected) {
+                      setDiscountPercent(rate);
+                      setCustomValue("");
+                      setProductDiscountOverrides({});
+                    } else {
+                      setProductDiscountOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            percent: rate,
+                            type: currentType,
+                            customValue: "",
+                          };
+                        });
+                        return next;
                       });
-                      return next;
-                    });
-                  }
-                };
+                    }
+                  };
 
-                const handleCustomValueChange = (val) => {
-                  if (val !== "") {
-                    const num = Number(val);
-                    if (Number.isNaN(num) || num < 0) return;
-                    if (currentType === "percent" && num > 100) return;
-                  }
-                  if (isAllSelected) {
-                    setCustomValue(val);
-                    setProductDiscountOverrides({});
-                  } else {
-                    setProductDiscountOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          percent: currentPct,
-                          type: currentType,
-                          customValue: val,
-                        };
+                  const handleCustomValueChange = (val) => {
+                    if (val !== "") {
+                      const num = Number(val);
+                      if (Number.isNaN(num) || num < 0) return;
+                      if (currentType === "percent" && num > 100) return;
+                    }
+                    if (isAllSelected) {
+                      setCustomValue(val);
+                      setProductDiscountOverrides({});
+                    } else {
+                      setProductDiscountOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            percent: currentPct,
+                            type: currentType,
+                            customValue: val,
+                          };
+                        });
+                        return next;
                       });
-                      return next;
-                    });
-                  }
-                };
+                    }
+                  };
 
-                const handleCustomTypeChange = (typeVal) => {
-                  let clampedCustom = currentCustom;
-                  if (typeVal === "percent" && currentCustom !== "") {
-                    const num = Number(currentCustom);
-                    if (!Number.isNaN(num) && num > 100) {
-                      clampedCustom = "100";
+                  const handleCustomTypeChange = (typeVal) => {
+                    let clampedCustom = currentCustom;
+                    if (typeVal === "percent" && currentCustom !== "") {
+                      const num = Number(currentCustom);
+                      if (!Number.isNaN(num) && num > 100) {
+                        clampedCustom = "100";
+                      }
                     }
-                  }
-                  if (isAllSelected) {
-                    setCustomDiscountType(typeVal);
-                    if (clampedCustom !== currentCustom) {
-                      setCustomValue(clampedCustom);
-                    }
-                  } else {
-                    setProductDiscountOverrides((prev) => {
-                      const next = { ...prev };
-                      targetKeys.forEach((key) => {
-                        next[key] = {
-                          percent: currentPct,
-                          type: typeVal,
-                          customValue: clampedCustom,
-                        };
+                    if (isAllSelected) {
+                      setCustomDiscountType(typeVal);
+                      if (clampedCustom !== currentCustom) {
+                        setCustomValue(clampedCustom);
+                      }
+                    } else {
+                      setProductDiscountOverrides((prev) => {
+                        const next = { ...prev };
+                        targetKeys.forEach((key) => {
+                          next[key] = {
+                            percent: currentPct,
+                            type: typeVal,
+                            customValue: clampedCustom,
+                          };
+                        });
+                        return next;
                       });
-                      return next;
-                    });
-                  }
-                };
-
-                const uniqueProductButtons = [];
-                const productButtonMap = new Map();
-                analyzedCatalog.forEach((item) => {
-                  const itemKey = item.variantId || item.productId;
-                  const groupKey = item.baseProductId || itemKey;
-                  if (!productButtonMap.has(groupKey)) {
-                    const entry = {
-                      groupKey,
-                      title: item.title,
-                      variantTitle: item.variantTitle,
-                      memberKeys: [itemKey],
-                    };
-                    productButtonMap.set(groupKey, entry);
-                    uniqueProductButtons.push(entry);
-                  } else {
-                    productButtonMap.get(groupKey).memberKeys.push(itemKey);
-                  }
-                });
-
-                const toggleProductGroup = (memberKeys) => {
-                  setTableCheckedKeys([]);
-                  setAnalyzedPage(1);
-                  setSelectedDiscountKeys((prev) => {
-                    const allIn = memberKeys.every((k) => prev.includes(k));
-                    if (allIn) {
-                      return prev.filter((k) => !memberKeys.includes(k));
                     }
-                    const next = new Set(prev);
-                    memberKeys.forEach((k) => next.add(k));
-                    return Array.from(next);
+                  };
+
+                  const uniqueProductButtons = [];
+                  const productButtonMap = new Map();
+                  analyzedCatalog.forEach((item) => {
+                    const itemKey = item.variantId || item.productId;
+                    const groupKey = item.baseProductId || itemKey;
+                    if (!productButtonMap.has(groupKey)) {
+                      const entry = {
+                        groupKey,
+                        title: item.title,
+                        variantTitle: item.variantTitle,
+                        memberKeys: [itemKey],
+                      };
+                      productButtonMap.set(groupKey, entry);
+                      uniqueProductButtons.push(entry);
+                    } else {
+                      productButtonMap.get(groupKey).memberKeys.push(itemKey);
+                    }
                   });
-                };
 
-                return (
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                      <InlineStack gap="200" blockAlign="center" wrap>
-                        <Text variant="bodyMd" fontWeight="bold">
-                          Apply Discount To:
-                        </Text>
+                  const toggleProductGroup = (memberKeys) => {
+                    setTableCheckedKeys([]);
+                    setAnalyzedPage(1);
+                    setSelectedDiscountKeys((prev) => {
+                      const allIn = memberKeys.every((k) => prev.includes(k));
+                      if (allIn) {
+                        return prev.filter((k) => !memberKeys.includes(k));
+                      }
+                      const next = new Set(prev);
+                      memberKeys.forEach((k) => next.add(k));
+                      return Array.from(next);
+                    });
+                  };
+
+                  return (
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
                         <InlineStack gap="200" blockAlign="center" wrap>
+                          <Text variant="bodyMd" fontWeight="bold">
+                            Apply Discount To:
+                          </Text>
+                          <InlineStack gap="200" blockAlign="center" wrap>
+                            <Button
+                              size="slim"
+                              variant={isAllSelected ? "primary" : "secondary"}
+                              onClick={() => {
+                                setSelectedDiscountKeys([]);
+                                setTableCheckedKeys([]);
+                                setAnalyzedPage(1);
+                              }}
+                            >
+                              All Products ({uniqueProductButtons.length})
+                            </Button>
+                            {uniqueProductButtons.map((group) => {
+                              const isPicked = group.memberKeys.some((k) => selectedDiscountKeys.includes(k));
+                              return (
+                                <Button
+                                  key={group.groupKey}
+                                  size="slim"
+                                  variant={isPicked ? "primary" : "secondary"}
+                                  pressed={isPicked}
+                                  onClick={() => toggleProductGroup(group.memberKeys)}
+                                >
+                                  {group.title}
+                                  {group.variantTitle ? ` (${group.variantTitle})` : ""}
+                                </Button>
+                              );
+                            })}
+                          </InlineStack>
+                        </InlineStack>
+                        {hasAnyProductOverride && (
                           <Button
                             size="slim"
-                            variant={isAllSelected ? "primary" : "secondary"}
                             onClick={() => {
+                              setProductDiscountOverrides({});
                               setSelectedDiscountKeys([]);
                               setTableCheckedKeys([]);
-                              setAnalyzedPage(1);
                             }}
                           >
-                            All Products ({uniqueProductButtons.length})
+                            Reset Product Overrides
                           </Button>
-                          {uniqueProductButtons.map((group) => {
-                            const isPicked = group.memberKeys.some((k) => selectedDiscountKeys.includes(k));
-                            return (
-                              <Button
-                                key={group.groupKey}
-                                size="slim"
-                                variant={isPicked ? "primary" : "secondary"}
-                                pressed={isPicked}
-                                onClick={() => toggleProductGroup(group.memberKeys)}
-                              >
-                                {group.title}
-                                {group.variantTitle ? ` (${group.variantTitle})` : ""}
-                              </Button>
-                            );
-                          })}
-                        </InlineStack>
+                        )}
                       </InlineStack>
-                      {hasAnyProductOverride && (
-                        <Button
-                          size="slim"
-                          onClick={() => {
-                            setProductDiscountOverrides({});
-                            setSelectedDiscountKeys([]);
-                            setTableCheckedKeys([]);
-                          }}
-                        >
-                          Reset Product Overrides
-                        </Button>
-                      )}
-                    </InlineStack>
 
-                    <Text variant="bodyXs" tone="subdued">
-                      {isAllSelected
-                        ? "All Products active: discount applies to every product in the list. Click any product button above (or check rows below) to target 1 or multiple products."
-                        : `Targeting ${targetKeys.length} selected product(s): discount changes apply only to your selected product(s).`}
+                      <Text variant="bodyXs" tone="subdued">
+                        {isAllSelected
+                          ? "All Products active: discount applies to every product in the list. Click any product button above (or check rows below) to target 1 or multiple products."
+                          : `Targeting ${targetKeys.length} selected product(s): discount changes apply only to your selected product(s).`}
+                      </Text>
+
+                      <InlineStack gap="300" blockAlign="center" wrap>
+                        <Box width={mdUp ? "auto" : "100%"}>
+                          <Text variant="bodyMd" fontWeight="bold">
+                            Proposed Discount Depth:
+                          </Text>
+                        </Box>
+                        {["0", "5", "10", "15", "20", "25", "30"].map((rate) => {
+                          const active = currentPct === rate && !currentCustom.trim();
+                          return (
+                            <Button
+                              key={rate}
+                              pressed={active}
+                              variant={active ? "primary" : "secondary"}
+                              size="slim"
+                              onClick={() => handleSelectPreset(rate)}
+                            >
+                              {rate === "0" ? "0% (No Promo)" : `${rate}% Off`}
+                            </Button>
+                          );
+                        })}
+
+                        <Box width={mdUp ? "auto" : "100%"}>
+                          <InlineStack gap="300" blockAlign="center" wrap>
+                            <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
+                              <DollarField
+                                label="Custom Value"
+                                labelHidden
+                                min={0}
+                                max={currentType === "percent" ? 100 : 100000}
+                                value={currentCustom}
+                                onChange={handleCustomValueChange}
+                                placeholder="Custom % or $"
+                                autoComplete="off"
+                                clearButton
+                                onClearButtonClick={() => handleCustomValueChange("")}
+                              />
+                            </Box>
+                            <Box minWidth={mdUp ? "140px" : "100%"}>
+                              <Select
+                                label="Type"
+                                labelHidden
+                                options={[
+                                  { label: "% Percent Off", value: "percent" },
+                                  { label: "$ Dollar Off", value: "dollar" },
+                                ]}
+                                value={currentType}
+                                onChange={handleCustomTypeChange}
+                              />
+                            </Box>
+                          </InlineStack>
+                        </Box>
+                      </InlineStack>
+
+                      <Divider />
+
+                      {/* Visual Margin Sensitivity Bar */}
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" fontWeight="semibold">
+                            Catalog Margin Health Under {activeDiscountRate}% Discount Simulation
+                          </Text>
+                          <Text variant="bodyXs" tone="subdued">
+                            {stats.safeCount} Safe &bull; {stats.marginSqueezeCount} Squeeze &bull; {stats.dangerBleedCount} Bleeding
+                          </Text>
+                        </InlineStack>
+                        <ProgressBar
+                          progress={Math.round((stats.safeCount / (stats.totalProducts || 1)) * 100)}
+                          tone={stats.dangerBleedCount > 0 ? "critical" : stats.marginSqueezeCount > 0 ? "highlight" : "success"}
+                          size="small"
+                        />
+                      </BlockStack>
+                    </BlockStack>
+                  );
+                })()}
+              </Card>
+
+              {/* Navigation Tabs between Merchant Store & Competitor Benchmark (Set below Proposed Discount Depth section) */}
+              <Card padding="0">
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} fitted />
+              </Card>
+
+              {/* Warning Banner if bleeding SKUs detected */}
+              {stats.dangerBleedCount > 0 && (
+                <Banner
+                  title={`Discount Warning: ${stats.dangerBleedCount} Product${stats.dangerBleedCount > 1 ? "s" : ""} will Suffer Outright Cash Loss or <5% Margin`}
+                  tone="critical"
+                >
+                  <p>
+                    Running a <strong>{activeDiscountRate}% discount</strong> erodes loaded profit down to negative
+                    territory on these items. Because fixed costs (freight, payment fees, packaging, and ad CAC) remain unchanged,
+                    we strongly recommend excluding them from the campaign or capping their discount.
+                  </p>
+                </Banner>
+              )}
+
+              {/* Search & Filter Toolbar */}
+              <Card>
+                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                  <TextField
+                    label="Search product or SKU"
+                    value={searchValue}
+                    onChange={setSearchValue}
+                    placeholder="e.g. GaN Charger, CHG-100W"
+                    prefix={<Icon source={SearchIcon} />}
+                    autoComplete="off"
+                    clearButton
+                    onClearButtonClick={() => setSearchValue("")}
+                  />
+
+                  <Select
+                    label="Collection"
+                    options={collectionOptions}
+                    value={selectedCollection}
+                    onChange={setSelectedCollection}
+                  />
+
+                  <Select
+                    label="Safety Tier"
+                    options={tierOptions}
+                    value={selectedTier}
+                    onChange={setSelectedTier}
+                  />
+
+                  <Select
+                    label="Sort Order"
+                    options={sortOptions}
+                    value={sortBy}
+                    onChange={setSortBy}
+                  />
+                </InlineGrid>
+              </Card>
+
+              {/* Polaris IndexTable for Discount Impact */}
+              <Card padding="0">
+                {mdUp ? (
+                  <IndexTable
+                    resourceName={{ singular: "discount evaluation", plural: "discount evaluations" }}
+                    itemCount={displayedCatalog.length}
+                    selectedItemsCount={
+                      tableCheckedKeys.length === displayedCatalog.length && displayedCatalog.length > 0
+                        ? "All"
+                        : tableCheckedKeys.length
+                    }
+                    onSelectionChange={(selectionType, toggleType, selection) => {
+                      const allKeys = displayedCatalog.map((item) => item.variantId || item.productId);
+                      if (selectionType === "all") {
+                        setTableCheckedKeys(toggleType ? allKeys : []);
+                      } else if (selectionType === "single") {
+                        setTableCheckedKeys((prev) =>
+                          prev.includes(selection) ? prev.filter((k) => k !== selection) : [...prev, selection]
+                        );
+                      } else if (selectionType === "multi") {
+                        setTableCheckedKeys(Array.isArray(selection) ? selection : []);
+                      } else if (selectionType === "page") {
+                        setTableCheckedKeys(toggleType ? allKeys : []);
+                      }
+                    }}
+                    headings={[
+                      { title: "Product" },
+                      { title: "Loaded Cost" },
+                      { title: "Regular Margin" },
+                      { title: `Simulated Price (${activeDiscountRate}%)` },
+                      { title: "Post-Discount Margin" },
+                      { title: "Profit Sacrificed" },
+                      { title: "Max Safe Discount" },
+                      { title: "Volume Surge Needed" },
+                      { title: "Actions" },
+                    ]}
+                    selectable={true}
+                  >
+                    {rowMarkup}
+                  </IndexTable>
+                ) : analyzedCatalog.length > 0 ? (
+                  <Box padding="400">
+                    <BlockStack gap="300">
+                      {mobileCardMarkup}
+                    </BlockStack>
+                  </Box>
+                ) : (
+                  <Box padding="600">
+                    <Text tone="subdued" alignment="center" as="p">
+                      No products match the current filters.
                     </Text>
+                  </Box>
+                )}
+                <ListPagination
+                  page={analyzedPage}
+                  totalPages={analyzedTotalPages}
+                  totalItems={analyzedTotalItems}
+                  onPageChange={setAnalyzedPage}
+                />
+              </Card>
 
-                    <InlineStack gap="300" blockAlign="center" wrap>
-                      <Box width={mdUp ? "auto" : "100%"}>
-                        <Text variant="bodyMd" fontWeight="bold">
-                          Proposed Discount Depth:
+            </BlockStack>
+
+            {/* Drilldown "Inspect & Simulate Discount" Modal */}
+            {activeModalProduct && (
+              <Modal
+                open={Boolean(activeModalProduct)}
+                onClose={handleCloseModal}
+                title={`Discount Impact Simulation: ${activeModalProduct.title}`}
+                primaryAction={{
+                  content: "Optimize Price in Smart Pricing Advisor",
+                  icon: LightbulbIcon,
+                  onAction: () => {
+                    handleCloseModal();
+                    navigate("/app/smart-pricing-advisor");
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: handleCloseModal,
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="400">
+                    <Banner
+                      title={`Discount Safety Status: ${activeModalProduct.safetyLabel}`}
+                      tone={activeModalProduct.safetyTone}
+                    >
+                      <p>{activeModalProduct.recommendation}</p>
+                    </Banner>
+
+                    <InlineGrid columns={2} gap="300">
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="subdued">Regular Retail Price</Text>
+                        <Text variant="headingMd">${activeModalProduct.regularPrice.toFixed(2)}</Text>
+                      </Box>
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="subdued">Loaded Cost / Unit</Text>
+                        <Text variant="headingMd">${activeModalProduct.regularLoadedCost.toFixed(2)}</Text>
+                      </Box>
+                      <Box background="bg-surface-success-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="success">Regular Net Profit</Text>
+                        <Text variant="headingMd" tone="success">
+                          ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
                         </Text>
                       </Box>
-                      {["0", "5", "10", "15", "20", "25", "30"].map((rate) => {
-                        const active = currentPct === rate && !currentCustom.trim();
-                        return (
-                          <Button
-                            key={rate}
-                            pressed={active}
-                            variant={active ? "primary" : "secondary"}
-                            size="slim"
-                            onClick={() => handleSelectPreset(rate)}
-                          >
-                            {rate === "0" ? "0% (No Promo)" : `${rate}% Off`}
-                          </Button>
-                        );
-                      })}
-
-                      <Box width={mdUp ? "auto" : "100%"}>
-                        <InlineStack gap="300" blockAlign="center" wrap>
-                          <Box minWidth={mdUp ? "150px" : "100%"} maxWidth={mdUp ? "150px" : "100%"}>
-                            <DollarField
-                              label="Custom Value"
-                              labelHidden
-                              min={0}
-                              max={currentType === "percent" ? 100 : 100000}
-                              value={currentCustom}
-                              onChange={handleCustomValueChange}
-                              placeholder="Custom % or $"
-                              autoComplete="off"
-                              clearButton
-                              onClearButtonClick={() => handleCustomValueChange("")}
-                            />
-                          </Box>
-                          <Box minWidth={mdUp ? "140px" : "100%"}>
-                            <Select
-                              label="Type"
-                              labelHidden
-                              options={[
-                                { label: "% Percent Off", value: "percent" },
-                                { label: "$ Dollar Off", value: "dollar" },
-                              ]}
-                              value={currentType}
-                              onChange={handleCustomTypeChange}
-                            />
-                          </Box>
-                        </InlineStack>
+                      <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                        <Text variant="bodyXs" tone="caution">Max Safe Discount Floor</Text>
+                        <Text variant="headingMd" tone="caution">
+                          Max {activeModalProduct.maxSafeDiscountPercent}% (-${activeModalProduct.maxSafeDiscountAmount.toFixed(2)})
+                        </Text>
                       </Box>
-                    </InlineStack>
+                    </InlineGrid>
+
+                    {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
+                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" fontWeight="bold">Where the Profit Actually Goes (Doc Section 3):</Text>
+                          <Badge tone="info">Per Unit Breakdown</Badge>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">Regular Sale Price</Text>
+                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: product cost (COGS)</Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: shipping</Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                        </InlineStack>
+                        {(activeModalProduct.pkgLabor || 0) > 0 && (
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: packaging &amp; fulfillment labor</Text>
+                            <Text variant="bodyXs" tone="critical">-${Number(activeModalProduct.pkgLabor).toFixed(2)}</Text>
+                          </InlineStack>
+                        )}
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: payment / transaction fees</Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: advertising expense (CAC)</Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: returns (amortized)</Text>
+                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text variant="bodySm" fontWeight="bold" tone="success">Baseline Unit Profit</Text>
+                          <Text variant="bodySm" fontWeight="bold" tone="success">
+                            ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
 
                     <Divider />
 
-                    {/* Visual Margin Sensitivity Bar */}
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" fontWeight="semibold">
-                          Catalog Margin Health Under {activeDiscountRate}% Discount Simulation
-                        </Text>
-                        <Text variant="bodyXs" tone="subdued">
-                          {stats.safeCount} Safe &bull; {stats.marginSqueezeCount} Squeeze &bull; {stats.dangerBleedCount} Bleeding
-                        </Text>
-                      </InlineStack>
-                      <ProgressBar
-                        progress={Math.round((stats.safeCount / (stats.totalProducts || 1)) * 100)}
-                        tone={stats.dangerBleedCount > 0 ? "critical" : stats.marginSqueezeCount > 0 ? "highlight" : "success"}
-                        size="small"
+                    {/* Interactive Modal Slider / Simulation */}
+                    <BlockStack gap="200">
+                      <Text variant="headingSm" as="h4">
+                        Test Custom Discount On This Product
+                      </Text>
+                      <PercentageField
+                        label="Simulated Discount Percentage (%)"
+                        min={0}
+                        max={100}
+                        value={modalCustomDiscount}
+                        onChange={setModalCustomDiscount}
+                        helpText="See immediate impact on post-discount cash margin and required volume surge."
                       />
+
+                      {(() => {
+                        const simPct = parseFloat(modalCustomDiscount) || 0;
+                        const simDiscountAmount = (activeModalProduct.regularPrice * simPct) / 100;
+                        const simPrice = Math.max(0, activeModalProduct.regularPrice - simDiscountAmount);
+                        const simGateway = simPrice > 0 ? (simPrice * 0.029 + 0.3) : 0;
+                        const simLoadedCost = activeModalProduct.cogs + (activeModalProduct.pkgLabor || 0) + activeModalProduct.shippingCost + simGateway + activeModalProduct.adSpendPerUnit + activeModalProduct.returnLoss;
+                        const simProfit = simPrice - simLoadedCost;
+                        const simMargin = simPrice > 0 ? (simProfit / simPrice) * 100 : 0;
+                        const simSurge = simProfit > 0 ? Math.round(((activeModalProduct.regularNetProfit / simProfit) - 1) * 100) : -1;
+
+                        return (
+                          <Box
+                            background={simProfit > 0 && simMargin >= 15 ? "bg-surface-success-subdued" : simProfit > 0 ? "bg-surface-warning-subdued" : "bg-surface-critical-subdued"}
+                            padding="400"
+                            borderRadius="200"
+                          >
+                            <InlineStack align="space-between" blockAlign="center">
+                              <BlockStack gap="050">
+                                <Text variant="bodyMd" fontWeight="semibold" tone={simProfit > 0 ? "success" : "critical"}>
+                                  Discounted Price: ${simPrice.toFixed(2)} (-${simDiscountAmount.toFixed(2)})
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued">
+                                  Post-Discount Margin: {simMargin.toFixed(1)}% (${simProfit.toFixed(2)} / unit)
+                                </Text>
+                              </BlockStack>
+                              <BlockStack gap="050" align="end">
+                                <Text variant="headingSm" tone={simProfit > 0 ? "success" : "critical"}>
+                                  {simSurge > 0 ? `+${simSurge}% Sales Needed` : "Negative Profit"}
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued">
+                                  Volume Break-Even Uplift
+                                </Text>
+                              </BlockStack>
+                            </InlineStack>
+                          </Box>
+                        );
+                      })()}
                     </BlockStack>
                   </BlockStack>
-                );
-              })()}
-            </Card>
-
-            {/* Navigation Tabs between Merchant Store & Competitor Benchmark (Set below Proposed Discount Depth section) */}
-            <Card padding="0">
-              <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} fitted />
-            </Card>
-
-            {/* Warning Banner if bleeding SKUs detected */}
-            {stats.dangerBleedCount > 0 && (
-              <Banner
-                title={`Discount Warning: ${stats.dangerBleedCount} Product${stats.dangerBleedCount > 1 ? "s" : ""} will Suffer Outright Cash Loss or <5% Margin`}
-                tone="critical"
-              >
-                <p>
-                  Running a <strong>{activeDiscountRate}% discount</strong> erodes loaded profit down to negative
-                  territory on these items. Because fixed costs (freight, payment fees, packaging, and ad CAC) remain unchanged,
-                  we strongly recommend excluding them from the campaign or capping their discount.
-                </p>
-              </Banner>
-            )}
-
-            {/* Search & Filter Toolbar */}
-            <Card>
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                <TextField
-                  label="Search product or SKU"
-                  value={searchValue}
-                  onChange={setSearchValue}
-                  placeholder="e.g. GaN Charger, CHG-100W"
-                  prefix={<Icon source={SearchIcon} />}
-                  autoComplete="off"
-                  clearButton
-                  onClearButtonClick={() => setSearchValue("")}
-                />
-
-                <Select
-                  label="Collection"
-                  options={collectionOptions}
-                  value={selectedCollection}
-                  onChange={setSelectedCollection}
-                />
-
-                <Select
-                  label="Safety Tier"
-                  options={tierOptions}
-                  value={selectedTier}
-                  onChange={setSelectedTier}
-                />
-
-                <Select
-                  label="Sort Order"
-                  options={sortOptions}
-                  value={sortBy}
-                  onChange={setSortBy}
-                />
-              </InlineGrid>
-            </Card>
-
-            {/* Polaris IndexTable for Discount Impact */}
-            <Card padding="0">
-              {mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "discount evaluation", plural: "discount evaluations" }}
-                  itemCount={displayedCatalog.length}
-                  selectedItemsCount={
-                    tableCheckedKeys.length === displayedCatalog.length && displayedCatalog.length > 0
-                      ? "All"
-                      : tableCheckedKeys.length
-                  }
-                  onSelectionChange={(selectionType, toggleType, selection) => {
-                    const allKeys = displayedCatalog.map((item) => item.variantId || item.productId);
-                    if (selectionType === "all") {
-                      setTableCheckedKeys(toggleType ? allKeys : []);
-                    } else if (selectionType === "single") {
-                      setTableCheckedKeys((prev) =>
-                        prev.includes(selection) ? prev.filter((k) => k !== selection) : [...prev, selection]
-                      );
-                    } else if (selectionType === "multi") {
-                      setTableCheckedKeys(Array.isArray(selection) ? selection : []);
-                    } else if (selectionType === "page") {
-                      setTableCheckedKeys(toggleType ? allKeys : []);
-                    }
-                  }}
-                  headings={[
-                    { title: "Product" },
-                    { title: "Loaded Cost" },
-                    { title: "Regular Margin" },
-                    { title: `Simulated Price (${activeDiscountRate}%)` },
-                    { title: "Post-Discount Margin" },
-                    { title: "Profit Sacrificed" },
-                    { title: "Max Safe Discount" },
-                    { title: "Volume Surge Needed" },
-                    { title: "Actions" },
-                  ]}
-                  selectable={true}
-                >
-                  {rowMarkup}
-                </IndexTable>
-              ) : analyzedCatalog.length > 0 ? (
-                <Box padding="400">
-                  <BlockStack gap="300">
-                    {mobileCardMarkup}
-                  </BlockStack>
-                </Box>
-              ) : (
-                <Box padding="600">
-                  <Text tone="subdued" alignment="center" as="p">
-                    No products match the current filters.
-                  </Text>
-                </Box>
-              )}
-              <ListPagination
-                page={analyzedPage}
-                totalPages={analyzedTotalPages}
-                totalItems={analyzedTotalItems}
-                onPageChange={setAnalyzedPage}
-              />
-            </Card>
-
-          </BlockStack>
-
-          {/* Drilldown "Inspect & Simulate Discount" Modal */}
-          {activeModalProduct && (
-            <Modal
-              open={Boolean(activeModalProduct)}
-              onClose={handleCloseModal}
-              title={`Discount Impact Simulation: ${activeModalProduct.title}`}
-              primaryAction={{
-                content: "Optimize Price in Smart Pricing Advisor",
-                icon: LightbulbIcon,
-                onAction: () => {
-                  handleCloseModal();
-                  navigate("/app/smart-pricing-advisor");
-                },
-              }}
-              secondaryActions={[
-                {
-                  content: "Close",
-                  onAction: handleCloseModal,
-                },
-              ]}
-            >
-              <Modal.Section>
-                <BlockStack gap="400">
-                  <Banner
-                    title={`Discount Safety Status: ${activeModalProduct.safetyLabel}`}
-                    tone={activeModalProduct.safetyTone}
-                  >
-                    <p>{activeModalProduct.recommendation}</p>
-                  </Banner>
-
-                  <InlineGrid columns={2} gap="300">
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="subdued">Regular Retail Price</Text>
-                      <Text variant="headingMd">${activeModalProduct.regularPrice.toFixed(2)}</Text>
-                    </Box>
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="subdued">Loaded Cost / Unit</Text>
-                      <Text variant="headingMd">${activeModalProduct.regularLoadedCost.toFixed(2)}</Text>
-                    </Box>
-                    <Box background="bg-surface-success-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="success">Regular Net Profit</Text>
-                      <Text variant="headingMd" tone="success">
-                        ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
-                      </Text>
-                    </Box>
-                    <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                      <Text variant="bodyXs" tone="caution">Max Safe Discount Floor</Text>
-                      <Text variant="headingMd" tone="caution">
-                        Max {activeModalProduct.maxSafeDiscountPercent}% (-${activeModalProduct.maxSafeDiscountAmount.toFixed(2)})
-                      </Text>
-                    </Box>
-                  </InlineGrid>
-
-                  {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
-                  <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" fontWeight="bold">Where the Profit Actually Goes (Doc Section 3):</Text>
-                        <Badge tone="info">Per Unit Breakdown</Badge>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">Regular Sale Price</Text>
-                        <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: product cost (COGS)</Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: shipping</Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                      </InlineStack>
-                      {(activeModalProduct.pkgLabor || 0) > 0 && (
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: packaging &amp; fulfillment labor</Text>
-                          <Text variant="bodyXs" tone="critical">-${Number(activeModalProduct.pkgLabor).toFixed(2)}</Text>
-                        </InlineStack>
-                      )}
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: payment / transaction fees</Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: advertising expense (CAC)</Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: returns (amortized)</Text>
-                        <Text variant="bodyXs" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" fontWeight="bold" tone="success">Baseline Unit Profit</Text>
-                        <Text variant="bodySm" fontWeight="bold" tone="success">
-                          ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
                   </Box>
-
-                  <Divider />
-
-                  {/* Interactive Modal Slider / Simulation */}
-                  <BlockStack gap="200">
-                    <Text variant="headingSm" as="h4">
-                      Test Custom Discount On This Product
-                    </Text>
-                    <PercentageField
-                      label="Simulated Discount Percentage (%)"
-                      min={0}
-                      max={100}
-                      value={modalCustomDiscount}
-                      onChange={setModalCustomDiscount}
-                      helpText="See immediate impact on post-discount cash margin and required volume surge."
-                    />
-
-                    {(() => {
-                      const simPct = parseFloat(modalCustomDiscount) || 0;
-                      const simDiscountAmount = (activeModalProduct.regularPrice * simPct) / 100;
-                      const simPrice = Math.max(0, activeModalProduct.regularPrice - simDiscountAmount);
-                      const simGateway = simPrice > 0 ? (simPrice * 0.029 + 0.3) : 0;
-                      const simLoadedCost = activeModalProduct.cogs + (activeModalProduct.pkgLabor || 0) + activeModalProduct.shippingCost + simGateway + activeModalProduct.adSpendPerUnit + activeModalProduct.returnLoss;
-                      const simProfit = simPrice - simLoadedCost;
-                      const simMargin = simPrice > 0 ? (simProfit / simPrice) * 100 : 0;
-                      const simSurge = simProfit > 0 ? Math.round(((activeModalProduct.regularNetProfit / simProfit) - 1) * 100) : -1;
-
-                      return (
-                        <Box
-                          background={simProfit > 0 && simMargin >= 15 ? "bg-surface-success-subdued" : simProfit > 0 ? "bg-surface-warning-subdued" : "bg-surface-critical-subdued"}
-                          padding="400"
-                          borderRadius="200"
-                        >
-                          <InlineStack align="space-between" blockAlign="center">
-                            <BlockStack gap="050">
-                              <Text variant="bodyMd" fontWeight="semibold" tone={simProfit > 0 ? "success" : "critical"}>
-                                Discounted Price: ${simPrice.toFixed(2)} (-${simDiscountAmount.toFixed(2)})
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued">
-                                Post-Discount Margin: {simMargin.toFixed(1)}% (${simProfit.toFixed(2)} / unit)
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050" align="end">
-                              <Text variant="headingSm" tone={simProfit > 0 ? "success" : "critical"}>
-                                {simSurge > 0 ? `+${simSurge}% Sales Needed` : "Negative Profit"}
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued">
-                                Volume Break-Even Uplift
-                              </Text>
-                            </BlockStack>
-                          </InlineStack>
-                        </Box>
-                      );
-                    })()}
-                  </BlockStack>
-                </BlockStack>
-              </Modal.Section>
-            </Modal>
-          )}
-        </>
-      )}
+                </Modal.Section>
+              </Modal>
+            )}
+          </>
+        )}
+      </Box>
     </Page>
   );
 }

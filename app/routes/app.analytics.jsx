@@ -1107,7 +1107,8 @@ export default function AnalyticsPage() {
         },
       ]}
     >
-      {!pageReady ? (
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
         <PageLoadingState
           title="Loading Store Profit Analytics..."
           description="Aggregating profit margins, cost waterfall metrics, and catalog analytics."
@@ -2040,6 +2041,7 @@ export default function AnalyticsPage() {
           </Card>
         </BlockStack>
       )}
+      </Box>
     </Page>
   );
 }

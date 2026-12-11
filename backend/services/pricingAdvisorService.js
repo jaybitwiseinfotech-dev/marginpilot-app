@@ -354,7 +354,7 @@ function calculateSmartPrice({
   }
 
   if (marketRisk === "risk") {
-    advice += ` ⚠️ Warning: Recommended price ($${recommendedPrice.toFixed(2)}) is ${competitorDeltaPercent.toFixed(1)}% above competitor benchmark ($${compPrice.toFixed(2)}). Consider lowering supplier COGS or shipping gap before raising price above market tolerance.`;
+    advice += ` Warning: Recommended price ($${recommendedPrice.toFixed(2)}) is ${competitorDeltaPercent.toFixed(1)}% above competitor benchmark ($${compPrice.toFixed(2)}). Consider lowering supplier COGS or shipping gap before raising price above market tolerance.`;
   }
 
   return {

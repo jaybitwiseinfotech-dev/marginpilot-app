@@ -588,7 +588,8 @@ export default function DashboardPage() {
         },
       ]}
     >
-      {!pageReady ? (
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {!pageReady ? (
         <PageLoadingState
           title="Loading MarginPilot Dashboard..."
           description="Fetching store profit performance, cost waterfall, and live app activity."
@@ -900,53 +901,75 @@ export default function DashboardPage() {
                       <Text as="h2" variant="headingMd">
                         Saved Product Margin Breakdown ({baseStats.totalSkus} Profiled)
                       </Text>
-                      <ButtonGroup variant={mdDown ? undefined : "segmented"}>
-                        <Button pressed={productFilter === "all"} onClick={() => setProductFilter("all")}>
-                          All
-                        </Button>
-                        <Button pressed={productFilter === "risk"} onClick={() => setProductFilter("risk")}>
-                          At Risk / Loss
-                        </Button>
-                        <Button pressed={productFilter === "winners"} onClick={() => setProductFilter("winners")}>
-                          Winners
-                        </Button>
-                      </ButtonGroup>
+                      {!mdDown ? (
+                        <ButtonGroup variant="segmented">
+                          <Button pressed={productFilter === "all"} onClick={() => setProductFilter("all")}>
+                            All
+                          </Button>
+                          <Button pressed={productFilter === "risk"} onClick={() => setProductFilter("risk")}>
+                            At Risk / Loss
+                          </Button>
+                          <Button pressed={productFilter === "winners"} onClick={() => setProductFilter("winners")}>
+                            Winners
+                          </Button>
+                        </ButtonGroup>
+                      ) : (
+                        <Box width="100%">
+                          <InlineStack gap="200" wrap>
+                            {[
+                              { key: "all", label: "All" },
+                              { key: "risk", label: "At Risk / Loss" },
+                              { key: "winners", label: "Winners" },
+                            ].map((opt) => (
+                              <Button
+                                key={opt.key}
+                                size="slim"
+                                variant={productFilter === opt.key ? "primary" : "secondary"}
+                                pressed={productFilter === opt.key}
+                                onClick={() => setProductFilter(opt.key)}
+                              >
+                                {opt.label}
+                              </Button>
+                            ))}
+                          </InlineStack>
+                        </Box>
+                      )}
                     </InlineStack>
 
                     {filteredProducts.length === 0 ? (
                       productRows.length > 0 ? (
-                        <EmptyState
-                          heading={
-                            productFilter === "risk"
-                              ? "No At Risk / Loss products"
-                              : productFilter === "winners"
-                                ? "No Winner products yet"
-                                : "No matching products"
-                          }
-                          image=""
-                          action={{
-                            content: "Show All Products",
-                            onAction: () => setProductFilter("all"),
-                          }}
-                        >
-                          <p>
-                            None of your profiled products currently fall into this margin filter.
-                          </p>
-                        </EmptyState>
+                        <Box padding="600">
+                          <BlockStack gap="300" inlineAlign="center">
+                            <Text as="h3" variant="headingMd" alignment="center">
+                              {productFilter === "risk"
+                                ? "No At Risk / Loss products"
+                                : productFilter === "winners"
+                                  ? "No Winner products yet"
+                                  : "No matching products"}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued" alignment="center">
+                              None of your profiled products currently fall into this margin filter.
+                            </Text>
+                            <Button onClick={() => setProductFilter("all")}>
+                              Show All Products
+                            </Button>
+                          </BlockStack>
+                        </Box>
                       ) : (
-                        <EmptyState
-                          heading="No saved product cost profiles yet"
-                          image=""
-                          action={{
-                            content: "Open Profit Calculator",
-                            onAction: () => navigate("/app"),
-                          }}
-                        >
-                          <p>
-                            Save product COGS, shipping, and ad spend in AI Profit Calculator to see real
-                            unit margins here instead of default estimates.
-                          </p>
-                        </EmptyState>
+                        <Box padding="600">
+                          <BlockStack gap="300" inlineAlign="center">
+                            <Text as="h3" variant="headingMd" alignment="center">
+                              No saved product cost profiles yet
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued" alignment="center">
+                              Save product COGS, shipping, and ad spend in AI Profit Calculator to see real
+                              unit margins here instead of default estimates.
+                            </Text>
+                            <Button variant="primary" onClick={() => navigate("/app")}>
+                              Open Profit Calculator
+                            </Button>
+                          </BlockStack>
+                        </Box>
                       )
                     ) : (
                       <>
@@ -1237,6 +1260,7 @@ export default function DashboardPage() {
           </Card>
         </BlockStack>
       )}
+      </Box>
     </Page>
   );
 }

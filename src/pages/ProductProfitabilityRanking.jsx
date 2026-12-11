@@ -32,72 +32,7 @@ export default function ProductProfitabilityRanking() {
   const [sortBy, setSortBy] = useState("profit_desc");
   const [activeModalProduct, setActiveModalProduct] = useState(null);
 
-  // Default seed data for initial rendering or when backend is empty
-  const defaultSeeds = useMemo(
-    () => [
-      {
-        productId: "demo-1",
-        title: "Ultra-Light Carbon Ergonomic Chair",
-        sku: "ULC-CHAIR-01",
-        salePrice: 199.0,
-        cogs: 68.0,
-        shippingCost: 18.5,
-        gatewayFee: 6.07,
-        adSpendPerUnit: 22.0,
-        discountPerUnit: 10.0,
-        returnLoss: 4.8,
-        netProfit: 69.63,
-        netMarginPercent: 35.0,
-        monthlyVolume: 45,
-      },
-      {
-        productId: "demo-2",
-        title: "Smart Ambient LED Desk Lamp",
-        sku: "SAL-LAMP-02",
-        salePrice: 79.0,
-        cogs: 28.5,
-        shippingCost: 8.5,
-        gatewayFee: 2.59,
-        adSpendPerUnit: 14.0,
-        discountPerUnit: 5.0,
-        returnLoss: 2.2,
-        netProfit: 18.21,
-        netMarginPercent: 23.1,
-        monthlyVolume: 80,
-      },
-      {
-        productId: "demo-3",
-        title: "Wireless Mechanical Keyboard",
-        sku: "WMK-KEY-03",
-        salePrice: 110.0,
-        cogs: 48.0,
-        shippingCost: 10.5,
-        gatewayFee: 3.49,
-        adSpendPerUnit: 24.0,
-        discountPerUnit: 12.0,
-        returnLoss: 3.5,
-        netProfit: 8.51,
-        netMarginPercent: 7.7,
-        monthlyVolume: 60,
-      },
-      {
-        productId: "demo-4",
-        title: "Dual Monitor Gas Spring Arm",
-        sku: "DMG-ARM-04",
-        salePrice: 65.0,
-        cogs: 34.0,
-        shippingCost: 14.0,
-        gatewayFee: 2.19,
-        adSpendPerUnit: 18.0,
-        discountPerUnit: 8.0,
-        returnLoss: 3.2,
-        netProfit: -14.39,
-        netMarginPercent: -22.1,
-        monthlyVolume: 50,
-      },
-    ],
-    []
-  );
+  const defaultSeeds = useMemo(() => [], []);
 
   // Fetch saved products from backend
   useEffect(() => {
@@ -373,229 +308,233 @@ export default function ProductProfitabilityRanking() {
       title="Product Profitability Ranking"
       subtitle="Ranks products from most profitable to least profitable to prioritize ad spend and stop margin drag."
     >
-      {loading ? (
-        <PageLoadingState
-          title="Loading Product Profitability Ranking..."
-          description="Ranking catalog net margins, revenue tiers, and profit champions."
-        />
-      ) : (
-        <BlockStack gap="500">
-          {/* Bleeder Alert Banner */}
-          {summary.bleederCount > 0 && (
-            <Banner tone="critical" title="Margin Drag Warning">
-              <p>
-                {summary.bleederCount} product(s) in your catalog lose money on every unit sold once all costs are factored in.
-              </p>
-            </Banner>
-          )}
+      <Box paddingInline={{ xs: "400", sm: "0" }}>
+        {loading ? (
+          <PageLoadingState
+            title="Loading Product Profitability Ranking..."
+            description="Ranking catalog net margins, revenue tiers, and profit champions."
+          />
+        ) : (
+          <BlockStack gap="500">
+            {/* Bleeder Alert Banner */}
+            {summary.bleederCount > 0 && (
+              <Banner tone="critical" title="Margin Drag Warning">
+                <p>
+                  {summary.bleederCount} product(s) in your catalog lose money on every unit sold once all costs are factored in.
+                </p>
+              </Banner>
+            )}
 
-          {/* Top Metric Cards */}
-          <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
-            <Card>
-              <BlockStack gap="200">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  #1 PROFIT DRIVER
-                </Text>
-                <InlineStack gap="100" blockAlign="baseline">
-                  <Text as="p" variant="headingLg" tone="success">
-                    ${summary.topProfit ? summary.topProfit.netProfit.toFixed(2) : "0.00"}
+            {/* Top Metric Cards */}
+            <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
+              <Card>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    #1 PROFIT DRIVER
                   </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    / unit
+                  <InlineStack gap="100" blockAlign="baseline">
+                    <Text as="p" variant="headingLg" tone="success">
+                      ${summary.topProfit ? summary.topProfit.netProfit.toFixed(2) : "0.00"}
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      / unit
+                    </Text>
+                  </InlineStack>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {summary.topProfit?.title || "N/A"}
                   </Text>
-                </InlineStack>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {summary.topProfit?.title || "N/A"}
-                </Text>
-              </BlockStack>
-            </Card>
+                </BlockStack>
+              </Card>
 
-            <Card>
-              <BlockStack gap="200">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  CATALOG AVG MARGIN
-                </Text>
-                <Text as="p" variant="headingLg">
-                  {summary.avgMargin}%
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Across {summary.total} audited items
-                </Text>
-              </BlockStack>
-            </Card>
+              <Card>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    CATALOG AVG MARGIN
+                  </Text>
+                  <Text as="p" variant="headingLg">
+                    {summary.avgMargin}%
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Across {summary.total} audited items
+                  </Text>
+                </BlockStack>
+              </Card>
 
-            <Card>
-              <BlockStack gap="200">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  MARGIN DRAGGERS
-                </Text>
-                <Text
-                  as="p"
-                  variant="headingLg"
-                  tone={summary.bleederCount > 0 ? "critical" : "success"}
-                >
-                  {summary.bleederCount} Products
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Operating at negative net profit
-                </Text>
-              </BlockStack>
-            </Card>
+              <Card>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    MARGIN DRAGGERS
+                  </Text>
+                  <Text
+                    as="p"
+                    variant="headingLg"
+                    tone={summary.bleederCount > 0 ? "critical" : "success"}
+                  >
+                    {summary.bleederCount} Products
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Operating at negative net profit
+                  </Text>
+                </BlockStack>
+              </Card>
 
-            <Card>
-              <BlockStack gap="200">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  EST. MONTHLY PROFIT
-                </Text>
-                <Text as="p" variant="headingLg">
-                  ${Number(summary.totalMonthly).toLocaleString()}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Monthly realized profit volume
-                </Text>
-              </BlockStack>
-            </Card>
-          </InlineGrid>
-
-          {/* Filters and Controls */}
-          <Card>
-            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-              <TextField
-                label="Search products"
-                labelHidden
-                placeholder="Search by title or SKU..."
-                value={searchTerm}
-                onChange={setSearchTerm}
-                prefix={<Icon source={SearchIcon} />}
-                clearButton
-                onClearButtonClick={() => setSearchTerm("")}
-                autoComplete="off"
-              />
-
-              <Select
-                label="Profit Tier"
-                labelHidden
-                options={tierOptions}
-                value={selectedTier}
-                onChange={setSelectedTier}
-              />
-
-              <Select
-                label="Sort By"
-                labelHidden
-                options={sortOptions}
-                value={sortBy}
-                onChange={setSortBy}
-              />
+              <Card>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    EST. MONTHLY PROFIT
+                  </Text>
+                  <Text as="p" variant="headingLg">
+                    ${Number(summary.totalMonthly).toLocaleString()}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Monthly realized profit volume
+                  </Text>
+                </BlockStack>
+              </Card>
             </InlineGrid>
-          </Card>
 
-          {/* Ranked Table */}
-          <Card padding="0">
-            <IndexTable
-              resourceName={{ singular: "product", plural: "products" }}
-              itemCount={rankedProducts.length}
-              selectable={false}
-              headings={[
-                { title: "Rank" },
-                { title: "Product" },
-                { title: "Price", alignment: "end" },
-                { title: "Loaded Costs", alignment: "end" },
-                { title: "Net Profit", alignment: "end" },
-                { title: "Net Margin" },
-                { title: "Recommended Action" },
-                { title: "Breakdown", alignment: "end" },
+            {/* Filters and Controls */}
+            <Card>
+              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                <TextField
+                  label="Search products"
+                  labelHidden
+                  placeholder="Search by title or SKU..."
+                  value={searchTerm}
+                  onChange={setSearchTerm}
+                  prefix={<Icon source={SearchIcon} />}
+                  clearButton
+                  onClearButtonClick={() => setSearchTerm("")}
+                  autoComplete="off"
+                />
+
+                <Select
+                  label="Profit Tier"
+                  labelHidden
+                  options={tierOptions}
+                  value={selectedTier}
+                  onChange={setSelectedTier}
+                />
+
+                <Select
+                  label="Sort By"
+                  labelHidden
+                  options={sortOptions}
+                  value={sortBy}
+                  onChange={setSortBy}
+                />
+              </InlineGrid>
+            </Card>
+
+            {/* Ranked Table */}
+            <Card padding="0">
+              <IndexTable
+                resourceName={{ singular: "product", plural: "products" }}
+                itemCount={rankedProducts.length}
+                selectable={false}
+                headings={[
+                  { title: "Rank" },
+                  { title: "Product" },
+                  { title: "Price", alignment: "end" },
+                  { title: "Loaded Costs", alignment: "end" },
+                  { title: "Net Profit", alignment: "end" },
+                  { title: "Net Margin" },
+                  { title: "Recommended Action" },
+                  { title: "Breakdown", alignment: "end" },
+                ]}
+              >
+                {rowMarkup}
+              </IndexTable>
+            </Card>
+
+            {/* Inspect Modal */}
+            <Modal
+              open={Boolean(activeModalProduct)}
+              onClose={() => setActiveModalProduct(null)}
+              title={
+                activeModalProduct
+                  ? `${activeModalProduct.title} (Rank #${activeModalProduct.rank})`
+                  : ""
+              }
+              secondaryActions={[
+                {
+                  content: "Close",
+                  onAction: () => setActiveModalProduct(null),
+                },
               ]}
             >
-              {rowMarkup}
-            </IndexTable>
-          </Card>
-
-          {/* Inspect Modal */}
-          <Modal
-            open={Boolean(activeModalProduct)}
-            onClose={() => setActiveModalProduct(null)}
-            title={
-              activeModalProduct
-                ? `${activeModalProduct.title} (Rank #${activeModalProduct.rank})`
-                : ""
-            }
-            secondaryActions={[
-              {
-                content: "Close",
-                onAction: () => setActiveModalProduct(null),
-              },
-            ]}
-          >
-            {activeModalProduct && (
-              <Modal.Section>
-                <BlockStack gap="200">
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd">Sale Price:</Text>
-                    <Text as="span" variant="bodyMd" fontWeight="bold">
-                      ${activeModalProduct.salePrice.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Product Cost (COGS):</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.cogs.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Shipping:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.shippingCost.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Packaging &amp; Handling Labor:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.pkgLabor.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Payment Fees:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.gatewayFee.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Ad Spend:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.adSpendPerUnit.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Discounts:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.discountPerUnit.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="bodyMd" tone="critical">- Amortized Returns:</Text>
-                    <Text as="span" variant="bodyMd" tone="critical">
-                      -${activeModalProduct.returnLoss.toFixed(2)}
-                    </Text>
-                  </InlineStack>
-                  <Divider />
-                  <InlineStack align="space-between">
-                    <Text as="span" variant="headingSm">Net Profit:</Text>
-                    <Text
-                      as="span"
-                      variant="headingSm"
-                      tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
-                    >
-                      ${activeModalProduct.netProfit.toFixed(2)} (
-                      {activeModalProduct.netMarginPercent.toFixed(1)}%)
-                    </Text>
-                  </InlineStack>
-                </BlockStack>
-              </Modal.Section>
-            )}
-          </Modal>
-        </BlockStack>
-      )}
+              {activeModalProduct && (
+                <Modal.Section>
+                  <Box paddingInline={{ xs: "300", sm: "0" }}>
+                  <BlockStack gap="200">
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd">Sale Price:</Text>
+                      <Text as="span" variant="bodyMd" fontWeight="bold">
+                        ${activeModalProduct.salePrice.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Product Cost (COGS):</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.cogs.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Shipping:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.shippingCost.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Packaging &amp; Handling Labor:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.pkgLabor.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Payment Fees:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.gatewayFee.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Ad Spend:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.adSpendPerUnit.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Discounts:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.discountPerUnit.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="bodyMd" tone="critical">- Amortized Returns:</Text>
+                      <Text as="span" variant="bodyMd" tone="critical">
+                        -${activeModalProduct.returnLoss.toFixed(2)}
+                      </Text>
+                    </InlineStack>
+                    <Divider />
+                    <InlineStack align="space-between">
+                      <Text as="span" variant="headingSm">Net Profit:</Text>
+                      <Text
+                        as="span"
+                        variant="headingSm"
+                        tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
+                      >
+                        ${activeModalProduct.netProfit.toFixed(2)} (
+                        {activeModalProduct.netMarginPercent.toFixed(1)}%)
+                      </Text>
+                    </InlineStack>
+                  </BlockStack>
+                  </Box>
+                </Modal.Section>
+              )}
+            </Modal>
+          </BlockStack>
+        )}
+      </Box>
     </Page>
   );
 }
