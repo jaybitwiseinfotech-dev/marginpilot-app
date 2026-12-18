@@ -728,171 +728,171 @@ export default function InventoryProfitIntelligence({ onNavigate }) {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Banner tone={activeModalProduct.quadrantTone}>
-                      <p>
-                        <strong>{activeModalProduct.quadrantLabel}:</strong> {activeModalProduct.recommendation}
-                      </p>
-                    </Banner>
+                    <BlockStack gap="400">
+                      <Banner tone={activeModalProduct.quadrantTone}>
+                        <p>
+                          <strong>{activeModalProduct.quadrantLabel}:</strong> {activeModalProduct.recommendation}
+                        </p>
+                      </Banner>
 
-                    <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                      <InlineGrid columns={3} gap="200">
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodySm" tone="subdued">
-                            Stock On Hand:
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <InlineGrid columns={3} gap="200">
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              Stock On Hand:
+                            </Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                              {activeModalProduct.stockOnHand} units
+                            </Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              Trapped Wholesale Capital:
+                            </Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
+                              ${activeModalProduct.trappedWholesaleCapital.toLocaleString()}
+                            </Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              Days of Supply:
+                            </Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                              {activeModalProduct.daysOfSupply} days
+                            </Text>
+                          </BlockStack>
+                        </InlineGrid>
+                      </Box>
+
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="200">
+                          <Text as="h4" variant="headingSm" fontWeight="bold">
+                            Where the Profit Actually Goes (Waterfall):
                           </Text>
-                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                            {activeModalProduct.stockOnHand} units
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm" fontWeight="bold">
+                              Cost Component
+                            </Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">
+                              Per Unit Amount
+                            </Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">
+                              Trapped in Stock ({activeModalProduct.stockOnHand} units)
+                            </Text>
+                          </InlineGrid>
+                          <Divider />
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm">
+                              1. Sale Price
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              ${activeModalProduct.salePrice.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              ${(activeModalProduct.salePrice * activeModalProduct.stockOnHand).toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm" fontWeight="bold">
+                              2. Supplier COGS
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone="critical">
+                              -${activeModalProduct.cogs.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone="critical">
+                              -${activeModalProduct.trappedWholesaleCapital.toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm">
+                              3. Freight &amp; Shipping
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${activeModalProduct.shippingCost.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${(activeModalProduct.shippingCost * activeModalProduct.stockOnHand).toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm">
+                              4. Payment Processing Fee
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${activeModalProduct.gatewayFee.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${(activeModalProduct.gatewayFee * activeModalProduct.stockOnHand).toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm">
+                              5. Advertising (CAC)
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${activeModalProduct.adSpendPerUnit.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${(activeModalProduct.adSpendPerUnit * activeModalProduct.stockOnHand).toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodySm">
+                              6. Return Allowance
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${activeModalProduct.returnLoss.toFixed(2)}
+                            </Text>
+                            <Text as="span" variant="bodySm" alignment="end">
+                              -${(activeModalProduct.returnLoss * activeModalProduct.stockOnHand).toLocaleString()}
+                            </Text>
+                          </InlineGrid>
+                          <Divider />
+
+                          <InlineGrid columns={3} gap="200">
+                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                              Actual Net Profit
+                            </Text>
+                            <Text
+                              as="span"
+                              variant="bodyMd"
+                              fontWeight="bold"
+                              tone={activeModalProduct.unitNetProfit > 0 ? "success" : "critical"}
+                              alignment="end"
+                            >
+                              ${activeModalProduct.unitNetProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
+                            </Text>
+                            <Text
+                              as="span"
+                              variant="bodyMd"
+                              fontWeight="bold"
+                              tone={activeModalProduct.unitNetProfit > 0 ? "success" : "critical"}
+                              alignment="end"
+                            >
+                              ${(activeModalProduct.unitNetProfit * activeModalProduct.stockOnHand).toLocaleString()} total profit
+                            </Text>
+                          </InlineGrid>
+                        </BlockStack>
+                      </Box>
+
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="100">
+                          <Text as="h4" variant="headingSm" fontWeight="bold">
+                            Working Capital Liberation Scenario ({clearanceDiscountPct}% Clearance):
+                          </Text>
+                          <Text as="p" variant="bodySm">
+                            Clearance Selling Price: <strong>${activeModalProduct.clearancePrice.toFixed(2)}</strong> (Net profit: ${activeModalProduct.clearanceUnitProfit.toFixed(2)}/unit). Selling all {activeModalProduct.stockOnHand} units frees up <strong>${activeModalProduct.liberatedCashOnClearance.toLocaleString()} in liquid cash</strong> to reallocate to top-performing SKUs.
                           </Text>
                         </BlockStack>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodySm" tone="subdued">
-                            Trapped Wholesale Capital:
-                          </Text>
-                          <Text as="span" variant="bodyMd" fontWeight="bold" tone="critical">
-                            ${activeModalProduct.trappedWholesaleCapital.toLocaleString()}
-                          </Text>
-                        </BlockStack>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodySm" tone="subdued">
-                            Days of Supply:
-                          </Text>
-                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                            {activeModalProduct.daysOfSupply} days
-                          </Text>
-                        </BlockStack>
-                      </InlineGrid>
-                    </Box>
-
-                    <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                      <BlockStack gap="200">
-                        <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Where the Profit Actually Goes (Waterfall):
-                        </Text>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm" fontWeight="bold">
-                            Cost Component
-                          </Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">
-                            Per Unit Amount
-                          </Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">
-                            Trapped in Stock ({activeModalProduct.stockOnHand} units)
-                          </Text>
-                        </InlineGrid>
-                        <Divider />
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm">
-                            1. Sale Price
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            ${activeModalProduct.salePrice.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            ${(activeModalProduct.salePrice * activeModalProduct.stockOnHand).toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm" fontWeight="bold">
-                            2. Supplier COGS
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone="critical">
-                            -${activeModalProduct.cogs.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone="critical">
-                            -${activeModalProduct.trappedWholesaleCapital.toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm">
-                            3. Freight &amp; Shipping
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${activeModalProduct.shippingCost.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${(activeModalProduct.shippingCost * activeModalProduct.stockOnHand).toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm">
-                            4. Payment Processing Fee
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${activeModalProduct.gatewayFee.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${(activeModalProduct.gatewayFee * activeModalProduct.stockOnHand).toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm">
-                            5. Advertising (CAC)
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${activeModalProduct.adSpendPerUnit.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${(activeModalProduct.adSpendPerUnit * activeModalProduct.stockOnHand).toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodySm">
-                            6. Return Allowance
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${activeModalProduct.returnLoss.toFixed(2)}
-                          </Text>
-                          <Text as="span" variant="bodySm" alignment="end">
-                            -${(activeModalProduct.returnLoss * activeModalProduct.stockOnHand).toLocaleString()}
-                          </Text>
-                        </InlineGrid>
-                        <Divider />
-
-                        <InlineGrid columns={3} gap="200">
-                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                            Actual Net Profit
-                          </Text>
-                          <Text
-                            as="span"
-                            variant="bodyMd"
-                            fontWeight="bold"
-                            tone={activeModalProduct.unitNetProfit > 0 ? "success" : "critical"}
-                            alignment="end"
-                          >
-                            ${activeModalProduct.unitNetProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
-                          </Text>
-                          <Text
-                            as="span"
-                            variant="bodyMd"
-                            fontWeight="bold"
-                            tone={activeModalProduct.unitNetProfit > 0 ? "success" : "critical"}
-                            alignment="end"
-                          >
-                            ${(activeModalProduct.unitNetProfit * activeModalProduct.stockOnHand).toLocaleString()} total profit
-                          </Text>
-                        </InlineGrid>
-                      </BlockStack>
-                    </Box>
-
-                    <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                      <BlockStack gap="100">
-                        <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Working Capital Liberation Scenario ({clearanceDiscountPct}% Clearance):
-                        </Text>
-                        <Text as="p" variant="bodySm">
-                          Clearance Selling Price: <strong>${activeModalProduct.clearancePrice.toFixed(2)}</strong> (Net profit: ${activeModalProduct.clearanceUnitProfit.toFixed(2)}/unit). Selling all {activeModalProduct.stockOnHand} units frees up <strong>${activeModalProduct.liberatedCashOnClearance.toLocaleString()} in liquid cash</strong> to reallocate to top-performing SKUs.
-                        </Text>
-                      </BlockStack>
-                    </Box>
-                  </BlockStack>
+                      </Box>
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

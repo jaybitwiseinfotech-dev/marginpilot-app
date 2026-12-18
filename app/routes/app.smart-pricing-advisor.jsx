@@ -11,6 +11,7 @@ import {
   TextField,
   Select,
   Button,
+  ButtonGroup,
   Badge,
   IndexTable,
   Divider,
@@ -32,10 +33,12 @@ import {
   ProductIcon,
   SettingsIcon,
   InfoIcon,
+  ViewIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
@@ -45,6 +48,12 @@ import { calculateMerchantEconomics } from "../utils/merchantEconomics";
 
 const TIMING_RANGE_STORAGE_KEY = "mp_hidden_cost_timing_range_v1";
 const TIMING_STORAGE_KEY = "mp_profit_calc_timing_v1";
+
+function fmtMoney(val) {
+  const num = Number(val || 0);
+  const sign = num < 0 ? "-" : "";
+  return `${sign}$${Math.abs(num).toFixed(2)}`;
+}
 
 const TIMING_DURATION_MAP = {
   "24h": { label: "Today (24h)", value: "24h", ms: 24 * 60 * 60 * 1000 },
@@ -195,6 +204,10 @@ function computeDurationAdjustedTargetMargin({
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const url = new URL(request.url);
+  const orderPeriod = url.searchParams.get("period") || "30d";
+  const orderStartDate = url.searchParams.get("startDate") || "";
+  const orderEndDate = url.searchParams.get("endDate") || "";
 
   let shopifyCollections = [];
   let shopifyProducts = [];
@@ -476,6 +489,43 @@ export const loader = async ({ request }) => {
     };
   });
 
+  // Fetch real-time store order profit & sales summaries for all standard periods in parallel
+  // so switching Today / Yesterday / 7d / 30d / 90d / Year / All Time is instant with zero loading.
+  const PRESET_PERIODS = ["today", "yesterday", "7d", "30d", "90d", "year", "all"];
+  const realTimeProfitByPeriod = {};
+  try {
+    const entries = await Promise.all(
+      PRESET_PERIODS.map(async (pKey) => {
+        try {
+          const rtRes = await fetch(
+            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          );
+          if (rtRes.ok) {
+            return [pKey, await rtRes.json()];
+          }
+        } catch {
+          // ignore individual period failure
+        }
+        return [pKey, null];
+      })
+    );
+    for (const [k, v] of entries) {
+      if (v) realTimeProfitByPeriod[k] = v;
+    }
+
+    if (orderPeriod === "custom" && (orderStartDate || orderEndDate)) {
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (orderStartDate) rtParams.set("startDate", orderStartDate);
+      if (orderEndDate) rtParams.set("endDate", orderEndDate);
+      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      if (customRes.ok) {
+        realTimeProfitByPeriod.custom = await customRes.json();
+      }
+    }
+  } catch (err) {
+    console.warn("[SmartPricingAdvisor] Real-time order profit fetch warning:", err.message);
+  }
+
   return {
     shop,
     collections: shopifyCollections,
@@ -483,6 +533,10 @@ export const loader = async ({ request }) => {
     catalog,
     backendSummary,
     hiddenCostTimingRange,
+    realTimeProfitByPeriod,
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
   };
 };
 
@@ -491,6 +545,21 @@ export const action = async ({ request }) => {
   const shop = session.shop;
   const formData = await request.formData();
   const intent = formData.get("intent");
+
+  if (intent === "fetch_custom_orders") {
+    try {
+      const startDate = String(formData.get("startDate") || "");
+      const endDate = String(formData.get("endDate") || "");
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (startDate) rtParams.set("startDate", startDate);
+      if (endDate) rtParams.set("endDate", endDate);
+      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const data = rtRes.ok ? await rtRes.json() : null;
+      return { success: true, ok: true, intent: "fetch_custom_orders", data };
+    } catch (err) {
+      return { success: false, ok: false, intent: "fetch_custom_orders", error: err?.message || "Failed to load custom range" };
+    }
+  }
 
   // 1. Save Store Defaults
   if (intent === "save-settings") {
@@ -609,6 +678,42 @@ export const action = async ({ request }) => {
     };
   }
 
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      await handlePageSyncAction({
+        shop,
+        module: "pricing-advisor",
+        moduleLabel: "Smart Pricing Advisor",
+        title: `Synced ${syncResult.syncedCount} real store orders`,
+        description: "Updated real-time storefront units sold, sales revenue, costs, and pricing recommendations.",
+        route: "/app/smart-pricing-advisor",
+      });
+      return { success: true, ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { success: false, ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
+
+  if (intent === "product_order_history") {
+    try {
+      const params = new URLSearchParams({
+        shop,
+        productId: String(formData.get("productId") || ""),
+        variantId: String(formData.get("variantId") || ""),
+        title: String(formData.get("title") || ""),
+      });
+      const res = await fetch(`${BACKEND_URL}/api/orders/product-history?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, intent: "product_order_history", error: data?.error || "Failed to load product history" };
+      }
+      return { ok: true, intent: "product_order_history", data };
+    } catch (err) {
+      return { ok: false, intent: "product_order_history", error: err?.message || "Failed to load product history" };
+    }
+  }
+
   if (intent === "log_sync") {
     return handlePageSyncAction({
       shop,
@@ -624,8 +729,20 @@ export const action = async ({ request }) => {
 };
 
 export default function SmartPricingAdvisor() {
-  const { collections, catalog, backendSummary, hiddenCostTimingRange = "30d" } = useLoaderData();
+  const {
+    collections,
+    catalog,
+    backendSummary,
+    hiddenCostTimingRange = "30d",
+    realTimeProfitByPeriod = {},
+    orderPeriod = "30d",
+    orderStartDate = "",
+    orderEndDate = "",
+  } = useLoaderData();
   const fetcher = useFetcher();
+  const orderFetcher = useFetcher();
+  const customOrderFetcher = useFetcher();
+  const productHistoryFetcher = useFetcher();
   const shopify = useAppBridge();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Pricing recommendations synced & refreshed",
@@ -633,6 +750,59 @@ export default function SmartPricingAdvisor() {
   });
   const [searchParams] = useSearchParams();
   const { mdUp } = useBreakpoints({ defaults: { mdUp: true } });
+
+  const isSyncingOrders = orderFetcher.state !== "idle";
+  const [activeOrderPeriod, setActiveOrderPeriod] = useState(orderPeriod || "30d");
+  const [customStart, setCustomStart] = useState(orderStartDate || "");
+  const [customEnd, setCustomEnd] = useState(orderEndDate || "");
+
+  const realTimeProfit = useMemo(() => {
+    if (activeOrderPeriod === "custom") {
+      if (customOrderFetcher.data?.intent === "fetch_custom_orders" && customOrderFetcher.data?.data) {
+        return customOrderFetcher.data.data;
+      }
+      return realTimeProfitByPeriod?.custom || realTimeProfitByPeriod?.["30d"] || null;
+    }
+    return realTimeProfitByPeriod?.[activeOrderPeriod] || null;
+  }, [activeOrderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
+  const [breakdownGranularity, setBreakdownGranularity] = useState("daily");
+  const [rtDetailProduct, setRtDetailProduct] = useState(null);
+  const [rtHistoryGranularity, setRtHistoryGranularity] = useState("daily");
+
+  const isLoadingRtHistory = productHistoryFetcher.state !== "idle";
+  const rtHistoryData =
+    productHistoryFetcher.data?.intent === "product_order_history" && productHistoryFetcher.data?.ok
+      ? productHistoryFetcher.data.data
+      : null;
+
+  const handleOrderPeriodChange = (nextPeriod) => {
+    setActiveOrderPeriod(nextPeriod);
+  };
+
+  const handleApplyCustomDates = () => {
+    customOrderFetcher.submit(
+      { intent: "fetch_custom_orders", startDate: customStart, endDate: customEnd },
+      { method: "post" }
+    );
+  };
+
+  const handleSyncOrders = () => {
+    orderFetcher.submit({ intent: "sync_orders" }, { method: "post" });
+  };
+
+  const handleOpenRtProductModal = (item) => {
+    setRtDetailProduct(item);
+    setRtHistoryGranularity("daily");
+    productHistoryFetcher.submit(
+      {
+        intent: "product_order_history",
+        productId: item.productId || "",
+        variantId: item.variantId || "",
+        title: item.title || "",
+      },
+      { method: "post" }
+    );
+  };
 
   const [pageReady, setPageReady] = useState(false);
   const [activeTimingRange, setActiveTimingRange] = useState(hiddenCostTimingRange);
@@ -1020,6 +1190,100 @@ export default function SmartPricingAdvisor() {
       competitorRisk,
     };
   }, [catalog]);
+
+  // Enrich real-time storefront sold products with cost, profit & AI recommended price
+  const realTimeProductRows = useMemo(() => {
+    const normId = (val) => {
+      const str = String(val || "").trim();
+      const match = str.match(/\/(\d+)$/);
+      return match ? match[1] : str;
+    };
+    const defaultTargetMargin = Math.max(
+      1,
+      Math.min(85, parseFloat(backendSummary?.settings?.defaultTargetMarginPercent) || 25.0)
+    );
+    const defaultGwRate = 0.029;
+    const defaultGwFixed = 0.3;
+
+    return (realTimeProfit?.productBreakdown || []).map((item) => {
+      const targetPid = normId(item.productId);
+      const targetVid = normId(item.variantId);
+      const matchedCatalog =
+        catalog.find(
+          (p) =>
+            normId(p.productId) === targetPid &&
+            targetVid &&
+            normId(p.variantId) === targetVid
+        ) ||
+        catalog.find((p) => normId(p.productId) === targetPid) ||
+        catalog.find((p) => p.title === item.title) ||
+        null;
+
+      const units = Math.max(0, Number(item.unitsSold || 0));
+      const actualUnitCost =
+        units > 0 && item.totalCost > 0
+          ? Number((item.totalCost / units).toFixed(2))
+          : matchedCatalog?.currentLoadedCost || 0;
+
+      let recommendedPrice = matchedCatalog?.recommendedPrice || 0;
+      let recommendedNetProfit = matchedCatalog?.recommendedNetProfit || 0;
+
+      if (!matchedCatalog && actualUnitCost > 0) {
+        const avgPrice = Number(item.avgSellingPrice || 0);
+        const estNonGwCost = Math.max(0, actualUnitCost - (avgPrice * defaultGwRate + defaultGwFixed));
+        const denom = Math.max(0.05, 1 - defaultGwRate - defaultTargetMargin / 100);
+        const rawRec = (estNonGwCost + defaultGwFixed) / denom;
+        const floor = Math.floor(rawRec);
+        recommendedPrice = Number((rawRec > floor + 0.99 ? floor + 1.99 : floor + 0.99).toFixed(2));
+        const recGw = recommendedPrice * defaultGwRate + defaultGwFixed;
+        recommendedNetProfit = Number((recommendedPrice - (estNonGwCost + recGw)).toFixed(2));
+      }
+
+      const actualUnitProfit = Number(item.unitNetProfit || 0);
+      const unitLift =
+        recommendedPrice > 0 && (matchedCatalog || actualUnitCost > 0)
+          ? Number((recommendedNetProfit - actualUnitProfit).toFixed(2))
+          : 0;
+      const periodLift = Number((unitLift * units).toFixed(2));
+
+      const rawVar = item.variantTitle || matchedCatalog?.variantTitle || "";
+      const variantTitle = rawVar && rawVar !== "Default Title" ? rawVar : "";
+
+      return {
+        ...item,
+        variantTitle,
+        matchedCatalog,
+        actualUnitCost,
+        recommendedPrice,
+        recommendedNetProfit,
+        unitLift,
+        periodLift,
+      };
+    });
+  }, [realTimeProfit, catalog, backendSummary]);
+
+  const totalRealTimeProfitLift = useMemo(() => {
+    return Number(
+      realTimeProductRows
+        .reduce((sum, r) => sum + Math.max(0, Number(r.periodLift || 0)), 0)
+        .toFixed(2)
+    );
+  }, [realTimeProductRows]);
+  const selectedStorefrontProductRow = realTimeProductRows.find(
+    (item) => item.matchedCatalog === selectedProduct
+  );
+  const outcomeRecommendedPrice =
+    selectedStorefrontProductRow?.recommendedPrice > 0
+      ? selectedStorefrontProductRow.recommendedPrice
+      : sim.recommendedPrice;
+
+  const activePeriodBreakdownRows = useMemo(() => {
+    const b = realTimeProfit?.breakdowns;
+    if (!b) return [];
+    if (breakdownGranularity === "weekly") return b.weekly || [];
+    if (breakdownGranularity === "monthly") return b.monthly || [];
+    return b.daily || [];
+  }, [realTimeProfit, breakdownGranularity]);
 
   // Handle Apply Price to Shopify
   const handleApplyPriceToShopify = (prod, priceToApply) => {
@@ -1532,63 +1796,561 @@ export default function SmartPricingAdvisor() {
                 </Card>
               </InlineGrid>
 
-              {/* 3. WORKED EXAMPLE CARD: SOLVING THE $50 -> $3 MARGIN EROSION */}
+              {/* 3. REAL-TIME STOREFRONT SALES, REVENUE & SMART PRICING (ACTUAL ORDERS) */}
               <Card>
-                <BlockStack gap="300">
+                <BlockStack gap="400">
                   <InlineStack align="space-between" blockAlign="center" wrap>
-                    <Text variant="headingSm" as="h4">
-                      The Pricing Solution: How Smart Pricing Fixes the $3 Profit Problem
-                    </Text>
-                    <Badge tone="magic">Spec Worked Example ($50 Price $\rightarrow$ $47 Loaded Cost)</Badge>
+                    <BlockStack gap="100">
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="h2" variant="headingMd">
+                          Real-Time Storefront Sales, Revenue &amp; Recommended Pricing (Actual Orders)
+                        </Text>
+                        <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                          {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Orders Synced`}
+                        </Badge>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Live Shopify storefront units sold, sales &amp; revenue, loaded costs, and AI recommended price lift — daywise, weekwise, and monthwise.
+                      </Text>
+                    </BlockStack>
+                    <Button
+                      variant="primary"
+                      icon={RefreshIcon}
+                      loading={isSyncingOrders}
+                      onClick={handleSyncOrders}
+                    >
+                      Sync Store Orders
+                    </Button>
                   </InlineStack>
 
-                  <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
-                    <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                      <BlockStack gap="100">
-                        <Text variant="headingXs" tone="subdued" as="h6">
-                          1. CURRENT PROBLEM (UNDERPRICED)
-                        </Text>
-                        <Text variant="bodySm" as="p">Selling Price: <strong>$50.00</strong></Text>
-                        <Text variant="bodySm" as="p">Total Loaded Cost (COGS + Hidden): <strong>$47.00</strong></Text>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="headingSm" as="span">Actual Net Profit:</Text>
-                          <Text variant="headingSm" tone="critical" as="span">$3.00 (6% Margin)</Text>
-                        </InlineStack>
-                        <Text variant="bodyXs" tone="subdued" as="p">
-                          Merchant loses money on ad variance or return spikes.
-                        </Text>
-                      </BlockStack>
+                  {orderFetcher.data?.intent === "sync_orders" && (
+                    <Banner
+                      tone={orderFetcher.data.ok ? "success" : "critical"}
+                      title={
+                        orderFetcher.data.ok
+                          ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                          : `Order sync error: ${orderFetcher.data.error}`
+                      }
+                    />
+                  )}
 
-                      <BlockStack gap="100">
-                        <Text variant="headingXs" tone="subdued" as="h6">
-                          2. SMART PRICING ADVICE (25% TARGET)
-                        </Text>
-                        <Text variant="bodySm" as="p">Target Desired Net Margin: <strong>25.0%</strong></Text>
-                        <Text variant="bodySm" as="p">Required Selling Price: <strong>$59.99</strong></Text>
-                        <Text variant="bodySm" as="p">Competitor Benchmark Price: <strong>$62.00</strong></Text>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="headingSm" as="span">New Net Profit:</Text>
-                          <Text variant="headingSm" tone="success" as="span">$12.95 (21.6% Net)</Text>
-                        </InlineStack>
-                      </BlockStack>
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    {!mdUp ? (
+                      <Box width="100%">
+                        <Select
+                          label="Date range"
+                          labelHidden
+                          options={[
+                            { label: "Today", value: "today" },
+                            { label: "Yesterday", value: "yesterday" },
+                            { label: "7 Days", value: "7d" },
+                            { label: "30 Days", value: "30d" },
+                            { label: "90 Days", value: "90d" },
+                            { label: "This Year", value: "year" },
+                            { label: "All Time", value: "all" },
+                            { label: "Custom", value: "custom" },
+                          ]}
+                          value={activeOrderPeriod}
+                          onChange={(val) => handleOrderPeriodChange(val)}
+                        />
+                      </Box>
+                    ) : (
+                      <ButtonGroup variant="segmented">
+                        {[
+                          { id: "today", label: "Today" },
+                          { id: "yesterday", label: "Yesterday" },
+                          { id: "7d", label: "7 Days" },
+                          { id: "30d", label: "30 Days" },
+                          { id: "90d", label: "90 Days" },
+                          { id: "year", label: "This Year" },
+                          { id: "all", label: "All Time" },
+                          { id: "custom", label: "Custom" },
+                        ].map((opt) => (
+                          <Button
+                            key={opt.id}
+                            pressed={activeOrderPeriod === opt.id}
+                            onClick={() => handleOrderPeriodChange(opt.id)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </ButtonGroup>
+                    )}
 
-                      <BlockStack gap="100">
-                        <Text variant="headingXs" tone="subdued" as="h6">
-                          3. PROFIT LIFT &amp; MARKET SAFETY
-                        </Text>
-                        <Text variant="bodySm" as="p">Unit Profit Lift: <strong>+$9.95 per order</strong></Text>
-                        <Text variant="bodySm" as="p">Monthly Lift (30 sales): <strong>+$298.50/mo</strong></Text>
-                        <Divider />
-                        <Box background="bg-surface-success" padding="200" borderRadius="100">
-                          <Text variant="bodyXs" tone="success" as="p" fontWeight="semibold">
-                            ✓ Competitive Advantage: $59.99 is still $2.01 cheaper than competitor ($62.00) while capturing +331% more profit!
-                          </Text>
+                    {activeOrderPeriod === "custom" && (
+                      <InlineStack gap="200" blockAlign="end" wrap>
+                        <TextField
+                          label="Start Date"
+                          type="date"
+                          value={customStart}
+                          onChange={setCustomStart}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="End Date"
+                          type="date"
+                          value={customEnd}
+                          onChange={setCustomEnd}
+                          autoComplete="off"
+                        />
+                        <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                      </InlineStack>
+                    )}
+                  </InlineStack>
+
+                  {realTimeProfit?.summary ? (
+                    <BlockStack gap="400">
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Units Sold &amp; Orders</Text>
+                            <Text as="p" variant="headingLg">
+                              {realTimeProfit.summary.unitsSold} units
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {realTimeProfit.summary.orderCount} orders (AOV {fmtMoney(realTimeProfit.summary.avgOrderValue)})
+                            </Text>
+                          </BlockStack>
                         </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Sales &amp; Revenue Happened</Text>
+                            <Text as="p" variant="headingLg">
+                              {fmtMoney(realTimeProfit.summary.totalRevenueWithShipping ?? realTimeProfit.summary.netSales)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Net Sales {fmtMoney(realTimeProfit.summary.netSales)} · Gross {fmtMoney(realTimeProfit.summary.grossSales)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="p" variant="bodySm" tone="subdued">Actual Profit &amp; Cost</Text>
+                              <Badge tone={realTimeProfit.summary.marginPercent >= 15 ? "success" : "warning"}>
+                                {`${realTimeProfit.summary.marginPercent}% margin`}
+                              </Badge>
+                            </InlineStack>
+                            <Text
+                              as="p"
+                              variant="headingLg"
+                              tone={realTimeProfit.summary.netProfit >= 0 ? "success" : "critical"}
+                            >
+                              {fmtMoney(realTimeProfit.summary.netProfit)}
+                            </Text>
+                            < Text as="p" variant="bodySm" tone="subdued">
+                              Total Costs {fmtMoney(realTimeProfit.summary.totalAllCosts)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-success" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="success" fontWeight="semibold">
+                              Recommended Price Lift
+                            </Text>
+                            <Text as="p" variant="headingLg" tone="success">
+                              +{fmtMoney(totalRealTimeProfitLift)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Extra profit on {realTimeProfit.summary.unitsSold} sold units at AI prices
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      {/* Daywise / Weekwise / Monthwise Breakdown */}
+                      <BlockStack gap="300">
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                          <BlockStack gap="050">
+                            <Text as="h3" variant="headingSm">
+                              Units Sold, Sales &amp; Revenue Breakdown ({breakdownGranularity === "daily" ? "Daywise" : breakdownGranularity === "weekly" ? "Weekwise" : "Monthwise"})
+                            </Text>
+                            <Text as="p" variant="bodyXs" tone="subdued">
+                              Switch between Daywise, Weekwise, and Monthwise to see exact units sold, sales &amp; revenue, costs, and net profit.
+                            </Text>
+                          </BlockStack>
+                          <ButtonGroup variant="segmented">
+                            <Button
+                              pressed={breakdownGranularity === "daily"}
+                              onClick={() => setBreakdownGranularity("daily")}
+                            >
+                              Daywise
+                            </Button>
+                            <Button
+                              pressed={breakdownGranularity === "weekly"}
+                              onClick={() => setBreakdownGranularity("weekly")}
+                            >
+                              Weekwise
+                            </Button>
+                            <Button
+                              pressed={breakdownGranularity === "monthly"}
+                              onClick={() => setBreakdownGranularity("monthly")}
+                            >
+                              Monthwise
+                            </Button>
+                          </ButtonGroup>
+                        </InlineStack>
+
+                        {activePeriodBreakdownRows.length > 0 ? (
+                          !mdUp ? (
+                            <BlockStack gap="250">
+                              {activePeriodBreakdownRows.slice(0, 15).map((row, idx) => (
+                                <Box
+                                  key={`spa-period-mobile-${row.key}-${idx}`}
+                                  borderWidth="025"
+                                  borderColor="border"
+                                  borderRadius="300"
+                                  padding="300"
+                                  background="bg-surface"
+                                >
+                                  <BlockStack gap="250">
+                                    <InlineStack align="space-between" blockAlign="center" gap="200">
+                                      <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                        {row.label}
+                                      </Text>
+                                      <Badge tone={row.marginPercent >= 25 ? "success" : row.marginPercent >= 10 ? "info" : row.marginPercent >= 0 ? "warning" : "critical"}>
+                                        {`${row.marginPercent}%`}
+                                      </Badge>
+                                    </InlineStack>
+                                    <InlineGrid columns={2} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Orders</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{row.orders}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{`${row.unitsSold} units`}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Gross Sales</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.grossSales)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Sales &amp; Revenue</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.totalRevenue)}</Text>
+                                        {row.totalRevenue !== row.netSales && (
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Net Sales {fmtMoney(row.netSales)}
+                                          </Text>
+                                        )}
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Total Costs</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.totalCosts)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="bold" tone={row.netProfit >= 0 ? "success" : "critical"}>
+                                          {fmtMoney(row.netProfit)}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Avg Unit Price</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.avgUnitPrice)}</Text>
+                                      </BlockStack>
+                                    </InlineGrid>
+                                  </BlockStack>
+                                </Box>
+                              ))}
+                            </BlockStack>
+                          ) : (
+                            <IndexTable
+                              resourceName={{ singular: "period", plural: "periods" }}
+                              itemCount={activePeriodBreakdownRows.slice(0, 15).length}
+                              selectable={false}
+                              headings={[
+                                { title: breakdownGranularity === "daily" ? "Day" : breakdownGranularity === "weekly" ? "Week" : "Month" },
+                                { title: "Orders" },
+                                { title: "Units Sold" },
+                                { title: "Gross Sales" },
+                                { title: "Net Sales & Revenue" },
+                                { title: "Total Costs" },
+                                { title: "Net Profit" },
+                                { title: "Margin" },
+                                { title: "Avg Unit Price" },
+                              ]}
+                            >
+                              {activePeriodBreakdownRows.slice(0, 15).map((row, idx) => (
+                                <IndexTable.Row id={`spa-period-${row.key}-${idx}`} key={`spa-period-${row.key}-${idx}`} position={idx}>
+                                  <IndexTable.Cell>
+                                    <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                      {row.label}
+                                    </Text>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{row.orders}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Badge tone="info">{`${row.unitsSold} units`}</Badge>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(row.grossSales)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <Text as="span" fontWeight="semibold">{fmtMoney(row.totalRevenue)}</Text>
+                                      {row.totalRevenue !== row.netSales && (
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          Net Sales {fmtMoney(row.netSales)}
+                                        </Text>
+                                      )}
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(row.totalCosts)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Text as="span" fontWeight="semibold" tone={row.netProfit >= 0 ? "success" : "critical"}>
+                                      {fmtMoney(row.netProfit)}
+                                    </Text>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Badge tone={row.marginPercent >= 25 ? "success" : row.marginPercent >= 10 ? "info" : row.marginPercent >= 0 ? "warning" : "critical"}>
+                                      {`${row.marginPercent}%`}
+                                    </Badge>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(row.avgUnitPrice)}</IndexTable.Cell>
+                                </IndexTable.Row>
+                              ))}
+                            </IndexTable>
+                          )
+                        ) : (
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="200">
+                            <Text as="p" tone="subdued" alignment="center">
+                              No storefront orders found for this period. Click &quot;Sync Store Orders&quot; or choose another date range.
+                            </Text>
+                          </Box>
+                        )}
                       </BlockStack>
-                    </InlineGrid>
-                  </Box>
+
+                      {/* Product-level Real Storefront Sales & Recommended Price */}
+                      {realTimeProductRows.length > 0 && (
+                        <BlockStack gap="200">
+                          <Text as="h3" variant="headingSm">
+                            Storefront Product Sales &amp; Recommended Price ({activeOrderPeriod})
+                          </Text>
+                          {!mdUp ? (
+                            <BlockStack gap="250">
+                              {realTimeProductRows.slice(0, 12).map((item, idx) => (
+                                <Box
+                                  key={`spa-rt-mobile-${item.productId}-${idx}`}
+                                  borderWidth="025"
+                                  borderColor="border"
+                                  borderRadius="300"
+                                  padding="300"
+                                  background="bg-surface"
+                                >
+                                  <BlockStack gap="250">
+                                    <InlineStack align="space-between" blockAlign="start" gap="200">
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          {item.matchedCatalog ? (
+                                            <Button
+                                              variant="plain"
+                                              textAlign="left"
+                                              onClick={() => handleSelectProduct(item.matchedCatalog)}
+                                            >
+                                              <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                                {item.title}
+                                              </Text>
+                                            </Button>
+                                          ) : (
+                                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                              {item.title}
+                                            </Text>
+                                          )}
+                                          {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {item.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <InlineStack gap="150" wrap>
+                                          {item.sku && <Text as="span" variant="bodyXs" tone="subdued">SKU: {item.sku}</Text>}
+                                          {!item.hasCostProfile && <Badge tone="warning">Missing COGS</Badge>}
+                                        </InlineStack>
+                                      </BlockStack>
+                                      {item.recommendedPrice > 0 ? (
+                                        <Badge tone="success">
+                                          {`$${item.recommendedPrice.toFixed(2)}`}
+                                        </Badge>
+                                      ) : (
+                                        <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                      )}
+                                    </InlineStack>
+                                    <InlineGrid columns={2} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{item.unitsSold}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Sales &amp; Revenue</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.netSales)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Avg Actual Price</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.avgSellingPrice)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Cost / Unit</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          {item.actualUnitCost > 0 ? fmtMoney(item.actualUnitCost) : "-"}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Actual Profit</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="bold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                          {fmtMoney(item.netProfit)}
+                                        </Text>
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          {item.marginPercent}% margin
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Period Lift</Text>
+                                        {item.periodLift > 0 ? (
+                                          <Text as="span" variant="bodySm" fontWeight="semibold" tone="success">
+                                            +{fmtMoney(item.periodLift)}
+                                          </Text>
+                                        ) : (
+                                          <Text as="span" variant="bodySm" tone="subdued">$0.00</Text>
+                                        )}
+                                      </BlockStack>
+                                    </InlineGrid>
+                                    <InlineStack gap="200" wrap>
+                                      <Button
+                                        size="slim"
+                                        icon={ViewIcon}
+                                        onClick={() => handleOpenRtProductModal(item)}
+                                      >
+                                        History
+                                      </Button>
+                                      {item.matchedCatalog && item.recommendedPrice > 0 && (
+                                        <Button
+                                          size="slim"
+                                          variant="primary"
+                                          onClick={() => handleApplyPriceToShopify(item.matchedCatalog, item.recommendedPrice)}
+                                        >
+                                          Apply
+                                        </Button>
+                                      )}
+                                    </InlineStack>
+                                  </BlockStack>
+                                </Box>
+                              ))}
+                            </BlockStack>
+                          ) : (
+                            <IndexTable
+                              resourceName={{ singular: "sold product", plural: "sold products" }}
+                              itemCount={realTimeProductRows.slice(0, 12).length}
+                              selectable={false}
+                              headings={[
+                                { title: "Product" },
+                                { title: "Units Sold" },
+                                { title: "Sales & Revenue" },
+                                { title: "Avg Actual Price" },
+                                { title: "Cost / Unit" },
+                                { title: "Actual Profit" },
+                                { title: "Recommended Price" },
+                                { title: "Period Lift" },
+                                { title: "Actions" },
+                              ]}
+                            >
+                              {realTimeProductRows.slice(0, 12).map((item, idx) => (
+                                <IndexTable.Row id={`spa-rt-${item.productId}-${idx}`} key={`spa-rt-${item.productId}-${idx}`} position={idx}>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        {item.matchedCatalog ? (
+                                          <Button
+                                            variant="plain"
+                                            textAlign="left"
+                                            onClick={() => handleSelectProduct(item.matchedCatalog)}
+                                          >
+                                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                              {item.title}
+                                            </Text>
+                                          </Button>
+                                        ) : (
+                                          <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                            {item.title}
+                                          </Text>
+                                        )}
+                                        {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {item.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <InlineStack gap="150">
+                                        {item.sku && <Text as="span" variant="bodyXs" tone="subdued">SKU: {item.sku}</Text>}
+                                        {!item.hasCostProfile && <Badge tone="warning">Missing COGS</Badge>}
+                                      </InlineStack>
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{item.unitsSold}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.netSales)}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.avgSellingPrice)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.actualUnitCost > 0 ? fmtMoney(item.actualUnitCost) : "-"}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <Text as="span" fontWeight="semibold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                        {fmtMoney(item.netProfit)}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        {item.marginPercent}% margin
+                                      </Text>
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.recommendedPrice > 0 ? (
+                                      <Badge tone="success">
+                                        {`$${item.recommendedPrice.toFixed(2)}`}
+                                      </Badge>
+                                    ) : (
+                                      <Text as="span" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.periodLift > 0 ? (
+                                      <Text as="span" fontWeight="semibold" tone="success">
+                                        +{fmtMoney(item.periodLift)}
+                                      </Text>
+                                    ) : (
+                                      <Text as="span" tone="subdued">$0.00</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <InlineStack gap="150">
+                                      <Button
+                                        size="slim"
+                                        icon={ViewIcon}
+                                        onClick={() => handleOpenRtProductModal(item)}
+                                      >
+                                        History
+                                      </Button>
+                                      {item.matchedCatalog && item.recommendedPrice > 0 && (
+                                        <Button
+                                          size="slim"
+                                          variant="primary"
+                                          onClick={() => handleApplyPriceToShopify(item.matchedCatalog, item.recommendedPrice)}
+                                        >
+                                          Apply
+                                        </Button>
+                                      )}
+                                    </InlineStack>
+                                  </IndexTable.Cell>
+                                </IndexTable.Row>
+                              ))}
+                            </IndexTable>
+                          )}
+                        </BlockStack>
+                      )}
+                    </BlockStack>
+                  ) : (
+                    <Banner tone="info">
+                      No store orders synced yet. Click &quot;Sync Store Orders&quot; above to pull real Shopify orders and view daywise, weekwise, and monthwise units sold, sales &amp; revenue, and AI recommended pricing.
+                    </Banner>
+                  )}
                 </BlockStack>
               </Card>
 
@@ -1785,11 +2547,11 @@ export default function SmartPricingAdvisor() {
                             <Box background="bg-surface" padding="300" borderRadius="200" borderColor="border-success" borderWidth="050">
                               <BlockStack gap="050">
                                 <Text variant="bodyXs" tone="success" fontWeight="bold" as="span">
-                                  AI RECOMMENDED PRICE
+                                  RECOMMENDED PRICE
                                 </Text>
                                 <InlineStack gap="100" blockAlign="center" wrap={false}>
                                   <Text variant="headingXl" as="p" fontWeight="bold" tone="success">
-                                    ${sim.recommendedPrice.toFixed(2)}
+                                    ${outcomeRecommendedPrice.toFixed(2)}
                                   </Text>
                                   <Tooltip content="Best selling price based on your costs and target margin.">
                                     <Box as="span">
@@ -1797,12 +2559,24 @@ export default function SmartPricingAdvisor() {
                                     </Box>
                                   </Tooltip>
                                 </InlineStack>
-                                <Text variant="bodySm" tone="success" fontWeight="bold" as="p">
-                                  Profit: ${sim.recNetProfit.toFixed(2)}
-                                </Text>
-                                <Text variant="bodyXs" tone="success" as="p">
-                                  ({sim.recMarginPercent}% Margin / AI Target: {sim.targetMargin}%)
-                                </Text>
+                                {selectedStorefrontProductRow && (
+                                  <>
+                                    <Text
+                                      variant="bodySm"
+                                      tone={selectedStorefrontProductRow.netProfit >= 0 ? "success" : "critical"}
+                                      as="p"
+                                    >
+                                      Actual Profit: {fmtMoney(selectedStorefrontProductRow.netProfit)}
+                                    </Text>
+                                    <Text
+                                      variant="bodyXs"
+                                      tone={selectedStorefrontProductRow.marginPercent >= 0 ? "subdued" : "critical"}
+                                      as="p"
+                                    >
+                                      Actual Margin: {selectedStorefrontProductRow.marginPercent}%
+                                    </Text>
+                                  </>
+                                )}
                               </BlockStack>
                             </Box>
 
@@ -1967,7 +2741,7 @@ export default function SmartPricingAdvisor() {
                                 <Text variant="bodyXs" tone="subdued" as="span" fontWeight="semibold">NET MARGIN SPREAD</Text>
                                 {sim.compPrice > 0 ? (
                                   <>
-                                    <Text variant="headingSm" as="p" tone={sim.marginDiffVsComp >= 0 ? "success" : "subdued"}>
+                                    <Text varia nt="headingSm" as="p" tone={sim.marginDiffVsComp >= 0 ? "success" : "subdued"}>
                                       {sim.marginDiffVsComp >= 0
                                         ? `+${sim.marginDiffVsComp.toFixed(1)}% Margin Lead`
                                         : `${sim.marginDiffVsComp.toFixed(1)}% Margin Gap`}
@@ -2039,9 +2813,9 @@ export default function SmartPricingAdvisor() {
                             <Button
                               variant="primary"
                               icon={CheckIcon}
-                              onClick={() => handleApplyPriceToShopify(selectedProduct, sim.recommendedPrice)}
+                              onClick={() => handleApplyPriceToShopify(selectedProduct, outcomeRecommendedPrice)}
                             >
-                              Apply Recommended Price to Shopify (${sim.recommendedPrice.toFixed(2)})
+                              Apply Recommended Price to Shopify (${outcomeRecommendedPrice.toFixed(2)})
                             </Button>
                           </InlineStack>
                         </BlockStack>
@@ -2171,52 +2945,52 @@ export default function SmartPricingAdvisor() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="400">
-                  <Text variant="bodySm" tone="subdued" as="p">
-                    Configure baseline target margins and psychological pricing rules for your store. These rules automatically drive price recommendations across all saved products.
-                  </Text>
+                  <BlockStack gap="400">
+                    <Text variant="bodySm" tone="subdued" as="p">
+                      Configure baseline target margins and psychological pricing rules for your store. These rules automatically drive price recommendations across all saved products.
+                    </Text>
 
-                  <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                    <PercentageField
-                      label="Default Target Net Margin (%)"
-                      min={0}
-                      max={100}
-                      value={settingsForm.defaultTargetMarginPercent}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultTargetMarginPercent: val })}
-                      helpText="Standard goal margin across catalog (e.g. 25%)"
-                      autoComplete="off"
-                    />
-                    <PercentageField
-                      label="Minimum Acceptable Margin Floor (%)"
-                      max={100}
-                      value={settingsForm.minimumMarginFloorPercent}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, minimumMarginFloorPercent: val })}
-                      helpText="Margin below which a product is flagged critical"
-                      autoComplete="off"
-                    />
-                    <Select
-                      label="Default Price Rounding Strategy"
-                      options={[
-                        { label: "Psychological Charm Ending ($X.99)", value: "99" },
-                        { label: "High-Value Ending ($X.95)", value: "95" },
-                        { label: "Nearest Whole Dollar ($X.00)", value: "round" },
-                        { label: "Exact Calculated Price", value: "exact" },
-                      ]}
-                      value={settingsForm.roundingStrategy}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, roundingStrategy: val })}
-                      helpText="How recommended prices are formatted"
-                    />
-                    <PercentageField
-                      label="Max Competitor Premium (%)"
-                      min={0}
-                      max={100}
-                      value={settingsForm.maxCompetitorPremiumPercent}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, maxCompetitorPremiumPercent: val })}
-                      helpText="Acceptable price tolerance above competitor benchmark"
-                      autoComplete="off"
-                    />
-                  </InlineGrid>
-                </BlockStack>
+                    <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                      <PercentageField
+                        label="Default Target Net Margin (%)"
+                        min={0}
+                        max={100}
+                        value={settingsForm.defaultTargetMarginPercent}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultTargetMarginPercent: val })}
+                        helpText="Standard goal margin across catalog (e.g. 25%)"
+                        autoComplete="off"
+                      />
+                      <PercentageField
+                        label="Minimum Acceptable Margin Floor (%)"
+                        max={100}
+                        value={settingsForm.minimumMarginFloorPercent}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, minimumMarginFloorPercent: val })}
+                        helpText="Margin below which a product is flagged critical"
+                        autoComplete="off"
+                      />
+                      <Select
+                        label="Default Price Rounding Strategy"
+                        options={[
+                          { label: "Psychological Charm Ending ($X.99)", value: "99" },
+                          { label: "High-Value Ending ($X.95)", value: "95" },
+                          { label: "Nearest Whole Dollar ($X.00)", value: "round" },
+                          { label: "Exact Calculated Price", value: "exact" },
+                        ]}
+                        value={settingsForm.roundingStrategy}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, roundingStrategy: val })}
+                        helpText="How recommended prices are formatted"
+                      />
+                      <PercentageField
+                        label="Max Competitor Premium (%)"
+                        min={0}
+                        max={100}
+                        value={settingsForm.maxCompetitorPremiumPercent}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, maxCompetitorPremiumPercent: val })}
+                        helpText="Acceptable price tolerance above competitor benchmark"
+                        autoComplete="off"
+                      />
+                    </InlineGrid>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>
@@ -2237,172 +3011,349 @@ export default function SmartPricingAdvisor() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {modalStep === "collections" ? (
-                  <BlockStack gap="400">
-                    <TextField
-                      label="Search Collections"
-                      value={collectionSearchQuery}
-                      onChange={(val) => setCollectionSearchQuery(val)}
-                      placeholder="Search collection name..."
-                      autoComplete="off"
-                      prefix={<Icon source={SearchIcon} />}
-                    />
-                    <Scrollable shadow>
-                      <BlockStack gap="200">
-                        <Box
-                          padding="300"
-                          borderRadius="200"
-                          background="bg-surface-secondary"
-                          borderWidth="025"
-                          borderColor="border-secondary"
-                        >
-                          <Button
-                            variant="plain"
-                            onClick={() => {
-                              setChosenCollection({ id: "all", title: "All Saved Products" });
-                              setModalStep("products");
-                            }}
-                            textAlign="left"
-                            fullWidth
-                          >
-                            <InlineStack align="space-between" blockAlign="center">
-                              <Text variant="bodyMd" fontWeight="bold" as="span">
-                                All Saved Products
-                              </Text>
-                              <Badge tone="info">{catalog.length} saved</Badge>
-                            </InlineStack>
-                          </Button>
-                        </Box>
-
-                        {modalCollectionsPagination.paginatedItems.map((col) => {
-                          const countInSaved = catalog.filter(
-                            (p) => p.collectionIds && p.collectionIds.includes(col.id)
-                          ).length;
-
-                          return (
-                            <Box
-                              key={col.id}
-                              padding="300"
-                              borderRadius="200"
-                              background="bg-surface"
-                              borderWidth="025"
-                              borderColor="border-secondary"
-                            >
-                              <Button
-                                variant="plain"
-                                onClick={() => {
-                                  setChosenCollection(col);
-                                  setModalStep("products");
-                                }}
-                                textAlign="left"
-                                fullWidth
-                              >
-                                <InlineStack align="space-between" blockAlign="center">
-                                  <Text variant="bodyMd" as="span">
-                                    {col.title}
-                                  </Text>
-                                  <Badge tone="subdued">{countInSaved} saved</Badge>
-                                </InlineStack>
-                              </Button>
-                            </Box>
-                          );
-                        })}
-                        <ListPagination
-                          page={modalCollectionsPagination.page}
-                          totalPages={modalCollectionsPagination.totalPages}
-                          totalItems={modalCollectionsPagination.totalItems}
-                          onPageChange={modalCollectionsPagination.setPage}
-                        />
-                      </BlockStack>
-                    </Scrollable>
-                  </BlockStack>
-                ) : (
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Button variant="plain" onClick={() => setModalStep("collections")}>
-                        ← Back to Collections
-                      </Button>
-                      <Badge tone="info">{chosenCollection?.title}</Badge>
-                    </InlineStack>
-
-                    <TextField
-                      label="Search Products"
-                      value={productSearchQuery}
-                      onChange={(val) => setProductSearchQuery(val)}
-                      placeholder="Search by product title or SKU..."
-                      autoComplete="off"
-                      prefix={<Icon source={SearchIcon} />}
-                    />
-
-                    <Scrollable shadow>
-                      {filteredModalProducts.length === 0 ? (
-                        <Box padding="400">
-                          <Text tone="subdued" alignment="center" as="p">
-                            No saved products found in this collection.
-                          </Text>
-                        </Box>
-                      ) : (
+                  {modalStep === "collections" ? (
+                    <BlockStack gap="400">
+                      <TextField
+                        label="Search Collections"
+                        value={collectionSearchQuery}
+                        onChange={(val) => setCollectionSearchQuery(val)}
+                        placeholder="Search collection name..."
+                        autoComplete="off"
+                        prefix={<Icon source={SearchIcon} />}
+                      />
+                      <Scrollable shadow>
                         <BlockStack gap="200">
-                          {modalProductsPagination.paginatedItems.map((prod) => (
-                            <Box
-                              key={prod.productId}
-                              padding="250"
-                              borderRadius="200"
-                              background={
-                                selectedProduct.productId === prod.productId
-                                  ? "bg-surface-selected"
-                                  : "bg-surface"
-                              }
-                              borderWidth="025"
-                              borderColor="border-secondary"
+                          <Box
+                            padding="300"
+                            borderRadius="200"
+                            background="bg-surface-secondary"
+                            borderWidth="025"
+                            borderColor="border-secondary"
+                          >
+                            <Button
+                              variant="plain"
+                              onClick={() => {
+                                setChosenCollection({ id: "all", title: "All Saved Products" });
+                                setModalStep("products");
+                              }}
+                              textAlign="left"
+                              fullWidth
                             >
-                              <Button
-                                variant="plain"
-                                onClick={() => {
-                                  handleSelectProduct(prod);
-                                  setIsModalOpen(false);
-                                }}
-                                textAlign="left"
-                                fullWidth
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text variant="bodyMd" fontWeight="bold" as="span">
+                                  All Saved Products
+                                </Text>
+                                <Badge tone="info">{catalog.length} saved</Badge>
+                              </InlineStack>
+                            </Button>
+                          </Box>
+
+                          {modalCollectionsPagination.paginatedItems.map((col) => {
+                            const countInSaved = catalog.filter(
+                              (p) => p.collectionIds && p.collectionIds.includes(col.id)
+                            ).length;
+
+                            return (
+                              <Box
+                                key={col.id}
+                                padding="300"
+                                borderRadius="200"
+                                background="bg-surface"
+                                borderWidth="025"
+                                borderColor="border-secondary"
                               >
-                                <InlineStack align="space-between" blockAlign="center">
-                                  <InlineStack gap="300" blockAlign="center">
-                                    <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
-                                    <BlockStack gap="050">
-                                      <InlineStack gap="150" blockAlign="center" wrap>
-                                        <Text variant="bodyMd" fontWeight="bold" as="span">
-                                          {prod.title}
-                                        </Text>
-                                        {prod.variantTitle && (
-                                          <Badge tone="attention" size="small">
-                                            {prod.variantTitle}
-                                          </Badge>
-                                        )}
-                                      </InlineStack>
-                                      <Text variant="bodyXs" tone="subdued" as="span">
-                                        SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | Margin: {prod.currentMarginPercent}%
-                                      </Text>
-                                    </BlockStack>
+                                <Button
+                                  variant="plain"
+                                  onClick={() => {
+                                    setChosenCollection(col);
+                                    setModalStep("products");
+                                  }}
+                                  textAlign="left"
+                                  fullWidth
+                                >
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <Text variant="bodyMd" as="span">
+                                      {col.title}
+                                    </Text>
+                                    <Badge tone="subdued">{countInSaved} saved</Badge>
                                   </InlineStack>
-                                  <Badge tone={prod.currentMarginPercent < prod.targetMarginPercent ? "critical" : "success"}>
-                                    {prod.currentMarginPercent < prod.targetMarginPercent ? "UNDERPRICED" : "OPTIMAL"}
-                                  </Badge>
-                                </InlineStack>
-                              </Button>
-                            </Box>
-                          ))}
+                                </Button>
+                              </Box>
+                            );
+                          })}
                           <ListPagination
-                            page={modalProductsPagination.page}
-                            totalPages={modalProductsPagination.totalPages}
-                            totalItems={modalProductsPagination.totalItems}
-                            onPageChange={modalProductsPagination.setPage}
+                            page={modalCollectionsPagination.page}
+                            totalPages={modalCollectionsPagination.totalPages}
+                            totalItems={modalCollectionsPagination.totalItems}
+                            onPageChange={modalCollectionsPagination.setPage}
                           />
                         </BlockStack>
-                      )}
-                    </Scrollable>
-                  </BlockStack>
-                )}
+                      </Scrollable>
+                    </BlockStack>
+                  ) : (
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Button variant="plain" onClick={() => setModalStep("collections")}>
+                          ← Back to Collections
+                        </Button>
+                        <Badge tone="info">{chosenCollection?.title}</Badge>
+                      </InlineStack>
+
+                      <TextField
+                        label="Search Products"
+                        value={productSearchQuery}
+                        onChange={(val) => setProductSearchQuery(val)}
+                        placeholder="Search by product title or SKU..."
+                        autoComplete="off"
+                        prefix={<Icon source={SearchIcon} />}
+                      />
+
+                      <Scrollable shadow>
+                        {filteredModalProducts.length === 0 ? (
+                          <Box padding="400">
+                            <Text tone="subdued" alignment="center" as="p">
+                              No saved products found in this collection.
+                            </Text>
+                          </Box>
+                        ) : (
+                          <BlockStack gap="200">
+                            {modalProductsPagination.paginatedItems.map((prod) => (
+                              <Box
+                                key={prod.productId}
+                                padding="250"
+                                borderRadius="200"
+                                background={
+                                  selectedProduct.productId === prod.productId
+                                    ? "bg-surface-selected"
+                                    : "bg-surface"
+                                }
+                                borderWidth="025"
+                                borderColor="border-secondary"
+                              >
+                                <Button
+                                  variant="plain"
+                                  onClick={() => {
+                                    handleSelectProduct(prod);
+                                    setIsModalOpen(false);
+                                  }}
+                                  textAlign="left"
+                                  fullWidth
+                                >
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <InlineStack gap="300" blockAlign="center">
+                                      <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          <Text variant="bodyMd" fontWeight="bold" as="span">
+                                            {prod.title}
+                                          </Text>
+                                          {prod.variantTitle && (
+                                            <Badge tone="attention" size="small">
+                                              {prod.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <Text variant="bodyXs" tone="subdued" as="span">
+                                          SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | Margin: {prod.currentMarginPercent}%
+                                        </Text>
+                                      </BlockStack>
+                                    </InlineStack>
+                                    <Badge tone={prod.currentMarginPercent < prod.targetMarginPercent ? "critical" : "success"}>
+                                      {prod.currentMarginPercent < prod.targetMarginPercent ? "UNDERPRICED" : "OPTIMAL"}
+                                    </Badge>
+                                  </InlineStack>
+                                </Button>
+                              </Box>
+                            ))}
+                            <ListPagination
+                              page={modalProductsPagination.page}
+                              totalPages={modalProductsPagination.totalPages}
+                              totalItems={modalProductsPagination.totalItems}
+                              onPageChange={modalProductsPagination.setPage}
+                            />
+                          </BlockStack>
+                        )}
+                      </Scrollable>
+                    </BlockStack>
+                  )}
                 </Box>
+              </Modal.Section>
+            </Modal>
+
+            {/* MODAL 3: PRODUCT DAYWISE / WEEKWISE / MONTHWISE ORDER HISTORY */}
+            <Modal
+              open={Boolean(rtDetailProduct)}
+              onClose={() => setRtDetailProduct(null)}
+              title={
+                rtDetailProduct
+                  ? `Storefront Sales History: ${rtDetailProduct.title}`
+                  : "Storefront Sales History"
+              }
+              primaryAction={{
+                content: "Close",
+                onAction: () => setRtDetailProduct(null),
+              }}
+            >
+              <Modal.Section>
+                {isLoadingRtHistory ? (
+                  <Box padding="400">
+                    <Text as="p" tone="subdued" alignment="center">
+                      Loading daywise, weekwise, and monthwise sales history...
+                    </Text>
+                  </Box>
+                ) : rtHistoryData ? (
+                  <BlockStack gap="400">
+                    <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
+                      <Box padding="250" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="050">
+                          <Text as="p" variant="bodyXs" tone="subdued">Total Units Sold</Text>
+                          <Text as="p" variant="headingMd">{rtHistoryData.summary?.unitsSold || 0}</Text>
+                        </BlockStack>
+                      </Box>
+                      <Box padding="250" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="050">
+                          <Text as="p" variant="bodyXs" tone="subdued">Net Sales &amp; Revenue</Text>
+                          <Text as="p" variant="headingMd">{fmtMoney(rtHistoryData.summary?.netSales)}</Text>
+                        </BlockStack>
+                      </Box>
+                      <Box padding="250" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="050">
+                          <Text as="p" variant="bodyXs" tone="subdued">Total Cost</Text>
+                          <Text as="p" variant="headingMd">{fmtMoney(rtHistoryData.summary?.totalCost)}</Text>
+                        </BlockStack>
+                      </Box>
+                      <Box padding="250" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="050">
+                          <Text as="p" variant="bodyXs" tone="subdued">Net Profit</Text>
+                          <Text as="p" variant="headingMd" tone={(rtHistoryData.summary?.netProfit || 0) >= 0 ? "success" : "critical"}>
+                            {fmtMoney(rtHistoryData.summary?.netProfit)} ({rtHistoryData.summary?.marginPercent || 0}%)
+                          </Text>
+                        </BlockStack>
+                      </Box>
+                    </InlineGrid>
+
+                    <ButtonGroup variant="segmented">
+                      <Button
+                        pressed={rtHistoryGranularity === "daily"}
+                        onClick={() => setRtHistoryGranularity("daily")}
+                      >
+                        Daywise
+                      </Button>
+                      <Button
+                        pressed={rtHistoryGranularity === "weekly"}
+                        onClick={() => setRtHistoryGranularity("weekly")}
+                      >
+                        Weekwise
+                      </Button>
+                      <Button
+                        pressed={rtHistoryGranularity === "monthly"}
+                        onClick={() => setRtHistoryGranularity("monthly")}
+                      >
+                        Monthwise
+                      </Button>
+                    </ButtonGroup>
+
+                    {(() => {
+                      const rows =
+                        rtHistoryGranularity === "weekly"
+                          ? rtHistoryData.weekly || []
+                          : rtHistoryGranularity === "monthly"
+                            ? rtHistoryData.monthly || []
+                            : rtHistoryData.daily || [];
+                      if (rows.length === 0) {
+                        return (
+                          <Text as="p" tone="subdued" alignment="center">
+                            No order history rows available for this granularity.
+                          </Text>
+                        );
+                      }
+                      return !mdUp ? (
+                        <BlockStack gap="250">
+                          {rows.map((r, idx) => (
+                            <Box
+                              key={`rt-hist-mobile-${r.key}-${idx}`}
+                              borderWidth="025"
+                              borderColor="border"
+                              borderRadius="300"
+                              padding="300"
+                              background="bg-surface"
+                            >
+                              <BlockStack gap="250">
+                                <InlineStack align="space-between" blockAlign="center" gap="200">
+                                  <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                    {r.label}
+                                  </Text>
+                                  <Badge tone={r.marginPercent >= 25 ? "success" : r.marginPercent >= 10 ? "info" : r.marginPercent >= 0 ? "warning" : "critical"}>
+                                    {`${r.marginPercent}%`}
+                                  </Badge>
+                                </InlineStack>
+                                <InlineGrid columns={2} gap="200">
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Orders</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{r.orders}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{r.unitsSold}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Sales &amp; Revenue</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(r.netSales)}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Cost</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(r.totalCost)}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="bold" tone={r.netProfit >= 0 ? "success" : "critical"}>
+                                      {fmtMoney(r.netProfit)}
+                                    </Text>
+                                  </BlockStack>
+                                </InlineGrid>
+                              </BlockStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      ) : (
+                        <IndexTable
+                          resourceName={{ singular: "period", plural: "periods" }}
+                          itemCount={rows.length}
+                          selectable={false}
+                          headings={[
+                            { title: "Period" },
+                            { title: "Orders" },
+                            { title: "Units Sold" },
+                            { title: "Sales & Revenue" },
+                            { title: "Cost" },
+                            { title: "Net Profit" },
+                            { title: "Margin" },
+                          ]}
+                        >
+                          {rows.map((r, idx) => (
+                            <IndexTable.Row id={`rt-hist-${r.key}-${idx}`} key={`rt-hist-${r.key}-${idx}`} position={idx}>
+                              <IndexTable.Cell>{r.label}</IndexTable.Cell>
+                              <IndexTable.Cell>{r.orders}</IndexTable.Cell>
+                              <IndexTable.Cell>{r.unitsSold}</IndexTable.Cell>
+                              <IndexTable.Cell>{fmtMoney(r.netSales)}</IndexTable.Cell>
+                              <IndexTable.Cell>{fmtMoney(r.totalCost)}</IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <Text as="span" fontWeight="semibold" tone={r.netProfit >= 0 ? "success" : "critical"}>
+                                  {fmtMoney(r.netProfit)}
+                                </Text>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>{r.marginPercent}%</IndexTable.Cell>
+                            </IndexTable.Row>
+                          ))}
+                        </IndexTable>
+                      );
+                    })()}
+                  </BlockStack>
+                ) : (
+                  <Text as="p" tone="subdued" alignment="center">
+                    Unable to load product order history.
+                  </Text>
+                )}
               </Modal.Section>
             </Modal>
           </>

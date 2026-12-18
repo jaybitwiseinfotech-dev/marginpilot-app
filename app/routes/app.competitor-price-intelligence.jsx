@@ -10,6 +10,7 @@ import {
   TextField,
   Select,
   Button,
+  ButtonGroup,
   Badge,
   DataTable,
   IndexTable,
@@ -32,10 +33,12 @@ import {
   CashDollarIcon,
   CheckCircleIcon,
   InfoIcon,
+  RefreshIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
@@ -57,8 +60,37 @@ const fmtSignedMoney = (val) => {
 };
 
 export const loader = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const url = new URL(request.url);
+  const orderPeriod = url.searchParams.get("period") || "30d";
+  const orderStartDate = url.searchParams.get("startDate") || "";
+  const orderEndDate = url.searchParams.get("endDate") || "";
+
+  let shopifyProducts = [];
+  try {
+    const gqlRes = await admin.graphql(`
+      #graphql
+      query GetProductsVariantsForCompetitorIntel {
+        products(first: 100) {
+          nodes {
+            id
+            variants(first: 100) {
+              nodes {
+                id
+                title
+                sku
+              }
+            }
+          }
+        }
+      }
+    `);
+    const gqlJson = await gqlRes.json();
+    shopifyProducts = gqlJson?.data?.products?.nodes || [];
+  } catch (err) {
+    console.warn("[CompetitorPriceIntel] Shopify GraphQL fetch warning:", err.message);
+  }
 
   // Load all saved ProductCostProfiles from AI Profit Calculator
   let savedProfiles = [];
@@ -67,7 +99,20 @@ export const loader = async ({ request }) => {
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
-        savedProfiles = data.data;
+        savedProfiles = data.data.map((p) => {
+          const matchedShopify = shopifyProducts.find((sp) => sp.id === p.productId);
+          const matchedVariant =
+            matchedShopify?.variants?.nodes?.find((v) => v.id === p.variantId) ||
+            matchedShopify?.variants?.nodes?.find((v) => p.sku && v.sku === p.sku) ||
+            matchedShopify?.variants?.nodes?.[0];
+          const rawVariantTitle = p.variantTitle || matchedVariant?.title || "";
+          const cleanVariantTitle =
+            rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
+          return {
+            ...p,
+            variantTitle: cleanVariantTitle,
+          };
+        });
       }
     }
   } catch (err) {
@@ -86,19 +131,92 @@ export const loader = async ({ request }) => {
     console.warn("Error loading hidden cost summary:", err.message);
   }
 
+  // Preload real-time storefront order profit summaries for all standard periods in parallel
+  // so switching Daywise / Weekwise / Monthwise / Yearwise / All Time is instant with zero loading.
+  const PRESET_PERIODS = ["today", "yesterday", "7d", "30d", "90d", "year", "all"];
+  const realTimeProfitByPeriod = {};
+  try {
+    const entries = await Promise.all(
+      PRESET_PERIODS.map(async (pKey) => {
+        try {
+          const rtRes = await fetch(
+            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          );
+          if (rtRes.ok) {
+            return [pKey, await rtRes.json()];
+          }
+        } catch {
+          // ignore individual period failure
+        }
+        return [pKey, null];
+      })
+    );
+    for (const [k, v] of entries) {
+      if (v) realTimeProfitByPeriod[k] = v;
+    }
+
+    if (orderPeriod === "custom" && (orderStartDate || orderEndDate)) {
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (orderStartDate) rtParams.set("startDate", orderStartDate);
+      if (orderEndDate) rtParams.set("endDate", orderEndDate);
+      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      if (customRes.ok) {
+        realTimeProfitByPeriod.custom = await customRes.json();
+      }
+    }
+  } catch (err) {
+    console.warn("Error loading real-time order profit summary:", err.message);
+  }
+
   return {
     shop,
     savedProfiles,
     hiddenCostSummary,
+    realTimeProfitByPeriod,
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
     backendUrl: BACKEND_URL,
   };
 };
 
 export const action = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const formData = await request.formData();
   const intent = formData.get("intent");
+
+  if (intent === "fetch_custom_orders") {
+    try {
+      const startDate = String(formData.get("startDate") || "");
+      const endDate = String(formData.get("endDate") || "");
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (startDate) rtParams.set("startDate", startDate);
+      if (endDate) rtParams.set("endDate", endDate);
+      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const data = rtRes.ok ? await rtRes.json() : null;
+      return { success: true, ok: true, intent: "fetch_custom_orders", data };
+    } catch (err) {
+      return { success: false, ok: false, intent: "fetch_custom_orders", error: err?.message || "Failed to load custom range" };
+    }
+  }
+
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      await handlePageSyncAction({
+        shop,
+        module: "competitor-intelligence",
+        moduleLabel: "Competitor Intelligence",
+        title: `Synced ${syncResult.syncedCount} real store orders`,
+        description: "Updated real-time merchant storefront units sold, revenue, costs, and profit.",
+        route: "/app/competitor-price-intelligence",
+      });
+      return { success: true, ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { success: false, ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
 
   if (intent === "quick_update_competitor" || intent === "update_both_economics") {
     const productId = formData.get("productId");
@@ -106,6 +224,9 @@ export const action = async ({ request }) => {
     const storeName = formData.get("storeName") || "";
     const compSalePrice = parseFloat(formData.get("salePrice")) || 0;
     const compUnits = Math.max(0, parseInt(formData.get("compUnits"), 10) || 100);
+    const compDailyUnits = Math.max(0, parseInt(formData.get("compDailyUnits"), 10) || Math.round(compUnits / 30));
+    const compWeeklyUnits = Math.max(0, parseInt(formData.get("compWeeklyUnits"), 10) || Math.round(compUnits / 4.33));
+    const compYearlyUnits = Math.max(0, parseInt(formData.get("compYearlyUnits"), 10) || compUnits * 12);
     const compCogs = parseFloat(formData.get("cogs")) || 0;
     const compPkgLabor = parseFloat(formData.get("pkgLabor")) || 0;
     const compShipping = parseFloat(formData.get("shippingCost")) || 0;
@@ -197,7 +318,10 @@ export const action = async ({ request }) => {
           title: existingComp.title || existing.title,
           imageUrl: existingComp.imageUrl || existing.imageUrl,
           salePrice: compSalePrice,
+          dailyUnits: compDailyUnits,
+          weeklyUnits: compWeeklyUnits,
           monthlyUnits: compUnits,
+          yearlyUnits: compYearlyUnits,
           previousSalePrice: priceChanged ? prevCompPrice : Number(existingComp.previousSalePrice || 0),
           lastPriceChangeAt: priceChanged ? today : (existingComp.lastPriceChangeAt || today),
           priceHistory: nextHistory.slice(-10),
@@ -262,9 +386,81 @@ export const action = async ({ request }) => {
 };
 
 export default function CompetitorPriceIntelligence() {
-  const { savedProfiles = [], hiddenCostSummary = null } = useLoaderData();
+  const {
+    savedProfiles = [],
+    hiddenCostSummary = null,
+    realTimeProfitByPeriod = {},
+    orderPeriod: initialOrderPeriod = "30d",
+    orderStartDate = "",
+    orderEndDate = "",
+  } = useLoaderData();
   const fetcher = useFetcher();
+  const orderFetcher = useFetcher();
+  const customOrderFetcher = useFetcher();
   const navigate = useNavigate();
+  const isSyncingOrders = orderFetcher.state !== "idle";
+  const [orderPeriod, setOrderPeriod] = useState(initialOrderPeriod || "30d");
+  const [customStart, setCustomStart] = useState(orderStartDate || "");
+  const [customEnd, setCustomEnd] = useState(orderEndDate || "");
+
+  const realTimeProfit = useMemo(() => {
+    if (orderPeriod === "custom") {
+      if (customOrderFetcher.data?.intent === "fetch_custom_orders" && customOrderFetcher.data?.data) {
+        return customOrderFetcher.data.data;
+      }
+      return realTimeProfitByPeriod?.custom || realTimeProfitByPeriod?.["30d"] || null;
+    }
+    return realTimeProfitByPeriod?.[orderPeriod] || null;
+  }, [orderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
+
+  const handleOrderPeriodChange = (nextPeriod) => {
+    setOrderPeriod(nextPeriod);
+  };
+
+  const handleApplyCustomDates = () => {
+    customOrderFetcher.submit(
+      { intent: "fetch_custom_orders", startDate: customStart, endDate: customEnd },
+      { method: "post" }
+    );
+  };
+
+  const handleSyncOrders = () => {
+    orderFetcher.submit({ intent: "sync_orders" }, { method: "post" });
+  };
+
+  const periodLabel = useMemo(() => {
+    const labels = {
+      today: "Daywise (Today)",
+      yesterday: "Yesterday",
+      "7d": "Weekwise (7 Days)",
+      "30d": "Monthwise (30 Days)",
+      "90d": "Quarterly (90 Days)",
+      year: "Yearwise (This Year)",
+      all: "All Time",
+      custom: "Custom Range",
+    };
+    return labels[orderPeriod] || "Monthwise (30 Days)";
+  }, [orderPeriod]);
+
+  // Index real storefront order product breakdown by normalized productId and variantId
+  const realOrderProductMap = useMemo(() => {
+    const map = new Map();
+    const list = Array.isArray(realTimeProfit?.productBreakdown)
+      ? realTimeProfit.productBreakdown
+      : [];
+    const stripGid = (v) => {
+      const s = String(v || "").trim();
+      const m = s.match(/\/(\d+)$/);
+      return m ? m[1] : s;
+    };
+    for (const item of list) {
+      const pid = stripGid(item.productId);
+      const vid = stripGid(item.variantId);
+      if (pid && vid) map.set(`${pid}::${vid}`, item);
+      if (pid && !map.has(`${pid}::`)) map.set(`${pid}::`, item);
+    }
+    return map;
+  }, [realTimeProfit]);
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Competitor intelligence synced & refreshed",
     refreshToast: "Competitor intelligence refreshed",
@@ -325,6 +521,7 @@ export default function CompetitorPriceIntelligence() {
 
   // Edit Both Your Store & Competitor Modal state
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [modalPeriod, setModalPeriod] = useState("30d");
   // Merchant Own Store fields
   const [modalMyPrice, setModalMyPrice] = useState("");
   const [modalMyUnits, setModalMyUnits] = useState("100");
@@ -342,7 +539,10 @@ export default function CompetitorPriceIntelligence() {
   // Competitor Store fields
   const [modalCompStoreName, setModalCompStoreName] = useState("");
   const [modalCompPrice, setModalCompPrice] = useState("");
+  const [modalCompDailyUnits, setModalCompDailyUnits] = useState("3");
+  const [modalCompWeeklyUnits, setModalCompWeeklyUnits] = useState("25");
   const [modalCompUnits, setModalCompUnits] = useState("100");
+  const [modalCompYearlyUnits, setModalCompYearlyUnits] = useState("1200");
   const [modalCompCogs, setModalCompCogs] = useState("");
   const [modalCompPkgLabor, setModalCompPkgLabor] = useState("");
   const [modalCompShipping, setModalCompShipping] = useState("");
@@ -351,10 +551,42 @@ export default function CompetitorPriceIntelligence() {
   const [modalCompDiscount, setModalCompDiscount] = useState("");
   const [modalCompReturnLoss, setModalCompReturnLoss] = useState("");
 
+  const getRealStorefrontForPeriod = useCallback((prod, periodKey) => {
+    const summaryObj = realTimeProfitByPeriod?.[periodKey] || null;
+    const hasSync = Boolean(summaryObj?.totalSyncedOrdersInStore > 0);
+    if (!prod || !hasSync) {
+      return { hasRealOrders: false, unitsSold: null, avgSellingPrice: null };
+    }
+    const stripGid = (v) => {
+      const s = String(v || "").trim();
+      const m = s.match(/\/(\d+)$/);
+      return m ? m[1] : s;
+    };
+    const pid = stripGid(prod.productId);
+    const vid = stripGid(prod.variantId);
+    const list = Array.isArray(summaryObj?.productBreakdown) ? summaryObj.productBreakdown : [];
+    const match =
+      list.find((item) => stripGid(item.productId) === pid && vid && stripGid(item.variantId) === vid) ||
+      list.find((item) => stripGid(item.productId) === pid) ||
+      null;
+    return {
+      hasRealOrders: true,
+      unitsSold: Math.max(0, Number(match?.unitsSold || 0)),
+      avgSellingPrice: match?.unitsSold > 0 ? Number(match.avgSellingPrice || 0) : null,
+    };
+  }, [realTimeProfitByPeriod]);
+
   // Live preview calculations inside the Edit Modal
   const modalLivePreview = useMemo(() => {
-    const myPrice = Math.max(0, parseFloat(modalMyPrice) || 0);
-    const myUnits = Math.max(0, parseInt(modalMyUnits, 10) || 0);
+    const realData = getRealStorefrontForPeriod(selectedProduct, modalPeriod);
+    const fallbackPrice = Math.max(0, parseFloat(modalMyPrice) || 0);
+    const myPrice =
+      realData.hasRealOrders && realData.avgSellingPrice !== null
+        ? realData.avgSellingPrice
+        : fallbackPrice;
+    const myUnits = realData.hasRealOrders
+      ? realData.unitsSold
+      : Math.max(0, parseInt(modalMyUnits, 10) || 0);
     const myCogs = Math.max(0, parseFloat(modalMyCogs) || 0);
     const myPkg = Math.max(0, parseFloat(modalMyPkg) || 0);
     const myLabor = Math.max(0, parseFloat(modalMyLabor) || 0);
@@ -371,10 +603,22 @@ export default function CompetitorPriceIntelligence() {
     const myProfit = myPrice - myCost;
     const myMargin = myPrice > 0 ? (myProfit / myPrice) * 100 : 0;
     const myRevenue = myPrice * myUnits;
+    const myTotalCost = myCost * myUnits;
     const myTotalProfit = myProfit * myUnits;
 
     const compPrice = Math.max(0, parseFloat(modalCompPrice) || 0);
-    const compUnits = Math.max(0, parseInt(modalCompUnits, 10) || 0);
+    const compMonthly = Math.max(0, parseInt(modalCompUnits, 10) || 0);
+    const compDaily = Math.max(0, parseInt(modalCompDailyUnits, 10) || 0);
+    const compWeekly = Math.max(0, parseInt(modalCompWeeklyUnits, 10) || 0);
+    const compYearly = Math.max(0, parseInt(modalCompYearlyUnits, 10) || 0);
+    const compUnits =
+      modalPeriod === "today" || modalPeriod === "yesterday"
+        ? compDaily
+        : modalPeriod === "7d"
+          ? compWeekly
+          : modalPeriod === "year" || modalPeriod === "all"
+            ? compYearly
+            : compMonthly;
     const compCogs = Math.max(0, parseFloat(modalCompCogs) || 0);
     const compPkgLabor = Math.max(0, parseFloat(modalCompPkgLabor) || 0);
     const compShip = Math.max(0, parseFloat(modalCompShipping) || 0);
@@ -386,9 +630,11 @@ export default function CompetitorPriceIntelligence() {
     const compProfit = compPrice - compCost;
     const compMargin = compPrice > 0 ? (compProfit / compPrice) * 100 : 0;
     const compRevenue = compPrice * compUnits;
+    const compTotalCost = compCost * compUnits;
     const compTotalProfit = compProfit * compUnits;
 
     const revenueDiff = myRevenue - compRevenue;
+    const costDiff = myTotalCost - compTotalCost;
     const profitDiff = myTotalProfit - compTotalProfit;
     const unitProfitDiff = myProfit - compProfit;
     const matchRevImpact = (compPrice - myPrice) * myUnits;
@@ -397,28 +643,37 @@ export default function CompetitorPriceIntelligence() {
     const matchProfitImpact = (matchNewUnitProfit - myProfit) * myUnits;
 
     return {
+      hasRealOrders: realData.hasRealOrders,
+      myPrice,
+      myUnits,
       myGwFee,
       myReturns,
       myCost,
+      myTotalCost,
       myProfit,
       myMargin,
       myRevenue,
       myTotalProfit,
+      compUnits,
       compCost,
+      compTotalCost,
       compProfit,
       compMargin,
       compRevenue,
       compTotalProfit,
       revenueDiff,
+      costDiff,
       profitDiff,
       unitProfitDiff,
       matchRevImpact,
       matchProfitImpact,
     };
   }, [
+    selectedProduct, modalPeriod, getRealStorefrontForPeriod,
     modalMyPrice, modalMyUnits, modalMyCogs, modalMyPkg, modalMyLabor, modalMyShipping,
     modalMyGwRate, modalMyGwFixed, modalMyAdSpend, modalMyDiscount, modalMyReturnRate, modalMyReturnCost,
-    modalCompPrice, modalCompUnits, modalCompCogs, modalCompPkgLabor, modalCompShipping,
+    modalCompPrice, modalCompUnits, modalCompDailyUnits, modalCompWeeklyUnits, modalCompYearlyUnits,
+    modalCompCogs, modalCompPkgLabor, modalCompShipping,
     modalCompGatewayFee, modalCompAdSpend, modalCompDiscount, modalCompReturnLoss,
   ]);
 
@@ -426,6 +681,8 @@ export default function CompetitorPriceIntelligence() {
     const comp = prod.competitor || {};
     const myEco = getMerchantEconomics(prod);
     const compEco = getCompetitorEconomics(prod);
+
+    setModalPeriod(["today", "yesterday", "7d", "30d", "year"].includes(orderPeriod) ? orderPeriod : "30d");
 
     // Populate Merchant Own Store fields
     setModalMyPrice(String(myEco.price.toFixed(2)));
@@ -444,7 +701,11 @@ export default function CompetitorPriceIntelligence() {
     // Populate Competitor Store fields
     setModalCompStoreName(comp.storeName || "Competitor Store");
     setModalCompPrice(String((compEco.price || prod.salePrice || 0).toFixed(2)));
-    setModalCompUnits(String(compEco.units));
+    const baseMonthly = Math.max(0, Number(comp.monthlyUnits ?? prod.monthlyUnits ?? 100) || 0);
+    setModalCompDailyUnits(String(comp.dailyUnits ?? Math.round(baseMonthly / 30)));
+    setModalCompWeeklyUnits(String(comp.weeklyUnits ?? Math.round(baseMonthly / 4.33)));
+    setModalCompUnits(String(baseMonthly));
+    setModalCompYearlyUnits(String(comp.yearlyUnits ?? baseMonthly * 12));
     setModalCompCogs(String(compEco.cogs.toFixed(2)));
     setModalCompPkgLabor(String(compEco.pkgLabor.toFixed(2)));
     setModalCompShipping(String(compEco.ship.toFixed(2)));
@@ -480,7 +741,10 @@ export default function CompetitorPriceIntelligence() {
         // Competitor store
         storeName: modalCompStoreName,
         salePrice: modalCompPrice,
+        compDailyUnits: modalCompDailyUnits,
+        compWeeklyUnits: modalCompWeeklyUnits,
         compUnits: modalCompUnits,
+        compYearlyUnits: modalCompYearlyUnits,
         cogs: modalCompCogs,
         pkgLabor: modalCompPkgLabor,
         shippingCost: modalCompShipping,
@@ -494,19 +758,52 @@ export default function CompetitorPriceIntelligence() {
     if (typeof window !== "undefined" && window.shopify?.toast?.show) {
       window.shopify.toast.show("Your store & competitor economics updated");
     }
+    if (modalPeriod && modalPeriod !== orderPeriod) {
+      handleOrderPeriodChange(modalPeriod);
+    }
     setIsEditModalOpen(false);
   };
 
-  // Helper to calculate exact merchant loaded economics matching Smart Pricing Advisor & Product Profitability Ranking
+  // Helper to calculate exact merchant loaded economics using REAL storefront orders for the active period
   const getMerchantEconomics = useCallback((p) => {
     const eco = calculateMerchantEconomics(p, { hiddenCostSummary });
-    const units = Math.max(0, Number(p?.monthlyUnits ?? p?.unitsSold ?? 100) || 0);
-    const revenue = eco.salePrice * units;
-    const totalCostTotal = eco.totalCost * units;
-    const totalProfit = eco.netProfit * units;
+    const stripGid = (v) => {
+      const s = String(v || "").trim();
+      const m = s.match(/\/(\d+)$/);
+      return m ? m[1] : s;
+    };
+    const pid = stripGid(p?.productId);
+    const vid = stripGid(p?.variantId);
+    const realProd =
+      (pid && vid ? realOrderProductMap.get(`${pid}::${vid}`) : null) ||
+      (pid ? realOrderProductMap.get(`${pid}::`) : null) ||
+      null;
+
+    const hasRealOrderSync = Boolean(realTimeProfit?.totalSyncedOrdersInStore > 0);
+    const units = hasRealOrderSync
+      ? Math.max(0, Number(realProd?.unitsSold || 0))
+      : Math.max(0, Number(p?.monthlyUnits ?? p?.unitsSold ?? 100) || 0);
+
+    const revenue = hasRealOrderSync
+      ? Number(realProd?.netSales || 0)
+      : eco.salePrice * units;
+
+    const totalCostTotal = hasRealOrderSync
+      ? Number(realProd?.totalCost || 0)
+      : eco.totalCost * units;
+
+    const totalProfit = hasRealOrderSync
+      ? Number(realProd?.netProfit || 0)
+      : eco.netProfit * units;
+
+    const effectivePrice =
+      hasRealOrderSync && realProd?.unitsSold > 0
+        ? Number(realProd.avgSellingPrice || eco.salePrice)
+        : eco.salePrice;
 
     return {
-      price: eco.salePrice,
+      isRealOrderData: hasRealOrderSync,
+      price: effectivePrice,
       units,
       revenue: Number(revenue.toFixed(2)),
       totalCostTotal: Number(totalCostTotal.toFixed(2)),
@@ -526,12 +823,14 @@ export default function CompetitorPriceIntelligence() {
       returns: eco.returnLoss,
       totalDeliveredCost: eco.totalCost,
       netProfit: eco.netProfit,
-      netMargin: eco.netMarginPercent,
+      netMargin: hasRealOrderSync && realProd?.unitsSold > 0
+        ? Number(realProd.marginPercent || 0)
+        : eco.netMarginPercent,
     };
-  }, [hiddenCostSummary]);
+  }, [hiddenCostSummary, realOrderProductMap, realTimeProfit]);
 
   // Helper to calculate exact competitor economics matching Smart Pricing Advisor & AI Profit Calculator
-  const getCompetitorEconomics = (p) => {
+  const getCompetitorEconomics = useCallback((p) => {
     const comp = p?.competitor || {};
     const merchantSalePrice = Math.max(0, parseFloat(p?.salePrice) || 0);
     const merchantCogs = Math.max(0, parseFloat(p?.cogs) || 0);
@@ -611,7 +910,17 @@ export default function CompetitorPriceIntelligence() {
     const priceChangeDollar = previousPrice > 0 ? Number((price - previousPrice).toFixed(2)) : 0;
     const priceChangePercent = previousPrice > 0 ? Number((((price - previousPrice) / previousPrice) * 100).toFixed(1)) : 0;
 
-    const compUnits = Math.max(0, Number(comp.monthlyUnits ?? p?.monthlyUnits ?? 100) || 0);
+    const baseMonthly = Math.max(0, Number(comp.monthlyUnits ?? p?.monthlyUnits ?? 100) || 0);
+    const compUnits =
+      orderPeriod === "today" || orderPeriod === "yesterday"
+        ? Math.max(0, Number(comp.dailyUnits ?? Math.round(baseMonthly / 30)) || 0)
+        : orderPeriod === "7d"
+          ? Math.max(0, Number(comp.weeklyUnits ?? Math.round(baseMonthly / 4.33)) || 0)
+          : orderPeriod === "90d"
+            ? Math.round(baseMonthly * 3)
+            : orderPeriod === "year" || orderPeriod === "all"
+              ? Math.max(0, Number(comp.yearlyUnits ?? baseMonthly * 12) || 0)
+              : baseMonthly;
     const compRevenue = price * compUnits;
     const compTotalCostTotal = totalDeliveredCost * compUnits;
     const compTotalProfit = netProfit * compUnits;
@@ -642,7 +951,7 @@ export default function CompetitorPriceIntelligence() {
       netProfit: Number(netProfit.toFixed(2)),
       netMargin: Number(netMargin.toFixed(1)),
     };
-  };
+  }, [orderPeriod]);
 
   // Executive KPI Metrics computed from Competitor Store Calculations
   const metrics = useMemo(() => {
@@ -709,7 +1018,7 @@ export default function CompetitorPriceIntelligence() {
       totalProfitGap: Number((totalMyProfit - totalCompProfit).toFixed(2)),
       totalPricingOpportunity: Number(totalPricingOpportunity.toFixed(2)),
     };
-  }, [competitorProducts, savedProfiles, getMerchantEconomics]);
+  }, [competitorProducts, savedProfiles, getMerchantEconomics, getCompetitorEconomics]);
 
   // Filtered rows for the Competitor Comparison Table
   const filteredRows = useMemo(() => {
@@ -744,7 +1053,7 @@ export default function CompetitorPriceIntelligence() {
 
       return true;
     });
-  }, [competitorProducts, searchQuery, positionFilter, profitFilter, getMerchantEconomics]);
+  }, [competitorProducts, searchQuery, positionFilter, profitFilter, getMerchantEconomics, getCompetitorEconomics]);
 
   const {
     page: rowsPage,
@@ -861,7 +1170,7 @@ export default function CompetitorPriceIntelligence() {
       safeRevenueImpact,
       safeProfitImpact,
     };
-  }, [selectedProduct, getMerchantEconomics]);
+  }, [selectedProduct, getMerchantEconomics, getCompetitorEconomics]);
 
   return (
     <Page
@@ -1207,9 +1516,17 @@ export default function CompetitorPriceIntelligence() {
                                 <Text as="span" variant="bodySm" fontWeight="semibold">
                                   {compEco.storeName || comp.storeName || "Competitor"}
                                 </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  {compEco.title || comp.title || "Matched Item"}
-                                </Text>
+                                <InlineStack gap="100" blockAlign="center" wrap>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    {compEco.title || comp.title || "Matched Item"}
+                                  </Text>
+                                  {(compEco.variantTitle || comp.variantTitle || product.variantTitle) &&
+                                    (compEco.variantTitle || comp.variantTitle || product.variantTitle) !== "Default Title" && (
+                                      <Badge tone="attention" size="small">
+                                        {compEco.variantTitle || comp.variantTitle || product.variantTitle}
+                                      </Badge>
+                                    )}
+                                </InlineStack>
                               </BlockStack>
                             </IndexTable.Cell>
 
@@ -1548,8 +1865,10 @@ export default function CompetitorPriceIntelligence() {
                             <Text as="h2" variant="headingMd">
                               Head-to-Head Deep Dive: {selectedProduct.title}
                             </Text>
-                            {selectedProduct.variantTitle && (
-                              <Badge tone="attention">Variant: {selectedProduct.variantTitle}</Badge>
+                            {selectedProduct.variantTitle && selectedProduct.variantTitle !== "Default Title" && (
+                              <Badge tone="attention" size="small">
+                                {selectedProduct.variantTitle}
+                              </Badge>
                             )}
                             <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
                           </InlineStack>
@@ -1760,6 +2079,108 @@ export default function CompetitorPriceIntelligence() {
                       </Box>
                     </InlineGrid>
 
+                    {/* Storefront vs. Competitor Timeframe */}
+                    <Card padding="400">
+                      <BlockStack gap="300">
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <BlockStack gap="050">
+                            <InlineStack gap="200" blockAlign="center">
+                              <Text as="h2" variant="headingMd">
+                                Storefront vs. Competitor Timeframe: {periodLabel}
+                              </Text>
+                              <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                                {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Real Orders Synced`}
+                              </Badge>
+                            </InlineStack>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Your Store revenue, costs, and profit use real Shopify storefront units sold; Competitor numbers use the timeframe units you set via the Edit button.
+                            </Text>
+                          </BlockStack>
+                          <Button
+                            variant="primary"
+                            icon={RefreshIcon}
+                            loading={isSyncingOrders}
+                            onClick={handleSyncOrders}
+                          >
+                            Sync Store Orders
+                          </Button>
+                        </InlineStack>
+
+                        {orderFetcher.data?.intent === "sync_orders" && (
+                          <Banner
+                            tone={orderFetcher.data.ok ? "success" : "critical"}
+                            title={
+                              orderFetcher.data.ok
+                                ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                                : `Order sync error: ${orderFetcher.data.error}`
+                            }
+                          />
+                        )}
+
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                          {!mdUp ? (
+                            <Box width="100%">
+                              <Select
+                                label="Timeframe"
+                                labelHidden
+                                options={[
+                                  { label: "Daywise (Today)", value: "today" },
+                                  { label: "Yesterday", value: "yesterday" },
+                                  { label: "Weekwise (7d)", value: "7d" },
+                                  { label: "Monthwise (30d)", value: "30d" },
+                                  { label: "Yearwise (Year)", value: "year" },
+                                  { label: "All Time", value: "all" },
+                                  { label: "Custom", value: "custom" },
+                                ]}
+                                value={orderPeriod}
+                                onChange={(val) => handleOrderPeriodChange(val)}
+                              />
+                            </Box>
+                          ) : (
+                            <ButtonGroup variant="segmented">
+                              {[
+                                { id: "today", label: "Daywise (Today)" },
+                                { id: "yesterday", label: "Yesterday" },
+                                { id: "7d", label: "Weekwise (7d)" },
+                                { id: "30d", label: "Monthwise (30d)" },
+                                { id: "year", label: "Yearwise (Year)" },
+                                { id: "all", label: "All Time" },
+                                { id: "custom", label: "Custom" },
+                              ].map((opt) => (
+                                <Button
+                                  key={opt.id}
+                                  pressed={orderPeriod === opt.id}
+                                  onClick={() => handleOrderPeriodChange(opt.id)}
+                                >
+                                  {opt.label}
+                                </Button>
+                              ))}
+                            </ButtonGroup>
+                          )}
+
+                          {orderPeriod === "custom" && (
+                            <InlineStack gap="200" blockAlign="end" wrap>
+                              <TextField
+                                label="Start Date"
+                                type="date"
+                                value={customStart}
+                                onChange={setCustomStart}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="End Date"
+                                type="date"
+                                value={customEnd}
+                                onChange={setCustomEnd}
+                                autoComplete="off"
+                              />
+                              <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                            </InlineStack>
+                          )}
+                        </InlineStack>
+                      </BlockStack>
+                    </Card>
+
                     {/* Side-by-Side Economics Grid */}
                     <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
                       {/* YOUR STORE ECONOMICS CARD */}
@@ -1794,7 +2215,7 @@ export default function CompetitorPriceIntelligence() {
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Monthly Volume / Units</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">{periodLabel} Volume / Units</Text>
                             <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.myUnits} units</Text>
                           </InlineStack>
 
@@ -1807,45 +2228,45 @@ export default function CompetitorPriceIntelligence() {
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myCogs.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myCogs * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myCogs.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Packaging & Handling Labor</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myPkgLabor.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myPkgLabor * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myPkgLabor.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myShipping.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myShipping * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myShipping.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myGateway.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myGateway * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myGateway.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myAdSpend.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myAdSpend * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myAdSpend.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Discount per Unit</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myDiscount.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.myUnits}u)</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myDiscount * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myDiscount.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.myReturns.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myReturns * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myReturns.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <Divider />
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.myUnits}u)</Text>
                             <Text as="span" variant="bodySm" fontWeight="bold">
-                              ${selectedDeepDive.myTotalCost.toFixed(2)}
+                              {fmtMoney(selectedDeepDive.myTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myTotalCost.toFixed(2)}/u)</Text>
                             </Text>
                           </InlineStack>
 
@@ -1909,7 +2330,7 @@ export default function CompetitorPriceIntelligence() {
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Est. Monthly Volume / Units</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Est. {periodLabel} Volume / Units</Text>
                             <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.compUnits} units</Text>
                           </InlineStack>
 
@@ -1922,45 +2343,45 @@ export default function CompetitorPriceIntelligence() {
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compCogs.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compCogs * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compCogs.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Packaging & Handling Labor</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compPkgLabor.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compPkgLabor * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compPkgLabor.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compShipping.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compShipping * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compShipping.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compGateway.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compGateway * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compGateway.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compAdSpend.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compAdSpend * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compAdSpend.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Discount per Unit</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compDiscount.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.compUnits}u)</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compDiscount * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compDiscount.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <InlineStack align="space-between">
                             <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
-                            <Text as="span" variant="bodySm">-${selectedDeepDive.compReturns.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compReturns * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compReturns.toFixed(2)}/u)</Text></Text>
                           </InlineStack>
 
                           <Divider />
 
                           <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.compUnits}u)</Text>
                             <Text as="span" variant="bodySm" fontWeight="bold">
-                              ${selectedDeepDive.compTotalCost.toFixed(2)}
+                              {fmtMoney(selectedDeepDive.compTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compTotalCost.toFixed(2)}/u)</Text>
                             </Text>
                           </InlineStack>
 
@@ -2687,238 +3108,320 @@ export default function CompetitorPriceIntelligence() {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Edit selling price, volume, and all costs for both <strong>Your Store</strong> and <strong>Competitor Store</strong>. Changes sync directly with AI Profit Calculator &amp; Hidden Cost Detector.
-                    </Text>
-
-                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                      {/* LEFT COLUMN: YOUR STORE (MERCHANT) */}
-                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                        <BlockStack gap="300">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <Text as="h3" variant="headingSm">Your Store (Merchant)</Text>
-                            <Badge tone="info">Own Store</Badge>
-                          </InlineStack>
-
-                          <TextField
-                            label="Your Store"
-                            value={selectedProduct.sku ? `Your Shopify Store (SKU: ${selectedProduct.sku})` : "Your Shopify Store"}
-                            disabled
-                            autoComplete="off"
-                          />
-
-                          <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                            <DollarField
-                              label="Selling Price ($)"
-                              value={modalMyPrice}
-                              onChange={setModalMyPrice}
-                              autoComplete="off"
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          <strong>Your Store</strong> Selling Price &amp; Units Sold are locked to real storefront orders. Switch timeframe to inspect &amp; edit competitor volumes.
+                        </Text>
+                        {!mdUp ? (
+                          <Box width="100%">
+                            <Select
+                              label="Timeframe"
+                              labelHidden
+                              options={[
+                                { label: "Daywise", value: "today" },
+                                { label: "Yesterday", value: "yesterday" },
+                                { label: "Weekwise", value: "7d" },
+                                { label: "Monthwise", value: "30d" },
+                                { label: "Yearwise", value: "year" },
+                              ]}
+                              value={modalPeriod}
+                              onChange={(val) => setModalPeriod(val)}
                             />
-                            <TextField
-                              label="Monthly Units Sold"
-                              type="number"
-                              value={modalMyUnits}
-                              onChange={setModalMyUnits}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Product Cost / COGS ($)"
-                              value={modalMyCogs}
-                              onChange={setModalMyCogs}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Carrier Shipping ($)"
-                              value={modalMyShipping}
-                              onChange={setModalMyShipping}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Packaging Cost ($)"
-                              value={modalMyPkg}
-                              onChange={setModalMyPkg}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Handling Labor ($)"
-                              value={modalMyLabor}
-                              onChange={setModalMyLabor}
-                              autoComplete="off"
-                            />
-                            <TextField
-                              label="Gateway Rate (%)"
-                              type="number"
-                              value={modalMyGwRate}
-                              onChange={setModalMyGwRate}
-                              suffix="%"
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Gateway Fixed ($)"
-                              value={modalMyGwFixed}
-                              onChange={setModalMyGwFixed}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Ad Spend CAC ($)"
-                              value={modalMyAdSpend}
-                              onChange={setModalMyAdSpend}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Discount / Unit ($)"
-                              value={modalMyDiscount}
-                              onChange={setModalMyDiscount}
-                              autoComplete="off"
-                            />
-                            <TextField
-                              label="Return Rate (%)"
-                              type="number"
-                              value={modalMyReturnRate}
-                              onChange={setModalMyReturnRate}
-                              suffix="%"
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Return Cost / Unit ($)"
-                              value={modalMyReturnCost}
-                              onChange={setModalMyReturnCost}
-                              autoComplete="off"
-                            />
-                          </InlineGrid>
-
-                          <Box padding="300" background="bg-surface" borderRadius="200">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Rev: <strong>{fmtMoney(modalLivePreview.myRevenue)}</strong>
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Profit/u: <strong>${modalLivePreview.myProfit.toFixed(2)}</strong> ({modalLivePreview.myMargin.toFixed(1)}%)
-                              </Text>
-                              <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.myTotalProfit >= 0 ? "success" : "critical"}>
-                                Total: {fmtMoney(modalLivePreview.myTotalProfit)}
-                              </Text>
-                            </InlineStack>
                           </Box>
-                        </BlockStack>
-                      </Box>
+                        ) : (
+                          <ButtonGroup variant="segmented">
+                            {[
+                              { id: "today", label: "Daywise" },
+                              { id: "yesterday", label: "Yesterday" },
+                              { id: "7d", label: "Weekwise" },
+                              { id: "30d", label: "Monthwise" },
+                              { id: "year", label: "Yearwise" },
+                            ].map((opt) => (
+                              <Button
+                                key={opt.id}
+                                pressed={modalPeriod === opt.id}
+                                onClick={() => setModalPeriod(opt.id)}
+                              >
+                                {opt.label}
+                              </Button>
+                            ))}
+                          </ButtonGroup>
+                        )}
+                      </InlineStack>
 
-                      {/* RIGHT COLUMN: COMPETITOR STORE */}
-                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                        <BlockStack gap="300">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <Text as="h3" variant="headingSm">Competitor Store</Text>
-                            <Badge tone="warning">Rival</Badge>
-                          </InlineStack>
-
-                          <TextField
-                            label="Competitor Store Name"
-                            placeholder="e.g. Amazon, Rival Boutique, Walmart"
-                            value={modalCompStoreName}
-                            onChange={setModalCompStoreName}
-                            autoComplete="off"
-                          />
-
-                          <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                            <DollarField
-                              label="Selling Price ($)"
-                              value={modalCompPrice}
-                              onChange={setModalCompPrice}
-                              autoComplete="off"
-                            />
-                            <TextField
-                              label="Est. Monthly Units"
-                              type="number"
-                              value={modalCompUnits}
-                              onChange={setModalCompUnits}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. COGS ($)"
-                              value={modalCompCogs}
-                              onChange={setModalCompCogs}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Shipping ($)"
-                              value={modalCompShipping}
-                              onChange={setModalCompShipping}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Pkg &amp; Labor ($)"
-                              value={modalCompPkgLabor}
-                              onChange={setModalCompPkgLabor}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Gateway Fee ($)"
-                              value={modalCompGatewayFee}
-                              onChange={setModalCompGatewayFee}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Ad Spend CAC ($)"
-                              value={modalCompAdSpend}
-                              onChange={setModalCompAdSpend}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Discount / Unit ($)"
-                              value={modalCompDiscount}
-                              onChange={setModalCompDiscount}
-                              autoComplete="off"
-                            />
-                            <DollarField
-                              label="Est. Return Loss ($)"
-                              value={modalCompReturnLoss}
-                              onChange={setModalCompReturnLoss}
-                              autoComplete="off"
-                            />
-                          </InlineGrid>
-
-                          <Box padding="300" background="bg-surface" borderRadius="200">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Rev: <strong>{fmtMoney(modalLivePreview.compRevenue)}</strong>
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Profit/u: <strong>${modalLivePreview.compProfit.toFixed(2)}</strong> ({modalLivePreview.compMargin.toFixed(1)}%)
-                              </Text>
-                              <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.compTotalProfit >= 0 ? "success" : "critical"}>
-                                Total: {fmtMoney(modalLivePreview.compTotalProfit)}
-                              </Text>
+                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                        {/* LEFT COLUMN: YOUR STORE (MERCHANT) */}
+                        <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <Text as="h3" variant="headingSm">Your Store (Merchant)</Text>
+                              <Badge tone="info">Own Store</Badge>
                             </InlineStack>
-                          </Box>
-                        </BlockStack>
-                      </Box>
-                    </InlineGrid>
 
-                    {/* LIVE DIFFERENCE & IMPACT PREVIEW */}
-                    <Box padding="300" background="bg-surface-info-subdued" borderRadius="200" borderWidth="025" borderColor="border-info">
-                      <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyXs" tone="subdued">Revenue Difference</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.revenueDiff >= 0 ? "success" : "critical"}>
-                            {fmtSignedMoney(modalLivePreview.revenueDiff)}
-                          </Text>
-                        </BlockStack>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Difference</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.profitDiff >= 0 ? "success" : "critical"}>
-                            {fmtSignedMoney(modalLivePreview.profitDiff)} ({fmtSignedMoney(modalLivePreview.unitProfitDiff)}/u)
-                          </Text>
-                        </BlockStack>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyXs" tone="subdued">Impact If Matching Rival Price</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.matchProfitImpact >= 0 ? "success" : "critical"}>
-                            {fmtSignedMoney(modalLivePreview.matchRevImpact)} Rev / {fmtSignedMoney(modalLivePreview.matchProfitImpact)} Profit
-                          </Text>
-                        </BlockStack>
+                            <TextField
+                              label="Your Store"
+                              value={selectedProduct.sku ? `Your Shopify Store (SKU: ${selectedProduct.sku})` : "Your Shopify Store"}
+                              disabled
+                              autoComplete="off"
+                            />
+
+                            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                              <DollarField
+                                label="Selling Price ($)"
+                                value={modalLivePreview.myPrice.toFixed(2)}
+                                disabled
+                                helpText="Fixed from Shopify store"
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label={
+                                  modalPeriod === "today"
+                                    ? "Daywise Units Sold"
+                                    : modalPeriod === "yesterday"
+                                      ? "Yesterday Units Sold"
+                                      : modalPeriod === "7d"
+                                        ? "Weekwise Units Sold"
+                                        : modalPeriod === "year"
+                                          ? "Yearwise Units Sold"
+                                          : "Monthwise Units Sold"
+                                }
+                                type="number"
+                                value={String(modalLivePreview.myUnits)}
+                                disabled
+                                helpText={modalLivePreview.hasRealOrders ? "Fixed from real store orders" : "Fixed from store profile"}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Product Cost / COGS ($)"
+                                value={modalMyCogs}
+                                onChange={setModalMyCogs}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Carrier Shipping ($)"
+                                value={modalMyShipping}
+                                onChange={setModalMyShipping}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Packaging Cost ($)"
+                                value={modalMyPkg}
+                                onChange={setModalMyPkg}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Handling Labor ($)"
+                                value={modalMyLabor}
+                                onChange={setModalMyLabor}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Gateway Rate (%)"
+                                type="number"
+                                value={modalMyGwRate}
+                                onChange={setModalMyGwRate}
+                                suffix="%"
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Gateway Fixed ($)"
+                                value={modalMyGwFixed}
+                                onChange={setModalMyGwFixed}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Ad Spend CAC ($)"
+                                value={modalMyAdSpend}
+                                onChange={setModalMyAdSpend}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Discount / Unit ($)"
+                                value={modalMyDiscount}
+                                onChange={setModalMyDiscount}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Return Rate (%)"
+                                type="number"
+                                value={modalMyReturnRate}
+                                onChange={setModalMyReturnRate}
+                                suffix="%"
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Return Cost / Unit ($)"
+                                value={modalMyReturnCost}
+                                onChange={setModalMyReturnCost}
+                                autoComplete="off"
+                              />
+                            </InlineGrid>
+
+                            <Box padding="300" background="bg-surface" borderRadius="200">
+                              <InlineStack align="space-between" wrap gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Rev ({modalLivePreview.myUnits}u): <strong>{fmtMoney(modalLivePreview.myRevenue)}</strong>
+                                </Text>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Costs: <strong>{fmtMoney(modalLivePreview.myTotalCost)}</strong>
+                                </Text>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Profit/u: <strong>${modalLivePreview.myProfit.toFixed(2)}</strong> ({modalLivePreview.myMargin.toFixed(1)}%)
+                                </Text>
+                                <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.myTotalProfit >= 0 ? "success" : "critical"}>
+                                  Total: {fmtMoney(modalLivePreview.myTotalProfit)}
+                                </Text>
+                              </InlineStack>
+                            </Box>
+                          </BlockStack>
+                        </Box>
+
+                        {/* RIGHT COLUMN: COMPETITOR STORE */}
+                        <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <Text as="h3" variant="headingSm">Competitor Store</Text>
+                              <Badge tone="warning">Rival</Badge>
+                            </InlineStack>
+
+                            <TextField
+                              label="Competitor Store Name"
+                              placeholder="e.g. Amazon, Rival Boutique, Walmart"
+                              value={modalCompStoreName}
+                              onChange={setModalCompStoreName}
+                              autoComplete="off"
+                            />
+
+                            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                              <DollarField
+                                label="Selling Price ($)"
+                                value={modalCompPrice}
+                                onChange={setModalCompPrice}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Daywise Units (Today)"
+                                type="number"
+                                value={modalCompDailyUnits}
+                                onChange={setModalCompDailyUnits}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Weekwise Units (7d)"
+                                type="number"
+                                value={modalCompWeeklyUnits}
+                                onChange={setModalCompWeeklyUnits}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Monthwise Units (30d)"
+                                type="number"
+                                value={modalCompUnits}
+                                onChange={setModalCompUnits}
+                                autoComplete="off"
+                              />
+                              <TextField
+                                label="Yearwise Units (Year)"
+                                type="number"
+                                value={modalCompYearlyUnits}
+                                onChange={setModalCompYearlyUnits}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. COGS ($)"
+                                value={modalCompCogs}
+                                onChange={setModalCompCogs}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Shipping ($)"
+                                value={modalCompShipping}
+                                onChange={setModalCompShipping}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Pkg &amp; Labor ($)"
+                                value={modalCompPkgLabor}
+                                onChange={setModalCompPkgLabor}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Gateway Fee ($)"
+                                value={modalCompGatewayFee}
+                                onChange={setModalCompGatewayFee}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Ad Spend CAC ($)"
+                                value={modalCompAdSpend}
+                                onChange={setModalCompAdSpend}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Discount / Unit ($)"
+                                value={modalCompDiscount}
+                                onChange={setModalCompDiscount}
+                                autoComplete="off"
+                              />
+                              <DollarField
+                                label="Est. Return Loss ($)"
+                                value={modalCompReturnLoss}
+                                onChange={setModalCompReturnLoss}
+                                autoComplete="off"
+                              />
+                            </InlineGrid>
+
+                            <Box padding="300" background="bg-surface" borderRadius="200">
+                              <InlineStack align="space-between" wrap gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Rev ({modalLivePreview.compUnits}u): <strong>{fmtMoney(modalLivePreview.compRevenue)}</strong>
+                                </Text>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Costs: <strong>{fmtMoney(modalLivePreview.compTotalCost)}</strong>
+                                </Text>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Profit/u: <strong>${modalLivePreview.compProfit.toFixed(2)}</strong> ({modalLivePreview.compMargin.toFixed(1)}%)
+                                </Text>
+                                <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.compTotalProfit >= 0 ? "success" : "critical"}>
+                                  Total: {fmtMoney(modalLivePreview.compTotalProfit)}
+                                </Text>
+                              </InlineStack>
+                            </Box>
+                          </BlockStack>
+                        </Box>
                       </InlineGrid>
-                    </Box>
-                  </BlockStack>
+
+                      {/* LIVE DIFFERENCE & IMPACT PREVIEW */}
+                      <Box padding="300" background="bg-surface-info-subdued" borderRadius="200" borderWidth="025" borderColor="border-info">
+                        <InlineGrid columns={{ xs: 1, sm: 4 }} gap="200">
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyXs" tone="subdued">Revenue Difference</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.revenueDiff >= 0 ? "success" : "critical"}>
+                              {fmtSignedMoney(modalLivePreview.revenueDiff)}
+                            </Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyXs" tone="subdued">Total Costs Difference</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.costDiff <= 0 ? "success" : "critical"}>
+                              {fmtSignedMoney(modalLivePreview.costDiff)}
+                            </Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Difference</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.profitDiff >= 0 ? "success" : "critical"}>
+                              {fmtSignedMoney(modalLivePreview.profitDiff)} ({fmtSignedMoney(modalLivePreview.unitProfitDiff)}/u)
+                            </Text>
+                          </BlockStack>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyXs" tone="subdued">Impact If Matching Rival Price</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.matchProfitImpact >= 0 ? "success" : "critical"}>
+                              {fmtSignedMoney(modalLivePreview.matchRevImpact)} Rev / {fmtSignedMoney(modalLivePreview.matchProfitImpact)} Profit
+                            </Text>
+                          </BlockStack>
+                        </InlineGrid>
+                      </Box>
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

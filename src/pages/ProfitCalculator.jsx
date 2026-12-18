@@ -394,433 +394,433 @@ export default function ProfitCalculator() {
     >
       <Box paddingInline={{ xs: "400", sm: "0" }}>
         {loading ? (
-        <PageLoadingState
-          title="Loading AI Profit Calculator..."
-          description="Fetching store catalog, pricing matrix, and inventory data."
-        />
-      ) : (
-        <BlockStack gap="500">
-          {/* 1. TOP KPI STATS BAR */}
-          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-            <Card>
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
-                  STORE AVG NET MARGIN
-                </Text>
-                <Text
-                  as="p"
-                  variant="headingLg"
-                  fontWeight="bold"
-                  tone={summary.avgNetMargin > 15 ? "success" : "caution"}
-                >
-                  {summary.avgNetMargin}%
-                </Text>
-                <Text as="span" variant="bodyXs" tone="subdued">
-                  Across {summary.totalProducts} tracked SKUs
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
-                  HEALTHY MARGIN SKUS
-                </Text>
-                <Text as="p" variant="headingLg" fontWeight="bold" tone="success">
-                  {summary.healthyCount}
-                </Text>
-                <Text as="span" variant="bodyXs" tone="subdued">
-                  &gt;15% clean net profit
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
-                  AT RISK / LOW MARGIN
-                </Text>
-                <Text as="p" variant="headingLg" fontWeight="bold" tone="caution">
-                  {summary.warningCount}
-                </Text>
-                <Text as="span" variant="bodyXs" tone="subdued">
-                  &lt;15% net margin
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="150">
-                <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
-                  LOSING MONEY (NEGATIVE)
-                </Text>
-                <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
-                  {summary.losingCount}
-                </Text>
-                <Text as="span" variant="bodyXs" tone="subdued">
-                  Cost exceeds selling price
-                </Text>
-              </BlockStack>
-            </Card>
-          </InlineGrid>
-
-          {/* 2. INTERACTIVE PROFIT SIMULATOR */}
-          <Card>
-            <BlockStack gap="500">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <BlockStack gap="050">
-                  <Text as="h2" variant="headingMd">
-                    Interactive Unit Profit Simulator
+          <PageLoadingState
+            title="Loading AI Profit Calculator..."
+            description="Fetching store catalog, pricing matrix, and inventory data."
+          />
+        ) : (
+          <BlockStack gap="500">
+            {/* 1. TOP KPI STATS BAR */}
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              <Card>
+                <BlockStack gap="150">
+                  <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
+                    STORE AVG NET MARGIN
                   </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    See where the profit actually goes on a per-unit basis.
+                  <Text
+                    as="p"
+                    variant="headingLg"
+                    fontWeight="bold"
+                    tone={summary.avgNetMargin > 15 ? "success" : "caution"}
+                  >
+                    {summary.avgNetMargin}%
+                  </Text>
+                  <Text as="span" variant="bodyXs" tone="subdued">
+                    Across {summary.totalProducts} tracked SKUs
                   </Text>
                 </BlockStack>
-                <Box minWidth="280px">
-                  <Select
-                    label="Choose SKU"
-                    labelInline
-                    options={productSelectOptions}
-                    value={selectedProductId}
-                    onChange={setSelectedProductId}
-                  />
-                </Box>
-              </InlineStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="150">
+                  <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
+                    HEALTHY MARGIN SKUS
+                  </Text>
+                  <Text as="p" variant="headingLg" fontWeight="bold" tone="success">
+                    {summary.healthyCount}
+                  </Text>
+                  <Text as="span" variant="bodyXs" tone="subdued">
+                    &gt;15% clean net profit
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="150">
+                  <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
+                    AT RISK / LOW MARGIN
+                  </Text>
+                  <Text as="p" variant="headingLg" fontWeight="bold" tone="caution">
+                    {summary.warningCount}
+                  </Text>
+                  <Text as="span" variant="bodyXs" tone="subdued">
+                    &lt;15% net margin
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="150">
+                  <Text as="span" variant="bodyXs" fontWeight="bold" tone="subdued">
+                    LOSING MONEY (NEGATIVE)
+                  </Text>
+                  <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
+                    {summary.losingCount}
+                  </Text>
+                  <Text as="span" variant="bodyXs" tone="subdued">
+                    Cost exceeds selling price
+                  </Text>
+                </BlockStack>
+              </Card>
+            </InlineGrid>
+
+            {/* 2. INTERACTIVE PROFIT SIMULATOR */}
+            <Card>
+              <BlockStack gap="500">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <BlockStack gap="050">
+                    <Text as="h2" variant="headingMd">
+                      Interactive Unit Profit Simulator
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      See where the profit actually goes on a per-unit basis.
+                    </Text>
+                  </BlockStack>
+                  <Box minWidth="280px">
+                    <Select
+                      label="Choose SKU"
+                      labelInline
+                      options={productSelectOptions}
+                      value={selectedProductId}
+                      onChange={setSelectedProductId}
+                    />
+                  </Box>
+                </InlineStack>
+
+                <Divider />
+
+                {/* Real-Time Waterfall Visual Bar */}
+                <BlockStack gap="250">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                      Revenue Drain Waterfall
+                    </Text>
+                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                      Sale Price: ${calc.price.toFixed(2)}
+                    </Text>
+                  </InlineStack>
+
+                  <Box borderRadius="200" borderWidth="025" borderColor="border" background="bg-surface-secondary" overflowX="hidden">
+                    <svg viewBox="0 0 1000 28" width="100%" height="28" preserveAspectRatio="none">
+                      {waterfallSegments.map((seg, idx) => (
+                        <rect
+                          key={idx}
+                          x={seg.x}
+                          y={0}
+                          width={seg.width}
+                          height={28}
+                          fill={seg.color}
+                        >
+                          <title>{seg.label}</title>
+                        </rect>
+                      ))}
+                    </svg>
+                  </Box>
+
+                  <InlineStack gap="400" wrap>
+                    {waterfallSegments.map((seg, idx) => (
+                      <InlineStack key={idx} gap="150" blockAlign="center">
+                        <svg width="10" height="10" viewBox="0 0 10 10">
+                          <rect width="10" height="10" rx="2" fill={seg.color} />
+                        </svg>
+                        <Text as="span" variant="bodyXs" fontWeight={seg.bold ? "bold" : "regular"}>
+                          {seg.label}
+                        </Text>
+                      </InlineStack>
+                    ))}
+                  </InlineStack>
+                </BlockStack>
+
+                {/* Inputs & Calculation Output */}
+                <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
+                  <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                    <DollarField
+                      label="Selling Price ($)"
+                      step={0.01}
+                      value={String(inputs.salePrice)}
+                      onChange={(v) => updateInput("salePrice", v)}
+                      error={costInputErrors.salePrice}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Supplier COGS ($)"
+                      step={0.01}
+                      value={String(inputs.cogs)}
+                      onChange={(v) => updateInput("cogs", v)}
+                      error={costInputErrors.cogs}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Shipping & Packaging ($)"
+                      step={0.01}
+                      value={String(inputs.shippingCost)}
+                      onChange={(v) => updateInput("shippingCost", v)}
+                      error={costInputErrors.shippingCost}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Ad Spend / CAC ($)"
+                      step={0.01}
+                      value={String(inputs.adSpendPerUnit)}
+                      onChange={(v) => updateInput("adSpendPerUnit", v)}
+                      error={costInputErrors.adSpendPerUnit}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Avg Discount Applied ($)"
+                      step={0.01}
+                      value={String(inputs.discountPerUnit)}
+                      onChange={(v) => updateInput("discountPerUnit", v)}
+                      error={costInputErrors.discountPerUnit}
+                      autoComplete="off"
+                    />
+                    <PercentageRateField
+                      label="Return Rate (%)"
+                      step={0.1}
+                      value={String(inputs.returnRate)}
+                      onChange={(v) => updateInput("returnRate", v)}
+                      error={costInputErrors.returnRate}
+                      helpText="e.g. 5 for 5%"
+                    />
+                  </InlineGrid>
+
+                  <Box
+                    padding="400"
+                    borderRadius="200"
+                    borderWidth="025"
+                    borderColor={
+                      calc.status === "healthy"
+                        ? "border-success"
+                        : calc.status === "warning"
+                          ? "border-warning"
+                          : "border-critical"
+                    }
+                    background={
+                      calc.status === "healthy"
+                        ? "bg-surface-success"
+                        : calc.status === "warning"
+                          ? "bg-surface-warning"
+                          : "bg-surface-critical"
+                    }
+                  >
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Text as="span" variant="bodyMd" fontWeight="bold">
+                          Actual Profit Outcome
+                        </Text>
+                        {statusBadge(calc.status)}
+                      </InlineStack>
+
+                      <BlockStack gap="100">
+                        <InlineStack gap="200" blockAlign="baseline">
+                          <Text
+                            as="span"
+                            variant="heading2xl"
+                            fontWeight="bold"
+                            tone={calc.netProfit > 0 ? "base" : "critical"}
+                          >
+                            ${Math.max(0, calc.netProfit).toFixed(2)}
+                          </Text>
+                          <Text
+                            as="span"
+                            variant="headingMd"
+                            fontWeight="bold"
+                            tone={calc.netProfit > 0 ? "success" : "critical"}
+                          >
+                            ({Math.max(0, calc.netMarginPercent)}%)
+                          </Text>
+                        </InlineStack>
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          Total Cost Deductions: <strong>${calc.totalDeductions.toFixed(2)}</strong>
+                        </Text>
+                      </BlockStack>
+
+                      <Divider />
+
+                      <BlockStack gap="150">
+                        <Text as="span" variant="bodyXs" fontWeight="bold">
+                          AI Profit Diagnostic:
+                        </Text>
+                        {calc.insights.length === 0 ? (
+                          <Text as="p" variant="bodyXs" tone="subdued">
+                            Unit economics look healthy.
+                          </Text>
+                        ) : (
+                          calc.insights.map((ins, i) => (
+                            <Text key={i} as="p" variant="bodyXs">
+                              {ins}
+                            </Text>
+                          ))
+                        )}
+                      </BlockStack>
+
+                      <BlockStack gap="200">
+                        <Button variant="primary" fullWidth onClick={handleSaveToMongoDB}>
+                          Save Cost Profile to MongoDB
+                        </Button>
+                        {saveStatus && (
+                          <Banner tone="success">
+                            <Text as="p" variant="bodyXs" fontWeight="semibold">
+                              {saveStatus}
+                            </Text>
+                          </Banner>
+                        )}
+                      </BlockStack>
+                    </BlockStack>
+                  </Box>
+                </InlineGrid>
+              </BlockStack>
+            </Card>
+
+            {/* 3. PRODUCT PROFIT MATRIX TABLE */}
+            <Card padding="0">
+              <Box padding="400">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                  <BlockStack gap="050">
+                    <Text as="h3" variant="headingMd">
+                      All-Products Profit Matrix
+                    </Text>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Catalog ranked by true after-cost profitability.
+                    </Text>
+                  </BlockStack>
+
+                  <InlineStack gap="250" blockAlign="center" wrap>
+                    <Box minWidth="220px">
+                      <TextField
+                        label="Search products"
+                        labelHidden
+                        placeholder="Search product or SKU..."
+                        value={searchTerm}
+                        onChange={setSearchTerm}
+                        prefix={<SearchIcon />}
+                        autoComplete="off"
+                        clearButton
+                        onClearButtonClick={() => setSearchTerm("")}
+                      />
+                    </Box>
+                    <Box minWidth="200px">
+                      <Select
+                        label="Filter status"
+                        labelHidden
+                        options={[
+                          { label: "All Statuses", value: "all" },
+                          { label: "Healthy Margin (>15%)", value: "healthy" },
+                          { label: "Low Margin (<15%)", value: "warning" },
+                          { label: "Losing Money", value: "losing" },
+                        ]}
+                        value={filterStatus}
+                        onChange={setFilterStatus}
+                      />
+                    </Box>
+                  </InlineStack>
+                </InlineStack>
+              </Box>
 
               <Divider />
 
-              {/* Real-Time Waterfall Visual Bar */}
-              <BlockStack gap="250">
-                <InlineStack align="space-between" blockAlign="center">
-                  <Text as="span" variant="bodySm" fontWeight="semibold">
-                    Revenue Drain Waterfall
-                  </Text>
-                  <Text as="span" variant="bodySm" fontWeight="semibold">
-                    Sale Price: ${calc.price.toFixed(2)}
-                  </Text>
-                </InlineStack>
-
-                <Box borderRadius="200" borderWidth="025" borderColor="border" background="bg-surface-secondary" overflowX="hidden">
-                  <svg viewBox="0 0 1000 28" width="100%" height="28" preserveAspectRatio="none">
-                    {waterfallSegments.map((seg, idx) => (
-                      <rect
-                        key={idx}
-                        x={seg.x}
-                        y={0}
-                        width={seg.width}
-                        height={28}
-                        fill={seg.color}
+              <IndexTable
+                resourceName={{ singular: "product", plural: "products" }}
+                itemCount={filteredProducts.length}
+                selectable={false}
+                headings={[
+                  { title: "Product / SKU" },
+                  { title: "Price", alignment: "end" },
+                  { title: "COGS", alignment: "end" },
+                  { title: "Shipping", alignment: "end" },
+                  { title: "Ad Spend", alignment: "end" },
+                  { title: "Returns", alignment: "end" },
+                  { title: "Net Profit", alignment: "end" },
+                  { title: "Margin %", alignment: "end" },
+                  { title: "Status" },
+                  { title: "Action" },
+                ]}
+              >
+                {filteredProducts.map((p, idx) => (
+                  <IndexTable.Row id={p.productId} key={p.productId} position={idx}>
+                    <IndexTable.Cell>
+                      <BlockStack gap="050">
+                        <Text as="span" variant="bodySm" fontWeight="bold">
+                          {p.title}
+                        </Text>
+                        <Text as="span" variant="bodyXs" tone="subdued">
+                          SKU: {p.sku || "N/A"}
+                        </Text>
+                      </BlockStack>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text as="span" variant="bodySm" alignment="end" numeric>
+                        ${p.salePrice.toFixed(2)}
+                      </Text>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text as="span" variant="bodySm" alignment="end" numeric>
+                        ${p.cogs.toFixed(2)}
+                      </Text>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text as="span" variant="bodySm" alignment="end" numeric>
+                        ${p.shippingCost.toFixed(2)}
+                      </Text>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text as="span" variant="bodySm" alignment="end" numeric>
+                        ${p.adSpendPerUnit.toFixed(2)}
+                      </Text>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text as="span" variant="bodySm" alignment="end" numeric>
+                        ${(p.amortizedReturnLoss || 0).toFixed(2)}
+                      </Text>
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text
+                        as="span"
+                        variant="bodySm"
+                        fontWeight="bold"
+                        tone={p.netProfit > 0 ? "base" : "critical"}
+                        alignment="end"
+                        numeric
                       >
-                        <title>{seg.label}</title>
-                      </rect>
-                    ))}
-                  </svg>
-                </Box>
-
-                <InlineStack gap="400" wrap>
-                  {waterfallSegments.map((seg, idx) => (
-                    <InlineStack key={idx} gap="150" blockAlign="center">
-                      <svg width="10" height="10" viewBox="0 0 10 10">
-                        <rect width="10" height="10" rx="2" fill={seg.color} />
-                      </svg>
-                      <Text as="span" variant="bodyXs" fontWeight={seg.bold ? "bold" : "regular"}>
-                        {seg.label}
+                        ${p.netProfit.toFixed(2)}
                       </Text>
-                    </InlineStack>
-                  ))}
-                </InlineStack>
-              </BlockStack>
-
-              {/* Inputs & Calculation Output */}
-              <InlineGrid columns={{ xs: 1, md: 2 }} gap="500">
-                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                  <DollarField
-                    label="Selling Price ($)"
-                    step={0.01}
-                    value={String(inputs.salePrice)}
-                    onChange={(v) => updateInput("salePrice", v)}
-                    error={costInputErrors.salePrice}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Supplier COGS ($)"
-                    step={0.01}
-                    value={String(inputs.cogs)}
-                    onChange={(v) => updateInput("cogs", v)}
-                    error={costInputErrors.cogs}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Shipping & Packaging ($)"
-                    step={0.01}
-                    value={String(inputs.shippingCost)}
-                    onChange={(v) => updateInput("shippingCost", v)}
-                    error={costInputErrors.shippingCost}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Ad Spend / CAC ($)"
-                    step={0.01}
-                    value={String(inputs.adSpendPerUnit)}
-                    onChange={(v) => updateInput("adSpendPerUnit", v)}
-                    error={costInputErrors.adSpendPerUnit}
-                    autoComplete="off"
-                  />
-                  <DollarField
-                    label="Avg Discount Applied ($)"
-                    step={0.01}
-                    value={String(inputs.discountPerUnit)}
-                    onChange={(v) => updateInput("discountPerUnit", v)}
-                    error={costInputErrors.discountPerUnit}
-                    autoComplete="off"
-                  />
-                  <PercentageRateField
-                    label="Return Rate (%)"
-                    step={0.1}
-                    value={String(inputs.returnRate)}
-                    onChange={(v) => updateInput("returnRate", v)}
-                    error={costInputErrors.returnRate}
-                    helpText="e.g. 5 for 5%"
-                  />
-                </InlineGrid>
-
-                <Box
-                  padding="400"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor={
-                    calc.status === "healthy"
-                      ? "border-success"
-                      : calc.status === "warning"
-                        ? "border-warning"
-                        : "border-critical"
-                  }
-                  background={
-                    calc.status === "healthy"
-                      ? "bg-surface-success"
-                      : calc.status === "warning"
-                        ? "bg-surface-warning"
-                        : "bg-surface-critical"
-                  }
-                >
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Text as="span" variant="bodyMd" fontWeight="bold">
-                        Actual Profit Outcome
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Text
+                        as="span"
+                        variant="bodySm"
+                        fontWeight="bold"
+                        tone={
+                          p.status === "healthy"
+                            ? "success"
+                            : p.status === "warning"
+                              ? "caution"
+                              : "critical"
+                        }
+                        alignment="end"
+                        numeric
+                      >
+                        {p.netMarginPercent}%
                       </Text>
-                      {statusBadge(calc.status)}
-                    </InlineStack>
-
-                    <BlockStack gap="100">
-                      <InlineStack gap="200" blockAlign="baseline">
-                        <Text
-                          as="span"
-                          variant="heading2xl"
-                          fontWeight="bold"
-                          tone={calc.netProfit > 0 ? "base" : "critical"}
-                        >
-                          ${Math.max(0, calc.netProfit).toFixed(2)}
-                        </Text>
-                        <Text
-                          as="span"
-                          variant="headingMd"
-                          fontWeight="bold"
-                          tone={calc.netProfit > 0 ? "success" : "critical"}
-                        >
-                          ({Math.max(0, calc.netMarginPercent)}%)
-                        </Text>
-                      </InlineStack>
-                      <Text as="span" variant="bodySm" tone="subdued">
-                        Total Cost Deductions: <strong>${calc.totalDeductions.toFixed(2)}</strong>
-                      </Text>
-                    </BlockStack>
-
-                    <Divider />
-
-                    <BlockStack gap="150">
-                      <Text as="span" variant="bodyXs" fontWeight="bold">
-                        AI Profit Diagnostic:
-                      </Text>
-                      {calc.insights.length === 0 ? (
-                        <Text as="p" variant="bodyXs" tone="subdued">
-                          Unit economics look healthy.
-                        </Text>
-                      ) : (
-                        calc.insights.map((ins, i) => (
-                          <Text key={i} as="p" variant="bodyXs">
-                            {ins}
-                          </Text>
-                        ))
-                      )}
-                    </BlockStack>
-
-                    <BlockStack gap="200">
-                      <Button variant="primary" fullWidth onClick={handleSaveToMongoDB}>
-                        Save Cost Profile to MongoDB
+                    </IndexTable.Cell>
+                    <IndexTable.Cell>{statusBadge(p.status)}</IndexTable.Cell>
+                    <IndexTable.Cell>
+                      <Button
+                        size="slim"
+                        onClick={() => {
+                          setSelectedProductId(p.productId);
+                          window.scrollTo({ top: 120, behavior: "smooth" });
+                        }}
+                      >
+                        Simulate
                       </Button>
-                      {saveStatus && (
-                        <Banner tone="success">
-                          <Text as="p" variant="bodyXs" fontWeight="semibold">
-                            {saveStatus}
-                          </Text>
-                        </Banner>
-                      )}
-                    </BlockStack>
-                  </BlockStack>
-                </Box>
-              </InlineGrid>
-            </BlockStack>
-          </Card>
-
-          {/* 3. PRODUCT PROFIT MATRIX TABLE */}
-          <Card padding="0">
-            <Box padding="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                <BlockStack gap="050">
-                  <Text as="h3" variant="headingMd">
-                    All-Products Profit Matrix
-                  </Text>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    Catalog ranked by true after-cost profitability.
-                  </Text>
-                </BlockStack>
-
-                <InlineStack gap="250" blockAlign="center" wrap>
-                  <Box minWidth="220px">
-                    <TextField
-                      label="Search products"
-                      labelHidden
-                      placeholder="Search product or SKU..."
-                      value={searchTerm}
-                      onChange={setSearchTerm}
-                      prefix={<SearchIcon />}
-                      autoComplete="off"
-                      clearButton
-                      onClearButtonClick={() => setSearchTerm("")}
-                    />
-                  </Box>
-                  <Box minWidth="200px">
-                    <Select
-                      label="Filter status"
-                      labelHidden
-                      options={[
-                        { label: "All Statuses", value: "all" },
-                        { label: "Healthy Margin (>15%)", value: "healthy" },
-                        { label: "Low Margin (<15%)", value: "warning" },
-                        { label: "Losing Money", value: "losing" },
-                      ]}
-                      value={filterStatus}
-                      onChange={setFilterStatus}
-                    />
-                  </Box>
-                </InlineStack>
-              </InlineStack>
-            </Box>
-
-            <Divider />
-
-            <IndexTable
-              resourceName={{ singular: "product", plural: "products" }}
-              itemCount={filteredProducts.length}
-              selectable={false}
-              headings={[
-                { title: "Product / SKU" },
-                { title: "Price", alignment: "end" },
-                { title: "COGS", alignment: "end" },
-                { title: "Shipping", alignment: "end" },
-                { title: "Ad Spend", alignment: "end" },
-                { title: "Returns", alignment: "end" },
-                { title: "Net Profit", alignment: "end" },
-                { title: "Margin %", alignment: "end" },
-                { title: "Status" },
-                { title: "Action" },
-              ]}
-            >
-              {filteredProducts.map((p, idx) => (
-                <IndexTable.Row id={p.productId} key={p.productId} position={idx}>
-                  <IndexTable.Cell>
-                    <BlockStack gap="050">
-                      <Text as="span" variant="bodySm" fontWeight="bold">
-                        {p.title}
-                      </Text>
-                      <Text as="span" variant="bodyXs" tone="subdued">
-                        SKU: {p.sku || "N/A"}
-                      </Text>
-                    </BlockStack>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" variant="bodySm" alignment="end" numeric>
-                      ${p.salePrice.toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" variant="bodySm" alignment="end" numeric>
-                      ${p.cogs.toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" variant="bodySm" alignment="end" numeric>
-                      ${p.shippingCost.toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" variant="bodySm" alignment="end" numeric>
-                      ${p.adSpendPerUnit.toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text as="span" variant="bodySm" alignment="end" numeric>
-                      ${(p.amortizedReturnLoss || 0).toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text
-                      as="span"
-                      variant="bodySm"
-                      fontWeight="bold"
-                      tone={p.netProfit > 0 ? "base" : "critical"}
-                      alignment="end"
-                      numeric
-                    >
-                      ${p.netProfit.toFixed(2)}
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Text
-                      as="span"
-                      variant="bodySm"
-                      fontWeight="bold"
-                      tone={
-                        p.status === "healthy"
-                          ? "success"
-                          : p.status === "warning"
-                            ? "caution"
-                            : "critical"
-                      }
-                      alignment="end"
-                      numeric
-                    >
-                      {p.netMarginPercent}%
-                    </Text>
-                  </IndexTable.Cell>
-                  <IndexTable.Cell>{statusBadge(p.status)}</IndexTable.Cell>
-                  <IndexTable.Cell>
-                    <Button
-                      size="slim"
-                      onClick={() => {
-                        setSelectedProductId(p.productId);
-                        window.scrollTo({ top: 120, behavior: "smooth" });
-                      }}
-                    >
-                      Simulate
-                    </Button>
-                  </IndexTable.Cell>
-                </IndexTable.Row>
-              ))}
-            </IndexTable>
-          </Card>
-        </BlockStack>
-      )}
+                    </IndexTable.Cell>
+                  </IndexTable.Row>
+                ))}
+              </IndexTable>
+            </Card>
+          </BlockStack>
+        )}
       </Box>
     </Page>
   );

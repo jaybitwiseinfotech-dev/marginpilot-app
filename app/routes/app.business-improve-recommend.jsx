@@ -37,6 +37,7 @@ import {
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { buildReal5PillarRecommendations } from "../utils/realBusinessRecommendations.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
@@ -145,26 +146,83 @@ export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop || "demo.myshopify.com";
 
-  let recommendationsData = { summary: null, items: [] };
+  let shopifyProducts = [];
+  let mongoProfiles = [];
+  let hiddenCostSummary = null;
+  let orderSummary30d = null;
+  let saleCampaigns = [];
   let persistedStates = {};
   let backendError = null;
 
-  // 1. Fetch synthesized 5-pillar business recommendations & persisted states from backend
+  // 1. Fetch live Shopify products (prices, inventoryQuantity, unitCost, images)
   try {
-    const [recRes, stateRes] = await Promise.all([
-      fetch(`${BACKEND_URL}/api/business-recommendations?shop=${encodeURIComponent(shop)}`),
+    const response = await admin.graphql(
+      `#graphql
+      query getCatalogForRecommendations {
+        products(first: 100) {
+          nodes {
+            id
+            title
+            vendor
+            featuredImage {
+              url
+            }
+            variants(first: 25) {
+              nodes {
+                id
+                title
+                sku
+                price
+                inventoryQuantity
+                image {
+                  url
+                }
+                inventoryItem {
+                  unitCost {
+                    amount
+                  }
+                }
+              }
+            }
+          }
+        }
+      }`
+    );
+    const json = await response.json();
+    shopifyProducts = json?.data?.products?.nodes || [];
+  } catch (err) {
+    console.warn("[GraphQL] Could not query Shopify catalog for recommendations:", err.message);
+  }
+
+  // 2. Fetch Profit, Cost, Hidden Costs, Real Orders, Sale Campaigns & Persisted States in parallel
+  try {
+    const [prodRes, hcRes, ordRes, campRes, stateRes] = await Promise.all([
+      fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`),
+      fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`),
+      fetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=30d`),
+      fetch(`${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}`),
       fetch(`${BACKEND_URL}/api/business-recommendations/states?shop=${encodeURIComponent(shop)}`),
     ]);
 
-    if (recRes.ok) {
-      const recJson = await recRes.json();
-      if (recJson?.success && recJson?.data) {
-        recommendationsData = recJson.data;
+    if (prodRes.ok) {
+      const prodJson = await prodRes.json();
+      if (prodJson?.success && Array.isArray(prodJson.data)) {
+        mongoProfiles = prodJson.data;
       }
-    } else {
-      backendError = `Recommendations service returned status ${recRes.status}`;
     }
-
+    if (hcRes.ok) {
+      const hcJson = await hcRes.json();
+      hiddenCostSummary = hcJson?.data || null;
+    }
+    if (ordRes.ok) {
+      orderSummary30d = await ordRes.json();
+    }
+    if (campRes.ok) {
+      const campJson = await campRes.json();
+      if (campJson?.ok && Array.isArray(campJson.data)) {
+        saleCampaigns = campJson.data;
+      }
+    }
     if (stateRes.ok) {
       const stateJson = await stateRes.json();
       if (stateJson?.success && stateJson?.data) {
@@ -176,57 +234,45 @@ export const loader = async ({ request }) => {
     console.warn("[BusinessImproveRecommend] Backend fetch warning:", backendError);
   }
 
-  // 2. Fetch live Shopify product images by SKU / ID for visual enrichment
-  const shopifyImageByKey = {};
-  try {
-    const response = await admin.graphql(
-      `#graphql
-      query getProductImagesForRecommendations {
-        products(first: 100) {
-          nodes {
-            id
-            title
-            featuredImage {
-              url
-            }
-            variants(first: 25) {
-              nodes {
-                id
-                sku
-                image {
-                  url
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    const nodes = json?.data?.products?.nodes || [];
-    nodes.forEach((prod) => {
-      const fallbackImg = prod.featuredImage?.url || "";
-      if (prod.id && fallbackImg) {
-        shopifyImageByKey[prod.id] = fallbackImg;
-      }
-      (prod.variants?.nodes || []).forEach((v) => {
-        const img = v.image?.url || fallbackImg;
-        if (v.sku && img) shopifyImageByKey[v.sku] = img;
-        if (v.id && img) shopifyImageByKey[v.id] = img;
-      });
-    });
-  } catch (err) {
-    console.warn("[GraphQL] Could not query Shopify product images:", err.message);
-  }
+  // 3. Synthesize 5-pillar recommendations grounded in real store data
+  const recommendationsData = buildReal5PillarRecommendations({
+    shopifyProducts,
+    mongoProfiles,
+    hiddenCostSummary,
+    orderSummary30d,
+    saleCampaigns,
+  });
 
-  const enrichedItems = (recommendationsData.items || []).map((item) => ({
-    ...item,
-    imageUrl:
-      item.imageUrl ||
-      shopifyImageByKey[item.productId] ||
-      shopifyImageByKey[item.sku] ||
-      "",
-  }));
+  const variantByKey = new Map();
+  for (const prof of mongoProfiles) {
+    const cleanVar = prof.variantTitle && prof.variantTitle !== "Default Title" ? prof.variantTitle : "";
+    if (cleanVar) {
+      if (prof.variantId) variantByKey.set(String(prof.variantId), cleanVar);
+      if (prof.productId) variantByKey.set(String(prof.productId), cleanVar);
+      if (prof.sku) variantByKey.set(String(prof.sku), cleanVar);
+    }
+  }
+  for (const sp of shopifyProducts) {
+    for (const v of sp.variants?.nodes || []) {
+      const cleanVar = v.title && v.title !== "Default Title" ? v.title : "";
+      if (cleanVar) {
+        if (v.id) variantByKey.set(String(v.id), cleanVar);
+        if (v.sku && !variantByKey.has(String(v.sku))) variantByKey.set(String(v.sku), cleanVar);
+      }
+    }
+  }
+  const enrichedItems = (recommendationsData.items || []).map((rec) => {
+    const rawVar =
+      rec.variantTitle ||
+      (rec.variantId && variantByKey.get(String(rec.variantId))) ||
+      (rec.productId && variantByKey.get(String(rec.productId))) ||
+      (rec.sku && variantByKey.get(String(rec.sku))) ||
+      "";
+    return {
+      ...rec,
+      variantTitle: rawVar && rawVar !== "Default Title" ? rawVar : "",
+    };
+  });
 
   return {
     shop,
@@ -363,7 +409,7 @@ function WaterfallComparison({ before, after }) {
           </Text>
           <InlineStack gap="200" blockAlign="center" wrap>
             <Badge tone={profitDelta >= 0 ? "success" : "info"}>
-              {`${profitDelta >= 0 ? "+" : ""}${formatCurrency(profitDelta)}/unit profit`}
+              {`Unit change: ${profitDelta >= 0 ? "+" : ""}${formatCurrency(profitDelta)}/unit`}
             </Badge>
             <Badge tone={marginDelta >= 0 ? "success" : "info"}>
               {`${marginDelta >= 0 ? "+" : ""}${marginDelta} pts margin`}
@@ -736,13 +782,13 @@ export default function BusinessImproveRecommendPage() {
             <Card>
               <BlockStack gap="100">
                 <Text as="span" variant="bodySm" tone="subdued">
-                  Recoverable Monthly Profit
+                  Overall Projected Profit Lift
                 </Text>
                 <Text as="p" variant="headingXl" tone="success">
-                  +{formatCurrency(metrics.activeMonthlyProfit, 0)}/mo
+                  +{formatCurrency(metrics.activeMonthlyProfit, 2)}/mo
                 </Text>
                 <Text as="span" variant="bodyXs" tone="subdued">
-                  Annualized: +{formatCurrency(metrics.activeAnnualProfit, 0)}/yr
+                  Annualized: +{formatCurrency(metrics.activeAnnualProfit, 2)}/yr
                 </Text>
               </BlockStack>
             </Card>
@@ -895,9 +941,16 @@ export default function BusinessImproveRecommendPage() {
                             <Text as="h3" variant="headingMd">
                               {rec.title}
                             </Text>
-                            <Text as="span" variant="bodySm" tone="subdued">
-                              {rec.productTitle} · {rec.pillarLabel}
-                            </Text>
+                            <InlineStack gap="150" blockAlign="center" wrap>
+                              <Text as="span" variant="bodySm" tone="subdued">
+                                {rec.productTitle} · {rec.pillarLabel}
+                              </Text>
+                              {rec.variantTitle && rec.variantTitle !== "Default Title" && (
+                                <Badge tone="attention" size="small">
+                                  {rec.variantTitle}
+                                </Badge>
+                              )}
+                            </InlineStack>
                           </BlockStack>
                         </InlineStack>
 
@@ -912,7 +965,7 @@ export default function BusinessImproveRecommendPage() {
                               Projected Profit Lift
                             </Text>
                             <Text as="p" variant="headingLg" tone="success">
-                              +{formatCurrency(rec.projectedMonthlyProfitLift, 0)}/mo
+                              +{formatCurrency(rec.projectedMonthlyProfitLift, 2)}/mo
                             </Text>
                             <Text as="span" variant="bodyXs" tone="subdued">
                               +{Number(rec.projectedMarginLiftPoints || 0).toFixed(1)} margin pts

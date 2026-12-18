@@ -16,20 +16,13 @@ import {
   TextField,
   Select,
   IndexTable,
-  Thumbnail,
-  Icon,
   Modal,
   Tabs,
-  Checkbox,
   useBreakpoints,
 } from "@shopify/polaris";
 import {
-  SearchIcon,
-  ProductIcon,
-  StoreIcon,
   LightbulbIcon,
   ExportIcon,
-  AdjustIcon,
   CashDollarIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
@@ -37,7 +30,7 @@ import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
-import ListPagination, { usePagination } from "../components/ListPagination";
+import { usePagination } from "../components/ListPagination";
 import DollarField from "../components/DollarField";
 import PercentageField from "../components/PercentageField";
 import { calculateMerchantEconomics } from "../utils/merchantEconomics";
@@ -84,6 +77,7 @@ export const loader = async ({ request }) => {
                 title
                 price
                 sku
+                inventoryQuantity
                 image {
                   url
                 }
@@ -131,12 +125,27 @@ export const loader = async ({ request }) => {
     console.warn("[Backend] Hidden Cost summary API call error:", err.message);
   }
 
+  // 4. Fetch Created Sale Campaigns from AI Sales Forecasting
+  let saleCampaigns = [];
+  try {
+    const scRes = await fetch(`${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}`);
+    if (scRes.ok) {
+      const scData = await scRes.json();
+      if (scData?.ok && Array.isArray(scData.data)) {
+        saleCampaigns = scData.data;
+      }
+    }
+  } catch (err) {
+    console.warn("[Backend] Sale campaigns fetch error:", err.message);
+  }
+
   return {
     shop,
     shopifyCollections,
     shopifyProducts,
     mongoProfiles,
     hiddenCostSummary,
+    saleCampaigns,
   };
 };
 
@@ -160,7 +169,12 @@ export const action = async ({ request }) => {
 };
 
 export default function DiscountImpactAnalyzerPage() {
-  const { shopifyCollections = [], shopifyProducts = [], mongoProfiles = [], hiddenCostSummary = null } = useLoaderData();
+  const {
+    shopifyProducts = [],
+    mongoProfiles = [],
+    hiddenCostSummary = null,
+    saleCampaigns = [],
+  } = useLoaderData();
   const navigate = useNavigate();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Discount analyzer synced & refreshed",
@@ -174,6 +188,25 @@ export default function DiscountImpactAnalyzerPage() {
     const timer = setTimeout(() => setPageReady(true), 250);
     return () => clearTimeout(timer);
   }, []);
+
+  const getSaleProductVariantTitle = (sp) => {
+    if (!sp) return "";
+    if (sp.variantTitle && sp.variantTitle !== "Default Title") return sp.variantTitle;
+    const matchedSaved =
+      (mongoProfiles || []).find(
+        (p) => p.productId === sp.productId && (!sp.variantId || p.variantId === sp.variantId)
+      ) || (mongoProfiles || []).find((p) => p.productId === sp.productId);
+    if (matchedSaved?.variantTitle && matchedSaved.variantTitle !== "Default Title") {
+      return matchedSaved.variantTitle;
+    }
+    const matchedShopify = (shopifyProducts || []).find((p) => p.id === sp.productId);
+    const matchedVariant =
+      matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
+      matchedShopify?.variants?.nodes?.find((v) => sp.sku && v.sku === sp.sku) ||
+      matchedShopify?.variants?.nodes?.[0];
+    const rawVar = matchedVariant?.title || "";
+    return rawVar && rawVar !== "Default Title" ? rawVar : "";
+  };
 
   // Tab State: 0 = Merchant Own Store, 1 = Competitor Benchmark
   const [selectedTab, setSelectedTab] = useState(0);
@@ -197,12 +230,35 @@ export default function DiscountImpactAnalyzerPage() {
   const [selectedDiscountKeys, setSelectedDiscountKeys] = useState([]);
   const [tableCheckedKeys, setTableCheckedKeys] = useState([]);
   const [productDiscountOverrides, setProductDiscountOverrides] = useState({});
+  const [preSaleUnitsSold, setPreSaleUnitsSold] = useState("0");
+  const [unitsSoldOverrides] = useState({});
+
+  // Pre-Sale Date Range State (before creating sale in AI Sales Forecasting)
+  const localToday = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const localNextWeek = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const [preSaleStartDate, setPreSaleStartDate] = useState(localToday);
+  const [preSaleEndDate, setPreSaleEndDate] = useState(localNextWeek);
+
+  const preSaleDays = useMemo(() => {
+    if (!preSaleStartDate || !preSaleEndDate) return 7;
+    const s = new Date(`${preSaleStartDate}T00:00:00`);
+    const e = new Date(`${preSaleEndDate}T00:00:00`);
+    const diff = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
+    return Math.max(1, Number.isFinite(diff) ? diff + 1 : 7);
+  }, [preSaleStartDate, preSaleEndDate]);
 
   // Search & Filter State
-  const [searchValue, setSearchValue] = useState("");
-  const [selectedCollection, setSelectedCollection] = useState("ALL");
-  const [selectedTier, setSelectedTier] = useState("ALL");
-  const [sortBy, setSortBy] = useState("loss_desc");
+  const [searchValue] = useState("");
+  const [selectedCollection] = useState("ALL");
+  const [selectedTier] = useState("ALL");
+  const [sortBy] = useState("loss_desc");
 
   // Selected product drilldown modal state
   const [activeModalProduct, setActiveModalProduct] = useState(null);
@@ -265,9 +321,18 @@ export default function DiscountImpactAnalyzerPage() {
                 : Number((price * 0.15).toFixed(2));
             const volume = Number(comp.monthlyVolume || comp.monthlyUnits || Math.max(30, Math.round(140 - idx * 15)));
 
+            const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
+            const matchedVariant =
+              matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
+              matchedShopify?.variants?.nodes?.[0];
+            const rawVar = comp.variantTitle || sp.variantTitle || matchedVariant?.title || "";
+            const variantTitle = rawVar && rawVar !== "Default Title" ? rawVar : "";
+
             return {
               productId: `comp-${sp.productId}-${compId}`,
               baseProductId: sp.productId,
+              variantId: sp.variantId || "",
+              variantTitle,
               title: comp.title || `${sp.title} (Competitor)`,
               storeName: comp.storeName || "Market Competitor",
               sku: `COMP-${sp.sku || idx + 1}`,
@@ -341,50 +406,12 @@ export default function DiscountImpactAnalyzerPage() {
             netProfit: eco.netProfit,
             netMarginPercent: eco.netMarginPercent,
             monthlyVolume: volume,
+            inventoryCount:
+              matchedVariant?.inventoryQuantity !== undefined &&
+                matchedVariant?.inventoryQuantity !== null
+                ? Math.max(0, Number(matchedVariant.inventoryQuantity))
+                : Math.max(0, Number(sp.inventoryQuantity ?? sp.inventoryCount ?? 0)),
           };
-        });
-      } else if (shopifyProducts.length > 0) {
-        rawList = shopifyProducts.flatMap((p, idx) => {
-          const variants = p.variants?.nodes?.length > 0 ? p.variants.nodes : [null];
-          const collectionIds = p.collections?.nodes?.map((c) => c.id) || [];
-          return variants.map((variant) => {
-            const rawVariantTitle = variant?.title || "";
-            const variantTitle =
-              rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
-            const price = parseFloat(variant?.price || "50");
-            const cogs = parseFloat(variant?.inventoryItem?.unitCost?.amount || "18");
-            const gateway = Number((price * 0.029 + 0.3).toFixed(2));
-            const rRate = idx === 1 ? 0.06 : 0.03;
-            const rLoss = Number((rRate * 15.0).toFixed(2));
-            const adSpend = Number((price * 0.20).toFixed(2));
-            const volume = Math.max(30, 200 - idx * 25);
-
-            const hcOverride = hiddenCostSummary?.settings?.skuOverrides?.find((o) => o.productId === p.id);
-            const packagingCost = Number(hcOverride?.packagingCost ?? hiddenCostSummary?.settings?.defaultPackagingCost ?? 1.8);
-            const handlingLabor = Number(hcOverride?.handlingLabor ?? hiddenCostSummary?.settings?.defaultHandlingLabor ?? 1.2);
-            const carrierDeficit = Number(hcOverride?.carrierDeficit ?? 0);
-            const pkgLabor = Number((packagingCost + handlingLabor + carrierDeficit).toFixed(2));
-
-            return {
-              productId: p.id,
-              variantId: variant?.id || "",
-              variantTitle,
-              title: p.title,
-              sku: variant?.sku || "N/A",
-              imageUrl: variant?.image?.url || p.featuredImage?.url || "",
-              collectionIds,
-              salePrice: price,
-              cogs,
-              pkgLabor,
-              shippingCost: 6.5,
-              gatewayFee: gateway,
-              adSpendPerUnit: adSpend,
-              returnRate: rRate,
-              returnCostPerUnit: 15.0,
-              returnLoss: rLoss,
-              monthlyVolume: volume,
-            };
-          });
         });
       }
     }
@@ -402,6 +429,16 @@ export default function DiscountImpactAnalyzerPage() {
       const existingDiscountPerUnit = Number(p.discountPerUnit ?? 0);
       const returnLoss = Number(p.returnLoss ?? 0);
       const monthlyVolume = Number.isFinite(p.monthlyVolume) ? p.monthlyVolume : 100;
+      const rowKey = p.variantId || p.productId;
+      const globalUnitsSold = Math.min(
+        10000,
+        Math.max(0, Math.round(Number(preSaleUnitsSold || 0)))
+      );
+      const predictedUnits =
+        unitsSoldOverrides[rowKey] !== undefined
+          ? Math.min(10000, Math.max(0, Math.round(Number(unitsSoldOverrides[rowKey]))))
+          : globalUnitsSold;
+      const isUnitsEdited = unitsSoldOverrides[rowKey] !== undefined;
 
       // Regular Baseline Loaded Cost & Net Profit
       const regularLoadedCost =
@@ -486,6 +523,10 @@ export default function DiscountImpactAnalyzerPage() {
         recommendation = `Tight squeeze. Requires +${breakEvenVolumeSurgePercent}% unit sales surge just to break even on profit dollars.`;
       }
 
+      const stockProjectedRevenue = Number((discountedPrice * predictedUnits).toFixed(2));
+      const stockProjectedCost = Number((discountedLoadedCost * predictedUnits).toFixed(2));
+      const stockProjectedProfit = Number((discountedNetProfit * predictedUnits).toFixed(2));
+
       return {
         ...p,
         regularPrice,
@@ -519,6 +560,11 @@ export default function DiscountImpactAnalyzerPage() {
         safetyLabel,
         safetyTone,
         recommendation,
+        predictedUnits,
+        isUnitsEdited,
+        stockProjectedRevenue,
+        stockProjectedCost,
+        stockProjectedProfit,
       };
     });
 
@@ -554,7 +600,7 @@ export default function DiscountImpactAnalyzerPage() {
     });
 
     return filtered;
-  }, [selectedTab, mongoProfiles, shopifyProducts, hiddenCostSummary, activeDiscountRate, customDiscountType, customValue, productDiscountOverrides, searchValue, selectedCollection, selectedTier, sortBy]);
+  }, [selectedTab, mongoProfiles, shopifyProducts, hiddenCostSummary, activeDiscountRate, customDiscountType, customValue, productDiscountOverrides, preSaleUnitsSold, unitsSoldOverrides, searchValue, selectedCollection, selectedTier, sortBy]);
 
   const displayedCatalog = useMemo(() => {
     if (selectedDiscountKeys.length === 0) return analyzedCatalog;
@@ -564,11 +610,7 @@ export default function DiscountImpactAnalyzerPage() {
   }, [analyzedCatalog, selectedDiscountKeys]);
 
   const {
-    page: analyzedPage,
     setPage: setAnalyzedPage,
-    totalPages: analyzedTotalPages,
-    paginatedItems: paginatedAnalyzedCatalog,
-    totalItems: analyzedTotalItems,
   } = usePagination(displayedCatalog);
 
   // Overall catalog summary KPIs
@@ -580,12 +622,20 @@ export default function DiscountImpactAnalyzerPage() {
     let marginSqueezeCount = 0;
     let safeCount = 0;
     let sumMaxSafeDiscount = 0;
+    let totalPredictedUnits = 0;
+    let totalStockProjectedRevenue = 0;
+    let totalStockProjectedCost = 0;
+    let totalStockProjectedProfit = 0;
 
     analyzedCatalog.forEach((item) => {
       totalBaselineMonthlyProfit += item.monthlyBaselineProfit;
       totalDiscountedMonthlyProfit += item.monthlyDiscountedProfit;
       totalMonthlyLoss += item.monthlyProfitLoss;
       sumMaxSafeDiscount += item.maxSafeDiscountPercent;
+      totalPredictedUnits += item.predictedUnits || 0;
+      totalStockProjectedRevenue += item.stockProjectedRevenue || 0;
+      totalStockProjectedCost += item.stockProjectedCost || 0;
+      totalStockProjectedProfit += item.stockProjectedProfit || 0;
 
       if (item.safetyTier === "DANGER_BLEED") dangerBleedCount++;
       else if (item.safetyTier === "MARGIN_SQUEEZE") marginSqueezeCount++;
@@ -596,6 +646,10 @@ export default function DiscountImpactAnalyzerPage() {
     const avgMaxSafeDiscount = Number((sumMaxSafeDiscount / count).toFixed(1));
     const overallProfitErosionPercent = totalBaselineMonthlyProfit > 0 ? Number(((totalMonthlyLoss / totalBaselineMonthlyProfit) * 100).toFixed(1)) : 0;
     const avgVolumeSurgeNeeded = totalDiscountedMonthlyProfit > 0 ? Number((((totalBaselineMonthlyProfit / totalDiscountedMonthlyProfit) - 1) * 100).toFixed(1)) : -1;
+    const stockProjectedMarginPct =
+      totalStockProjectedRevenue > 0
+        ? Number(((totalStockProjectedProfit / totalStockProjectedRevenue) * 100).toFixed(1))
+        : 0;
 
     return {
       totalProducts: analyzedCatalog.length,
@@ -608,44 +662,90 @@ export default function DiscountImpactAnalyzerPage() {
       dangerBleedCount,
       marginSqueezeCount,
       safeCount,
+      totalPredictedUnits,
+      totalStockProjectedRevenue: Number(totalStockProjectedRevenue.toFixed(2)),
+      totalStockProjectedCost: Number(totalStockProjectedCost.toFixed(2)),
+      totalStockProjectedProfit: Number(totalStockProjectedProfit.toFixed(2)),
+      stockProjectedMarginPct,
     };
   }, [analyzedCatalog]);
 
-  // Open drilldown modal
-  const handleOpenModal = (product) => {
-    setActiveModalProduct(product);
-    setModalCustomDiscount(String(product.discPercent || activeDiscountRate));
+  // Productwise Created Sales Analysis (from AI Sales Forecasting)
+  const [selectedCampaignProductKey, setSelectedCampaignProductKey] = useState("all");
+
+  const normalizeCampaignProductKey = (sp) => {
+    const raw = String(sp?.productId || "").trim();
+    const numMatch = raw.match(/(\d+)$/);
+    if (numMatch) return numMatch[1];
+    if (raw) return raw.toLowerCase();
+    return String(sp?.title || "").trim().toLowerCase();
   };
+
+  const tabCreatedSales = useMemo(
+    () =>
+      (saleCampaigns || []).filter((c) =>
+        selectedTab === 1 ? c.type === "competitor" : c.type !== "competitor"
+      ),
+    [saleCampaigns, selectedTab]
+  );
+
+  const campaignProductOptions = useMemo(() => {
+    const map = new Map();
+    for (const c of tabCreatedSales) {
+      for (const sp of c.selectedProducts || []) {
+        const key = normalizeCampaignProductKey(sp);
+        if (key && !map.has(key)) {
+          map.set(key, sp.title || `Product ${key}`);
+        }
+      }
+    }
+    for (const p of shopifyProducts || []) {
+      const key = normalizeCampaignProductKey({ productId: p.id, title: p.title });
+      if (key && !map.has(key)) {
+        map.set(key, p.title || `Product ${key}`);
+      }
+    }
+    const opts = [{ label: "All Products", value: "all" }];
+    for (const [value, label] of map.entries()) {
+      opts.push({ label, value });
+    }
+    return opts;
+  }, [tabCreatedSales, shopifyProducts]);
+
+  const filteredCreatedSales = useMemo(() => {
+    if (selectedCampaignProductKey === "all") return tabCreatedSales;
+    return tabCreatedSales.filter((c) =>
+      (c.selectedProducts || []).some(
+        (sp) => normalizeCampaignProductKey(sp) === selectedCampaignProductKey
+      )
+    );
+  }, [tabCreatedSales, selectedCampaignProductKey]);
+
+  const createdSalesWinners = useMemo(() => {
+    if (filteredCreatedSales.length === 0) {
+      return { mostUnitsSale: null, mostProfitSale: null, mostRevenueSale: null };
+    }
+    let mostUnitsSale = filteredCreatedSales[0];
+    let mostProfitSale = filteredCreatedSales[0];
+    let mostRevenueSale = filteredCreatedSales[0];
+
+    for (const c of filteredCreatedSales) {
+      const m = c.metrics || {};
+      const u = Number(m.unitsSold || 0);
+      const p = Number(m.netProfit || 0);
+      const r = Number(m.netSales || 0);
+
+      if (u > Number(mostUnitsSale.metrics?.unitsSold || 0)) mostUnitsSale = c;
+      if (p > Number(mostProfitSale.metrics?.netProfit || 0)) mostProfitSale = c;
+      if (r > Number(mostRevenueSale.metrics?.netSales || 0)) mostRevenueSale = c;
+    }
+
+    return { mostUnitsSale, mostProfitSale, mostRevenueSale };
+  }, [filteredCreatedSales]);
 
   const handleCloseModal = () => {
     setActiveModalProduct(null);
   };
-
-  // Collection options for dropdown
-  const collectionOptions = useMemo(() => {
-    const list = [{ label: "All Collections", value: "ALL" }];
-    shopifyCollections.forEach((c) => {
-      list.push({ label: c.title, value: c.id });
-    });
-    return list;
-  }, [shopifyCollections]);
-
-  // Tier filter options
-  const tierOptions = [
-    { label: "All Safety Tiers", value: "ALL" },
-    { label: "Cash Bleed / Critical (< 5%)", value: "DANGER_BLEED" },
-    { label: "Margin Squeeze (5% - 15%)", value: "MARGIN_SQUEEZE" },
-    { label: "Profitable & Safe (> 15%)", value: "SAFE" },
-  ];
-
-  // Sorting options
-  const sortOptions = [
-    { label: "Biggest Monthly Dollar Loss ($)", value: "loss_desc" },
-    { label: "Highest Profit Erosion (%)", value: "erosion_desc" },
-    { label: "Lowest Post-Discount Margin (%)", value: "margin_asc" },
-    { label: "Highest Volume Surge Needed", value: "surge_desc" },
-    { label: "Lowest Max Safe Discount Ceiling", value: "safe_floor_asc" },
-  ];
 
   // Export CSV
   const handleExportCSV = () => {
@@ -697,322 +797,6 @@ export default function DiscountImpactAnalyzerPage() {
     link.click();
     document.body.removeChild(link);
   };
-
-  // Build row markup for Polaris IndexTable
-  const rowMarkup = paginatedAnalyzedCatalog.map((p, index) => {
-    const rowKey = p.variantId || p.productId;
-    return (
-      <IndexTable.Row
-        id={rowKey}
-        key={rowKey}
-        position={index}
-        selected={tableCheckedKeys.includes(rowKey)}
-      >
-        {/* 1. Product Info */}
-        <IndexTable.Cell>
-          <InlineStack gap="300" blockAlign="center" wrap={false}>
-            {p.imageUrl ? (
-              <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-            ) : (
-              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                <Icon source={selectedTab === 1 ? StoreIcon : ProductIcon} tone="subdued" />
-              </Box>
-            )}
-            <BlockStack gap="050">
-              <InlineStack gap="150" blockAlign="center" wrap>
-                <Text variant="bodyMd" fontWeight="semibold" as="span" truncate>
-                  {p.title}
-                </Text>
-                {p.variantTitle && (
-                  <Badge tone="attention" size="small">
-                    {p.variantTitle}
-                  </Badge>
-                )}
-              </InlineStack>
-              <InlineStack gap="150" blockAlign="center">
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  {p.storeName ? `${p.storeName} • ` : ""}SKU: {p.sku}
-                </Text>
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  &bull; Regular: ${p.regularPrice.toFixed(2)}
-                </Text>
-              </InlineStack>
-            </BlockStack>
-          </InlineStack>
-        </IndexTable.Cell>
-
-        {/* 2. Loaded Unit Cost */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Text variant="bodyMd" as="span">
-              ${p.regularLoadedCost.toFixed(2)}
-            </Text>
-            <Text variant="bodyXs" tone="subdued" as="span">
-              COGS + ship + fee + ad
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 3. Regular Margin */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Badge tone={p.regularNetMargin >= 20 ? "success" : "warning"}>
-              {`${p.regularNetMargin}%`}
-            </Badge>
-            <Text variant="bodyXs" tone="subdued" as="span">
-              ${p.regularNetProfit.toFixed(2)} / unit
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 4. Simulated Price */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Text variant="bodyMd" fontWeight="bold" as="span">
-              ${p.discountedPrice.toFixed(2)}
-            </Text>
-            <Text variant="bodyXs" tone="critical" as="span">
-              -${p.discAmount.toFixed(2)} ({p.discPercent}%)
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 5. Post-Discount Profit & Margin */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Badge tone={p.safetyTone}>
-              {`${p.discountedNetMargin}%`}
-            </Badge>
-            <Text
-              variant="bodyXs"
-              fontWeight="semibold"
-              tone={p.discountedNetProfit > 0 ? "success" : "critical"}
-              as="span"
-            >
-              ${p.discountedNetProfit.toFixed(2)} / unit
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 6. Profit Erosion Sacrificed */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Text variant="bodyMd" fontWeight="semibold" tone="critical" as="span">
-              -{p.profitErosionPercent}% profit
-            </Text>
-            <Text variant="bodyXs" tone="subdued" as="span">
-              -${p.profitSacrificedPerUnit.toFixed(2)}/unit (-${Math.round(p.monthlyProfitLoss).toLocaleString()}/mo)
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 7. Max Safe Discount Floor */}
-        <IndexTable.Cell>
-          <BlockStack gap="050">
-            <Text variant="bodyMd" fontWeight="bold" tone={p.maxSafeDiscountPercent < 15 ? "critical" : "base"} as="span">
-              Max {p.maxSafeDiscountPercent}%
-            </Text>
-            <Text variant="bodyXs" tone="subdued" as="span">
-              Floor: ${(p.regularPrice - p.maxSafeDiscountAmount).toFixed(2)}
-            </Text>
-          </BlockStack>
-        </IndexTable.Cell>
-
-        {/* 8. Required Volume Surge */}
-        <IndexTable.Cell>
-          {p.breakEvenVolumeSurgePercent > 0 ? (
-            <BlockStack gap="050">
-              <Text variant="bodySm" fontWeight="semibold" tone={p.breakEvenVolumeSurgePercent > 100 ? "critical" : "caution"} as="span">
-                +{p.breakEvenVolumeSurgePercent}% sales
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Need {p.breakEvenUnitsNeeded} units/mo
-              </Text>
-            </BlockStack>
-          ) : (
-            <Badge tone="critical">Impossible Surge</Badge>
-          )}
-        </IndexTable.Cell>
-
-        {/* 9. Action */}
-        <IndexTable.Cell>
-          <Button size="slim" icon={AdjustIcon} onClick={() => handleOpenModal(p)}>
-            Inspect &amp; Simulate
-          </Button>
-        </IndexTable.Cell>
-      </IndexTable.Row>
-    );
-  });
-
-  // Mobile-only card markup for Discount Impact Analyzer (both tabs)
-  const mobileCardMarkup = paginatedAnalyzedCatalog.map((p) => {
-    const rowKey = p.variantId || p.productId;
-    const isChecked = tableCheckedKeys.includes(rowKey);
-    return (
-      <Box
-        key={`dia-mobile-${rowKey}`}
-        borderWidth="025"
-        borderColor={isChecked ? "border-emphasis" : "border"}
-        borderRadius="300"
-        padding="300"
-        background={isChecked ? "bg-surface-selected" : "bg-surface"}
-      >
-        <BlockStack gap="300">
-          <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
-            <InlineStack gap="200" blockAlign="center" wrap={false}>
-              <Checkbox
-                label={`Select ${p.title}`}
-                labelHidden
-                checked={isChecked}
-                onChange={(checked) => {
-                  setTableCheckedKeys((prev) =>
-                    checked
-                      ? (prev.includes(rowKey) ? prev : [...prev, rowKey])
-                      : prev.filter((k) => k !== rowKey)
-                  );
-                }}
-              />
-              {p.imageUrl ? (
-                <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-              ) : (
-                <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                  <Icon source={selectedTab === 1 ? StoreIcon : ProductIcon} tone="subdued" />
-                </Box>
-              )}
-              <BlockStack gap="050">
-                <Text variant="bodyMd" fontWeight="bold" as="span">
-                  {p.title}
-                </Text>
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  {p.storeName ? `${p.storeName} • ` : ""}SKU: {p.sku} &bull; Regular: ${p.regularPrice.toFixed(2)}
-                </Text>
-              </BlockStack>
-            </InlineStack>
-            <Badge tone={p.safetyTone}>
-              {`${p.discountedNetMargin}%`}
-            </Badge>
-          </InlineStack>
-
-          {p.variantTitle && (
-            <InlineStack gap="100" wrap>
-              <Badge tone="attention" size="small">
-                {p.variantTitle}
-              </Badge>
-            </InlineStack>
-          )}
-
-          <Box
-            background="bg-surface-secondary"
-            borderRadius="200"
-            padding="250"
-          >
-            <InlineGrid columns={2} gap="200">
-              <BlockStack gap="050">
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  Simulated Price ({activeDiscountRate}%)
-                </Text>
-                <Text variant="bodyMd" fontWeight="bold" as="span">
-                  ${p.discountedPrice.toFixed(2)}
-                </Text>
-                <Text variant="bodyXs" tone="critical" as="span">
-                  -${p.discAmount.toFixed(2)} ({p.discPercent}%)
-                </Text>
-              </BlockStack>
-              <BlockStack gap="050">
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  Post-Discount Profit
-                </Text>
-                <Text
-                  variant="bodyMd"
-                  fontWeight="bold"
-                  tone={p.discountedNetProfit > 0 ? "success" : "critical"}
-                  as="span"
-                >
-                  ${p.discountedNetProfit.toFixed(2)} / unit
-                </Text>
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  Regular: {p.regularNetMargin}% (${p.regularNetProfit.toFixed(2)}/u)
-                </Text>
-              </BlockStack>
-            </InlineGrid>
-          </Box>
-
-          <InlineGrid columns={2} gap="200">
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Loaded Cost
-              </Text>
-              <Text variant="bodySm" fontWeight="medium" as="span">
-                ${p.regularLoadedCost.toFixed(2)}
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                COGS + ship + fee + ad
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Profit Sacrificed
-              </Text>
-              <Text variant="bodySm" fontWeight="semibold" tone="critical" as="span">
-                -{p.profitErosionPercent}% profit
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                -${p.profitSacrificedPerUnit.toFixed(2)}/u (-${Math.round(p.monthlyProfitLoss).toLocaleString()}/mo)
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Max Safe Discount
-              </Text>
-              <Text
-                variant="bodySm"
-                fontWeight="bold"
-                tone={p.maxSafeDiscountPercent < 15 ? "critical" : "base"}
-                as="span"
-              >
-                Max {p.maxSafeDiscountPercent}%
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Floor: ${(p.regularPrice - p.maxSafeDiscountAmount).toFixed(2)}
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Volume Surge Needed
-              </Text>
-              {p.breakEvenVolumeSurgePercent > 0 ? (
-                <>
-                  <Text
-                    variant="bodySm"
-                    fontWeight="semibold"
-                    tone={p.breakEvenVolumeSurgePercent > 100 ? "critical" : "caution"}
-                    as="span"
-                  >
-                    +{p.breakEvenVolumeSurgePercent}% sales
-                  </Text>
-                  <Text variant="bodyXs" tone="subdued" as="span">
-                    Need {p.breakEvenUnitsNeeded} units/mo
-                  </Text>
-                </>
-              ) : (
-                <div>
-                  <Badge tone="critical" size="small">Impossible Surge</Badge>
-                </div>
-              )}
-            </BlockStack>
-          </InlineGrid>
-
-          <Divider />
-
-          <InlineStack align="end">
-            <Button size="slim" icon={AdjustIcon} onClick={() => handleOpenModal(p)}>
-              Inspect &amp; Simulate
-            </Button>
-          </InlineStack>
-        </BlockStack>
-      </Box>
-    );
-  });
 
   return (
     <Page
@@ -1066,13 +850,49 @@ export default function DiscountImpactAnalyzerPage() {
                 <Card>
                   <BlockStack gap="100">
                     <Text variant="headingXs" as="h6" tone="subdued">
+                      PRE-SALE PROJECTED REVENUE
+                    </Text>
+                    <Text variant="heading2xl" as="p">
+                      ${stats.totalStockProjectedRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      {activeDiscountRate}% OFF • {stats.totalPredictedUnits.toLocaleString()} units ({preSaleDays}d)
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
+                      PRE-SALE NET PROFIT &amp; MARGIN
+                    </Text>
+                    <Text
+                      variant="heading2xl"
+                      as="p"
+                      tone={stats.totalStockProjectedProfit >= 0 ? "success" : "critical"}
+                    >
+                      ${stats.totalStockProjectedProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
+                    <Text
+                      variant="bodyXs"
+                      as="p"
+                      tone={stats.stockProjectedMarginPct >= 15 ? "success" : stats.stockProjectedMarginPct > 0 ? "caution" : "critical"}
+                    >
+                      {stats.stockProjectedMarginPct}% margin • Cost -${stats.totalStockProjectedCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued">
                       SAFE DISCOUNT CEILING
                     </Text>
                     <Text variant="heading2xl" as="p" tone="success">
                       {stats.avgMaxSafeDiscount}%
                     </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Average max discount before $0 net profit
+                    <Text variant="bodyXs" as="p" tone={stats.dangerBleedCount > 0 ? "critical" : "subdued"}>
+                      Max safe discount • {stats.dangerBleedCount} bleeding SKU(s)
                     </Text>
                   </BlockStack>
                 </Card>
@@ -1080,45 +900,35 @@ export default function DiscountImpactAnalyzerPage() {
                 <Card>
                   <BlockStack gap="100">
                     <Text variant="headingXs" as="h6" tone="subdued">
-                      HIGH-SENSITIVITY SKUS
+                      TOP CREATED SALE PROFIT
                     </Text>
-                    <Text variant="heading2xl" as="p" tone="critical">
-                      {stats.dangerBleedCount}
-                    </Text>
-                    <Text variant="bodyXs" as="p" tone="critical">
-                      Products bleeding cash at {activeDiscountRate}% off
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card>
-                  <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
-                      MONTHLY PROFIT SACRIFICED
-                    </Text>
-                    <Text variant="heading2xl" as="p" tone="caution">
-                      ${stats.totalMonthlyLoss.toLocaleString()}
+                    <Text
+                      variant="heading2xl"
+                      as="p"
+                      tone={
+                        createdSalesWinners.mostProfitSale &&
+                          Number(createdSalesWinners.mostProfitSale?.metrics?.netProfit || 0) >= 0
+                          ? "success"
+                          : "subdued"
+                      }
+                    >
+                      {createdSalesWinners.mostProfitSale
+                        ? `$${Number(createdSalesWinners.mostProfitSale.metrics?.netProfit || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : "N/A"}
                     </Text>
                     <Text variant="bodyXs" as="p" tone="subdued">
-                      {stats.overallProfitErosionPercent}% of total store profit erased
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card>
-                  <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
-                      VOLUME SURGE REQUIRED
-                    </Text>
-                    <Text variant="heading2xl" as="p">
-                      {stats.avgVolumeSurgeNeeded > 0 ? `+${stats.avgVolumeSurgeNeeded}%` : "N/A"}
-                    </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Sales uplift needed to stay profit-neutral
+                      {createdSalesWinners.mostProfitSale
+                        ? `${createdSalesWinners.mostProfitSale.saleName} • ${Number(createdSalesWinners.mostUnitsSale?.metrics?.unitsSold || 0)} top units`
+                        : `No created sales for ${selectedTab === 1 ? "competitor" : "your store"}`}
                     </Text>
                   </BlockStack>
                 </Card>
               </InlineGrid>
+
+              {/* Navigation Tabs between Merchant Store & Competitor Benchmark (Set below Top 4 Summary KPI Cards) */}
+              <Card padding="0">
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} fitted />
+              </Card>
 
               {/* Pre-Campaign Discount Simulation Toolbar Card */}
               <Card>
@@ -1265,8 +1075,14 @@ export default function DiscountImpactAnalyzerPage() {
                                   pressed={isPicked}
                                   onClick={() => toggleProductGroup(group.memberKeys)}
                                 >
-                                  {group.title}
-                                  {group.variantTitle ? ` (${group.variantTitle})` : ""}
+                                  <InlineStack gap="100" blockAlign="center" wrap={false}>
+                                    <span>{group.title}</span>
+                                    {group.variantTitle && group.variantTitle !== "Default Title" && (
+                                      <Badge tone="attention" size="small">
+                                        {group.variantTitle}
+                                      </Badge>
+                                    )}
+                                  </InlineStack>
                                 </Button>
                               );
                             })}
@@ -1347,6 +1163,125 @@ export default function DiscountImpactAnalyzerPage() {
 
                       <Divider />
 
+                      {/* Pre-Sale Units Sold & Date Range Projection (Before Creating Sale) */}
+                      <Box
+                        padding="300"
+                        borderWidth="025"
+                        borderColor="border"
+                        borderRadius="200"
+                        background="bg-surface-secondary"
+                      >
+                        <BlockStack gap="300">
+                          <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                            <BlockStack gap="050">
+                              <Text variant="headingSm" as="h4">
+                                Pre-Sale Units Sold &amp; Date Range Projection ({activeDiscountRate}% OFF)
+                              </Text>
+                              <Text variant="bodyXs" tone="subdued" as="p">
+                                Enter Start Date, End Date ({preSaleStartDate} to {preSaleEndDate} • {preSaleDays} day(s)) and Predicted Units Sold to calculate Revenue, Cost Deduction, Net Profit &amp; Margin before creating a sale in AI Sales Forecasting.
+                              </Text>
+                            </BlockStack>
+                            <Badge tone="info">{`${stats.totalPredictedUnits.toLocaleString()} Predicted Units Sold`}</Badge>
+                          </InlineStack>
+
+                          <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                            <TextField
+                              label="Start Date"
+                              type="date"
+                              min={localToday}
+                              value={preSaleStartDate}
+                              onChange={(val) => {
+                                const next = val && val < localToday ? localToday : val;
+                                setPreSaleStartDate(next);
+                                if (next && preSaleEndDate && preSaleEndDate < next) {
+                                  setPreSaleEndDate(next);
+                                }
+                              }}
+                              autoComplete="off"
+                            />
+                            <TextField
+                              label="End Date"
+                              type="date"
+                              min={preSaleStartDate || localToday}
+                              value={preSaleEndDate}
+                              onChange={(val) => {
+                                const minD = preSaleStartDate || localToday;
+                                setPreSaleEndDate(val && val < minD ? minD : val);
+                              }}
+                              autoComplete="off"
+                            />
+                            <div
+                              role="presentation"
+                              onKeyDown={(e) => {
+                                if (["+", "-", "e", "E", "."].includes(e.key)) e.preventDefault();
+                              }}
+                            >
+                              <TextField
+                                label="Units Sold (Editable)"
+                                type="number"
+                                min={0}
+                                max={10000}
+                                value={preSaleUnitsSold}
+                                onChange={(val) => {
+                                  const cleaned = String(val || "").replace(/[^0-9]/g, "");
+                                  if (cleaned === "") {
+                                    setPreSaleUnitsSold("");
+                                    return;
+                                  }
+                                  const num = Number(cleaned);
+                                  setPreSaleUnitsSold(num > 10000 ? "10000" : String(num));
+                                }}
+                                helpText="Max 10,000 units (applies across products or edit per product below)"
+                                autoComplete="off"
+                              />
+                            </div>
+                          </InlineGrid>
+
+                          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued">
+                                Projected Revenue ({stats.totalPredictedUnits.toLocaleString()} units)
+                              </Text>
+                              <Text variant="headingMd" fontWeight="bold">
+                                ${stats.totalStockProjectedRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued">
+                                Projected Cost Deduction
+                              </Text>
+                              <Text variant="headingMd" fontWeight="bold" tone="critical">
+                                -${stats.totalStockProjectedCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued">
+                                Projected Net Profit
+                              </Text>
+                              <Text
+                                variant="headingMd"
+                                fontWeight="bold"
+                                tone={stats.totalStockProjectedProfit >= 0 ? "success" : "critical"}
+                              >
+                                ${stats.totalStockProjectedProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued">
+                                Projected Margin
+                              </Text>
+                              <Text
+                                variant="headingMd"
+                                fontWeight="bold"
+                                tone={stats.stockProjectedMarginPct >= 15 ? "success" : stats.stockProjectedMarginPct > 0 ? "caution" : "critical"}
+                              >
+                                {stats.stockProjectedMarginPct}%
+                              </Text>
+                            </BlockStack>
+                          </InlineGrid>
+                        </BlockStack>
+                      </Box>
+
                       {/* Visual Margin Sensitivity Bar */}
                       <BlockStack gap="150">
                         <InlineStack align="space-between">
@@ -1368,121 +1303,425 @@ export default function DiscountImpactAnalyzerPage() {
                 })()}
               </Card>
 
-              {/* Navigation Tabs between Merchant Store & Competitor Benchmark (Set below Proposed Discount Depth section) */}
-              <Card padding="0">
-                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} fitted />
-              </Card>
-
-              {/* Warning Banner if bleeding SKUs detected */}
-              {stats.dangerBleedCount > 0 && (
-                <Banner
-                  title={`Discount Warning: ${stats.dangerBleedCount} Product${stats.dangerBleedCount > 1 ? "s" : ""} will Suffer Outright Cash Loss or <5% Margin`}
-                  tone="critical"
-                >
-                  <p>
-                    Running a <strong>{activeDiscountRate}% discount</strong> erodes loaded profit down to negative
-                    territory on these items. Because fixed costs (freight, payment fees, packaging, and ad CAC) remain unchanged,
-                    we strongly recommend excluding them from the campaign or capping their discount.
-                  </p>
-                </Banner>
-              )}
-
-              {/* Search & Filter Toolbar */}
+              {/* Created Sales Winners & Productwise Performance (from AI Sales Forecasting) */}
               <Card>
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                  <TextField
-                    label="Search product or SKU"
-                    value={searchValue}
-                    onChange={setSearchValue}
-                    placeholder="e.g. GaN Charger, CHG-100W"
-                    prefix={<Icon source={SearchIcon} />}
-                    autoComplete="off"
-                    clearButton
-                    onClearButtonClick={() => setSearchValue("")}
-                  />
-
-                  <Select
-                    label="Collection"
-                    options={collectionOptions}
-                    value={selectedCollection}
-                    onChange={setSelectedCollection}
-                  />
-
-                  <Select
-                    label="Safety Tier"
-                    options={tierOptions}
-                    value={selectedTier}
-                    onChange={setSelectedTier}
-                  />
-
-                  <Select
-                    label="Sort Order"
-                    options={sortOptions}
-                    value={sortBy}
-                    onChange={setSortBy}
-                  />
-                </InlineGrid>
-              </Card>
-
-              {/* Polaris IndexTable for Discount Impact */}
-              <Card padding="0">
-                {mdUp ? (
-                  <IndexTable
-                    resourceName={{ singular: "discount evaluation", plural: "discount evaluations" }}
-                    itemCount={displayedCatalog.length}
-                    selectedItemsCount={
-                      tableCheckedKeys.length === displayedCatalog.length && displayedCatalog.length > 0
-                        ? "All"
-                        : tableCheckedKeys.length
-                    }
-                    onSelectionChange={(selectionType, toggleType, selection) => {
-                      const allKeys = displayedCatalog.map((item) => item.variantId || item.productId);
-                      if (selectionType === "all") {
-                        setTableCheckedKeys(toggleType ? allKeys : []);
-                      } else if (selectionType === "single") {
-                        setTableCheckedKeys((prev) =>
-                          prev.includes(selection) ? prev.filter((k) => k !== selection) : [...prev, selection]
-                        );
-                      } else if (selectionType === "multi") {
-                        setTableCheckedKeys(Array.isArray(selection) ? selection : []);
-                      } else if (selectionType === "page") {
-                        setTableCheckedKeys(toggleType ? allKeys : []);
-                      }
-                    }}
-                    headings={[
-                      { title: "Product" },
-                      { title: "Loaded Cost" },
-                      { title: "Regular Margin" },
-                      { title: `Simulated Price (${activeDiscountRate}%)` },
-                      { title: "Post-Discount Margin" },
-                      { title: "Profit Sacrificed" },
-                      { title: "Max Safe Discount" },
-                      { title: "Volume Surge Needed" },
-                      { title: "Actions" },
-                    ]}
-                    selectable={true}
-                  >
-                    {rowMarkup}
-                  </IndexTable>
-                ) : analyzedCatalog.length > 0 ? (
-                  <Box padding="400">
-                    <BlockStack gap="300">
-                      {mobileCardMarkup}
+                <BlockStack gap="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    <BlockStack gap="050">
+                      <Text variant="headingMd" as="h2">
+                        Created Sales Performance &amp; Top Winners (Productwise)
+                      </Text>
+                      <Text variant="bodySm" tone="subdued" as="p">
+                        Shows which created sales generated the most units sold, highest net profit (after all cost deductions), and highest revenue — filterable productwise.
+                      </Text>
                     </BlockStack>
-                  </Box>
-                ) : (
-                  <Box padding="600">
-                    <Text tone="subdued" alignment="center" as="p">
-                      No products match the current filters.
-                    </Text>
-                  </Box>
-                )}
-                <ListPagination
-                  page={analyzedPage}
-                  totalPages={analyzedTotalPages}
-                  totalItems={analyzedTotalItems}
-                  onPageChange={setAnalyzedPage}
-                />
+                    <InlineStack gap="200" blockAlign="center" wrap>
+                      <div style={{ minWidth: "240px" }}>
+                        <Select
+                          label="Filter by Product"
+                          labelHidden
+                          options={campaignProductOptions}
+                          value={selectedCampaignProductKey}
+                          onChange={setSelectedCampaignProductKey}
+                        />
+                      </div>
+                      <Button size="slim" onClick={() => navigate("/app/sales-forecasting")}>
+                        Manage Sales
+                      </Button>
+                    </InlineStack>
+                  </InlineStack>
+
+                  {filteredCreatedSales.length > 0 ? (
+                    <BlockStack gap="400">
+                      {/* Top 3 Winning Sales Highlight Cards */}
+                      <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
+                        {[
+                          {
+                            key: "most-units",
+                            badge: "Most Units Sold",
+                            tone: "info",
+                            sale: createdSalesWinners.mostUnitsSale,
+                            primaryValue: `${Number(createdSalesWinners.mostUnitsSale?.metrics?.unitsSold || 0).toLocaleString()} units`,
+                            subText: `Rev $${Number(createdSalesWinners.mostUnitsSale?.metrics?.netSales || 0).toFixed(2)} • Profit $${Number(createdSalesWinners.mostUnitsSale?.metrics?.netProfit || 0).toFixed(2)}`,
+                          },
+                          {
+                            key: "most-profit",
+                            badge: "Most Profit Generated",
+                            tone: "success",
+                            sale: createdSalesWinners.mostProfitSale,
+                            primaryValue: `$${Number(createdSalesWinners.mostProfitSale?.metrics?.netProfit || 0).toFixed(2)}`,
+                            subText: `${createdSalesWinners.mostProfitSale?.metrics?.marginPercent || 0}% margin • Costs -$${Number(createdSalesWinners.mostProfitSale?.metrics?.totalAllCosts || 0).toFixed(2)}`,
+                          },
+                          {
+                            key: "most-revenue",
+                            badge: "Most Revenue Generated",
+                            tone: "warning",
+                            sale: createdSalesWinners.mostRevenueSale,
+                            primaryValue: `$${Number(createdSalesWinners.mostRevenueSale?.metrics?.netSales || 0).toFixed(2)}`,
+                            subText: `${Number(createdSalesWinners.mostRevenueSale?.metrics?.unitsSold || 0)} units • Costs -$${Number(createdSalesWinners.mostRevenueSale?.metrics?.totalAllCosts || 0).toFixed(2)}`,
+                          },
+                        ].map((winner) => (
+                          <Box
+                            key={winner.key}
+                            padding="300"
+                            borderWidth="025"
+                            borderColor="border"
+                            borderRadius="200"
+                            background="bg-surface-secondary"
+                          >
+                            <BlockStack gap="150">
+                              <InlineStack align="space-between" blockAlign="center" gap="100">
+                                <Badge tone={winner.tone}>{winner.badge}</Badge>
+                                <Badge size="small">{`${winner.sale?.discountPercent || 0}% OFF`}</Badge>
+                              </InlineStack>
+                              <InlineStack align="space-between" blockAlign="center" gap="100" wrap>
+                                <Text variant="headingSm" as="h3">
+                                  {winner.sale?.saleName || "—"}
+                                </Text>
+                                {winner.sale && (
+                                  <Badge
+                                    size="small"
+                                    tone={winner.sale.type === "competitor" ? "warning" : "info"}
+                                  >
+                                    {winner.sale.type === "competitor"
+                                      ? `Competitor: ${winner.sale.competitorStoreName || "Store"}`
+                                      : "Your Store"}
+                                  </Badge>
+                                )}
+                              </InlineStack>
+                              <Text variant="headingLg" as="p" fontWeight="bold" tone={winner.key === "most-profit" ? "success" : "base"}>
+                                {winner.primaryValue}
+                              </Text>
+                              {(winner.sale?.selectedProducts || []).length > 0 && (
+                                <InlineStack gap="100" blockAlign="center" wrap>
+                                  {(winner.sale.selectedProducts || []).map((sp, spIdx) => {
+                                    const varTitle = getSaleProductVariantTitle(sp);
+                                    return (
+                                      <InlineStack key={`${sp.productId || sp.title || spIdx}-${spIdx}`} gap="100" blockAlign="center" wrap={false}>
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          {sp.title}
+                                        </Text>
+                                        {varTitle && (
+                                          <Badge tone="attention" size="small">
+                                            {varTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                    );
+                                  })}
+                                </InlineStack>
+                              )}
+                              <Text variant="bodyXs" tone="subdued" as="p">
+                                {winner.subText}
+                              </Text>
+                            </BlockStack>
+                          </Box>
+                        ))}
+                      </InlineGrid>
+
+                      {/* Productwise Created Sales Breakdown Table (Desktop) / Card List (Mobile) */}
+                      {mdUp ? (
+                        <IndexTable
+                          resourceName={{ singular: "created sale", plural: "created sales" }}
+                          itemCount={filteredCreatedSales.length}
+                          selectable={false}
+                          headings={[
+                            { title: "Sale Name" },
+                            { title: "Products" },
+                            { title: "Discount" },
+                            { title: "Units Sold" },
+                            { title: "Revenue" },
+                            { title: "All Costs Deducted" },
+                            { title: "Net Profit & Margin" },
+                          ]}
+                        >
+                          {filteredCreatedSales.map((camp, idx) => {
+                            const isUnitsWinner =
+                              String(camp._id) === String(createdSalesWinners.mostUnitsSale?._id) &&
+                              Number(camp.metrics?.unitsSold || 0) > 0;
+                            const isProfitWinner =
+                              String(camp._id) === String(createdSalesWinners.mostProfitSale?._id) &&
+                              Number(camp.metrics?.netProfit || 0) > 0;
+                            const isRevenueWinner =
+                              String(camp._id) === String(createdSalesWinners.mostRevenueSale?._id) &&
+                              Number(camp.metrics?.netSales || 0) > 0;
+
+                            return (
+                              <IndexTable.Row
+                                id={`dia-sale-${camp._id}-${idx}`}
+                                key={`dia-sale-${camp._id}-${idx}`}
+                                position={idx}
+                              >
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                      {camp.saleName}
+                                    </Text>
+                                    <InlineStack gap="100" wrap>
+                                      <Badge
+                                        size="small"
+                                        tone={camp.type === "competitor" ? "warning" : "info"}
+                                      >
+                                        {camp.type === "competitor"
+                                          ? `Competitor: ${camp.competitorStoreName || "Store"}`
+                                          : "Your Store"}
+                                      </Badge>
+                                      {camp.type !== "competitor" && (
+                                        <Badge
+                                          tone={
+                                            camp.status === "active"
+                                              ? "success"
+                                              : camp.status === "scheduled"
+                                                ? "info"
+                                                : "subdued"
+                                          }
+                                        >
+                                          {camp.status === "active"
+                                            ? "Active Live"
+                                            : camp.status === "scheduled"
+                                              ? "Scheduled"
+                                              : "Ended"}
+                                        </Badge>
+                                      )}
+                                    </InlineStack>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  {(camp.selectedProducts || []).length > 0 ? (
+                                    <InlineStack gap="100" blockAlign="center" wrap>
+                                      {(camp.selectedProducts || []).map((sp, spIdx) => {
+                                        const varTitle = getSaleProductVariantTitle(sp);
+                                        return (
+                                          <InlineStack key={`${sp.productId || sp.title || spIdx}-${spIdx}`} gap="100" blockAlign="center" wrap={false}>
+                                            <Text as="span" variant="bodyXs">
+                                              {sp.title}
+                                              {spIdx < (camp.selectedProducts || []).length - 1 && !varTitle ? "," : ""}
+                                            </Text>
+                                            {varTitle && (
+                                              <Badge tone="attention" size="small">
+                                                {varTitle}
+                                              </Badge>
+                                            )}
+                                          </InlineStack>
+                                        );
+                                      })}
+                                    </InlineStack>
+                                  ) : (
+                                    <Text as="span" variant="bodyXs">
+                                      {`${(camp.selectedProducts || []).length} product(s)`}
+                                    </Text>
+                                  )}
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <Badge tone="warning">{`${camp.discountPercent}% OFF`}</Badge>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <InlineStack gap="100" blockAlign="center">
+                                    <Text as="span" fontWeight="bold">
+                                      {Number(camp.metrics?.unitsSold || 0).toLocaleString()} units
+                                    </Text>
+                                    {isUnitsWinner && <Badge tone="info" size="small">Top Units</Badge>}
+                                  </InlineStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <InlineStack gap="100" blockAlign="center">
+                                    <Text as="span" fontWeight="semibold">
+                                      ${Number(camp.metrics?.netSales || 0).toFixed(2)}
+                                    </Text>
+                                    {isRevenueWinner && <Badge tone="warning" size="small">Top Rev</Badge>}
+                                  </InlineStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" tone="critical">
+                                      -${Number(camp.metrics?.totalAllCosts || 0).toFixed(2)}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      COGS ${Number(camp.metrics?.totalCogs || 0).toFixed(2)} • Ship ${Number(camp.metrics?.totalShippingCost || 0).toFixed(2)} • Fee ${Number(camp.metrics?.totalGatewayFee || 0).toFixed(2)}
+                                    </Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="100" blockAlign="center">
+                                      <Text
+                                        as="span"
+                                        fontWeight="bold"
+                                        tone={Number(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                      >
+                                        ${Number(camp.metrics?.netProfit || 0).toFixed(2)}
+                                      </Text>
+                                      {isProfitWinner && <Badge tone="success" size="small">Top Profit</Badge>}
+                                    </InlineStack>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      {camp.metrics?.marginPercent || 0}% margin
+                                    </Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                              </IndexTable.Row>
+                            );
+                          })}
+                        </IndexTable>
+                      ) : (
+                        <BlockStack gap="300">
+                          {filteredCreatedSales.map((camp, idx) => {
+                            const isUnitsWinner =
+                              String(camp._id) === String(createdSalesWinners.mostUnitsSale?._id) &&
+                              Number(camp.metrics?.unitsSold || 0) > 0;
+                            const isProfitWinner =
+                              String(camp._id) === String(createdSalesWinners.mostProfitSale?._id) &&
+                              Number(camp.metrics?.netProfit || 0) > 0;
+                            const isRevenueWinner =
+                              String(camp._id) === String(createdSalesWinners.mostRevenueSale?._id) &&
+                              Number(camp.metrics?.netSales || 0) > 0;
+
+                            return (
+                              <Box
+                                key={`dia-sale-mobile-${camp._id}-${idx}`}
+                                padding="300"
+                                borderWidth="025"
+                                borderColor="border"
+                                borderRadius="200"
+                                background="bg-surface-secondary"
+                              >
+                                <BlockStack gap="250">
+                                  <InlineStack align="space-between" blockAlign="start" gap="200" wrap>
+                                    <BlockStack gap="100">
+                                      <Text as="h3" variant="headingSm" fontWeight="semibold">
+                                        {camp.saleName}
+                                      </Text>
+                                      <InlineStack gap="100" wrap>
+                                        <Badge
+                                          size="small"
+                                          tone={camp.type === "competitor" ? "warning" : "info"}
+                                        >
+                                          {camp.type === "competitor"
+                                            ? `Competitor: ${camp.competitorStoreName || "Store"}`
+                                            : "Your Store"}
+                                        </Badge>
+                                        {camp.type !== "competitor" && (
+                                          <Badge
+                                            size="small"
+                                            tone={
+                                              camp.status === "active"
+                                                ? "success"
+                                                : camp.status === "scheduled"
+                                                  ? "info"
+                                                  : "subdued"
+                                            }
+                                          >
+                                            {camp.status === "active"
+                                              ? "Active Live"
+                                              : camp.status === "scheduled"
+                                                ? "Scheduled"
+                                                : "Ended"}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                    </BlockStack>
+                                    <Badge tone="warning">{`${camp.discountPercent}% OFF`}</Badge>
+                                  </InlineStack>
+
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      Products
+                                    </Text>
+                                    {(camp.selectedProducts || []).length > 0 ? (
+                                      <InlineStack gap="100" blockAlign="center" wrap>
+                                        {(camp.selectedProducts || []).map((sp, spIdx) => {
+                                          const varTitle = getSaleProductVariantTitle(sp);
+                                          return (
+                                            <InlineStack key={`${sp.productId || sp.title || spIdx}-${spIdx}`} gap="100" blockAlign="center" wrap={false}>
+                                              <Text as="span" variant="bodyXs">
+                                                {sp.title}
+                                                {spIdx < (camp.selectedProducts || []).length - 1 && !varTitle ? "," : ""}
+                                              </Text>
+                                              {varTitle && (
+                                                <Badge tone="attention" size="small">
+                                                  {varTitle}
+                                                </Badge>
+                                              )}
+                                            </InlineStack>
+                                          );
+                                        })}
+                                      </InlineStack>
+                                    ) : (
+                                      <Text as="span" variant="bodyXs">
+                                        {`${(camp.selectedProducts || []).length} product(s)`}
+                                      </Text>
+                                    )}
+                                  </BlockStack>
+
+                                  <InlineGrid columns={2} gap="200">
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Units Sold
+                                      </Text>
+                                      <InlineStack gap="100" blockAlign="center" wrap>
+                                        <Text as="span" variant="bodySm" fontWeight="bold">
+                                          {Number(camp.metrics?.unitsSold || 0).toLocaleString()} units
+                                        </Text>
+                                        {isUnitsWinner && <Badge tone="info" size="small">Top Units</Badge>}
+                                      </InlineStack>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Revenue
+                                      </Text>
+                                      <InlineStack gap="100" blockAlign="center" wrap>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          ${Number(camp.metrics?.netSales || 0).toFixed(2)}
+                                        </Text>
+                                        {isRevenueWinner && <Badge tone="warning" size="small">Top Rev</Badge>}
+                                      </InlineStack>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        All Costs Deducted
+                                      </Text>
+                                      <Text as="span" variant="bodySm" tone="critical">
+                                        -${Number(camp.metrics?.totalAllCosts || 0).toFixed(2)}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        COGS ${Number(camp.metrics?.totalCogs || 0).toFixed(2)} • Ship ${Number(camp.metrics?.totalShippingCost || 0).toFixed(2)} • Fee ${Number(camp.metrics?.totalGatewayFee || 0).toFixed(2)}
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Net Profit &amp; Margin
+                                      </Text>
+                                      <InlineStack gap="100" blockAlign="center" wrap>
+                                        <Text
+                                          as="span"
+                                          variant="bodySm"
+                                          fontWeight="bold"
+                                          tone={Number(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                        >
+                                          ${Number(camp.metrics?.netProfit || 0).toFixed(2)}
+                                        </Text>
+                                        {isProfitWinner && <Badge tone="success" size="small">Top Profit</Badge>}
+                                      </InlineStack>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        {camp.metrics?.marginPercent || 0}% margin
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineGrid>
+                                </BlockStack>
+                              </Box>
+                            );
+                          })}
+                        </BlockStack>
+                      )}
+                    </BlockStack>
+                  ) : (
+                    <Banner tone="info">
+                      No created sales found for this product yet. Create a sale in AI Sales Forecasting to track units sold, revenue, deducted costs, and profit winners.
+                    </Banner>
+                  )}
+                </BlockStack>
               </Card>
 
             </BlockStack>
@@ -1510,140 +1749,140 @@ export default function DiscountImpactAnalyzerPage() {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Banner
-                      title={`Discount Safety Status: ${activeModalProduct.safetyLabel}`}
-                      tone={activeModalProduct.safetyTone}
-                    >
-                      <p>{activeModalProduct.recommendation}</p>
-                    </Banner>
+                    <BlockStack gap="400">
+                      <Banner
+                        title={`Discount Safety Status: ${activeModalProduct.safetyLabel}`}
+                        tone={activeModalProduct.safetyTone}
+                      >
+                        <p>{activeModalProduct.recommendation}</p>
+                      </Banner>
 
-                    <InlineGrid columns={2} gap="300">
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued">Regular Retail Price</Text>
-                        <Text variant="headingMd">${activeModalProduct.regularPrice.toFixed(2)}</Text>
-                      </Box>
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued">Loaded Cost / Unit</Text>
-                        <Text variant="headingMd">${activeModalProduct.regularLoadedCost.toFixed(2)}</Text>
-                      </Box>
-                      <Box background="bg-surface-success-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="success">Regular Net Profit</Text>
-                        <Text variant="headingMd" tone="success">
-                          ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
-                        </Text>
-                      </Box>
-                      <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="caution">Max Safe Discount Floor</Text>
-                        <Text variant="headingMd" tone="caution">
-                          Max {activeModalProduct.maxSafeDiscountPercent}% (-${activeModalProduct.maxSafeDiscountAmount.toFixed(2)})
-                        </Text>
-                      </Box>
-                    </InlineGrid>
-
-                    {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="150">
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold">Where the Profit Actually Goes (Doc Section 3):</Text>
-                          <Badge tone="info">Per Unit Breakdown</Badge>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">Regular Sale Price</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: product cost (COGS)</Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: shipping</Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                        </InlineStack>
-                        {(activeModalProduct.pkgLabor || 0) > 0 && (
-                          <InlineStack align="space-between">
-                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: packaging &amp; fulfillment labor</Text>
-                            <Text variant="bodyXs" tone="critical">-${Number(activeModalProduct.pkgLabor).toFixed(2)}</Text>
-                          </InlineStack>
-                        )}
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: payment / transaction fees</Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: advertising expense (CAC)</Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: returns (amortized)</Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold" tone="success">Baseline Unit Profit</Text>
-                          <Text variant="bodySm" fontWeight="bold" tone="success">
+                      <InlineGrid columns={2} gap="300">
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued">Regular Retail Price</Text>
+                          <Text variant="headingMd">${activeModalProduct.regularPrice.toFixed(2)}</Text>
+                        </Box>
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued">Loaded Cost / Unit</Text>
+                          <Text variant="headingMd">${activeModalProduct.regularLoadedCost.toFixed(2)}</Text>
+                        </Box>
+                        <Box background="bg-surface-success-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="success">Regular Net Profit</Text>
+                          <Text variant="headingMd" tone="success">
                             ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
                           </Text>
-                        </InlineStack>
-                      </BlockStack>
-                    </Box>
+                        </Box>
+                        <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="caution">Max Safe Discount Floor</Text>
+                          <Text variant="headingMd" tone="caution">
+                            Max {activeModalProduct.maxSafeDiscountPercent}% (-${activeModalProduct.maxSafeDiscountAmount.toFixed(2)})
+                          </Text>
+                        </Box>
+                      </InlineGrid>
 
-                    <Divider />
-
-                    {/* Interactive Modal Slider / Simulation */}
-                    <BlockStack gap="200">
-                      <Text variant="headingSm" as="h4">
-                        Test Custom Discount On This Product
-                      </Text>
-                      <PercentageField
-                        label="Simulated Discount Percentage (%)"
-                        min={0}
-                        max={100}
-                        value={modalCustomDiscount}
-                        onChange={setModalCustomDiscount}
-                        helpText="See immediate impact on post-discount cash margin and required volume surge."
-                      />
-
-                      {(() => {
-                        const simPct = parseFloat(modalCustomDiscount) || 0;
-                        const simDiscountAmount = (activeModalProduct.regularPrice * simPct) / 100;
-                        const simPrice = Math.max(0, activeModalProduct.regularPrice - simDiscountAmount);
-                        const simGateway = simPrice > 0 ? (simPrice * 0.029 + 0.3) : 0;
-                        const simLoadedCost = activeModalProduct.cogs + (activeModalProduct.pkgLabor || 0) + activeModalProduct.shippingCost + simGateway + activeModalProduct.adSpendPerUnit + activeModalProduct.returnLoss;
-                        const simProfit = simPrice - simLoadedCost;
-                        const simMargin = simPrice > 0 ? (simProfit / simPrice) * 100 : 0;
-                        const simSurge = simProfit > 0 ? Math.round(((activeModalProduct.regularNetProfit / simProfit) - 1) * 100) : -1;
-
-                        return (
-                          <Box
-                            background={simProfit > 0 && simMargin >= 15 ? "bg-surface-success-subdued" : simProfit > 0 ? "bg-surface-warning-subdued" : "bg-surface-critical-subdued"}
-                            padding="400"
-                            borderRadius="200"
-                          >
-                            <InlineStack align="space-between" blockAlign="center">
-                              <BlockStack gap="050">
-                                <Text variant="bodyMd" fontWeight="semibold" tone={simProfit > 0 ? "success" : "critical"}>
-                                  Discounted Price: ${simPrice.toFixed(2)} (-${simDiscountAmount.toFixed(2)})
-                                </Text>
-                                <Text variant="bodyXs" tone="subdued">
-                                  Post-Discount Margin: {simMargin.toFixed(1)}% (${simProfit.toFixed(2)} / unit)
-                                </Text>
-                              </BlockStack>
-                              <BlockStack gap="050" align="end">
-                                <Text variant="headingSm" tone={simProfit > 0 ? "success" : "critical"}>
-                                  {simSurge > 0 ? `+${simSurge}% Sales Needed` : "Negative Profit"}
-                                </Text>
-                                <Text variant="bodyXs" tone="subdued">
-                                  Volume Break-Even Uplift
-                                </Text>
-                              </BlockStack>
+                      {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <BlockStack gap="150">
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold">Where the Profit Actually Goes (Doc Section 3):</Text>
+                            <Badge tone="info">Per Unit Breakdown</Badge>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">Regular Sale Price</Text>
+                            <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: product cost (COGS)</Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.cogs.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: shipping</Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                          </InlineStack>
+                          {(activeModalProduct.pkgLabor || 0) > 0 && (
+                            <InlineStack align="space-between">
+                              <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: packaging &amp; fulfillment labor</Text>
+                              <Text variant="bodyXs" tone="critical">-${Number(activeModalProduct.pkgLabor).toFixed(2)}</Text>
                             </InlineStack>
-                          </Box>
-                        );
-                      })()}
+                          )}
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: payment / transaction fees</Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: advertising expense (CAC)</Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: returns (amortized)</Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold" tone="success">Baseline Unit Profit</Text>
+                            <Text variant="bodySm" fontWeight="bold" tone="success">
+                              ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
+                            </Text>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+
+                      <Divider />
+
+                      {/* Interactive Modal Slider / Simulation */}
+                      <BlockStack gap="200">
+                        <Text variant="headingSm" as="h4">
+                          Test Custom Discount On This Product
+                        </Text>
+                        <PercentageField
+                          label="Simulated Discount Percentage (%)"
+                          min={0}
+                          max={100}
+                          value={modalCustomDiscount}
+                          onChange={setModalCustomDiscount}
+                          helpText="See immediate impact on post-discount cash margin and required volume surge."
+                        />
+
+                        {(() => {
+                          const simPct = parseFloat(modalCustomDiscount) || 0;
+                          const simDiscountAmount = (activeModalProduct.regularPrice * simPct) / 100;
+                          const simPrice = Math.max(0, activeModalProduct.regularPrice - simDiscountAmount);
+                          const simGateway = simPrice > 0 ? (simPrice * 0.029 + 0.3) : 0;
+                          const simLoadedCost = activeModalProduct.cogs + (activeModalProduct.pkgLabor || 0) + activeModalProduct.shippingCost + simGateway + activeModalProduct.adSpendPerUnit + activeModalProduct.returnLoss;
+                          const simProfit = simPrice - simLoadedCost;
+                          const simMargin = simPrice > 0 ? (simProfit / simPrice) * 100 : 0;
+                          const simSurge = simProfit > 0 ? Math.round(((activeModalProduct.regularNetProfit / simProfit) - 1) * 100) : -1;
+
+                          return (
+                            <Box
+                              background={simProfit > 0 && simMargin >= 15 ? "bg-surface-success-subdued" : simProfit > 0 ? "bg-surface-warning-subdued" : "bg-surface-critical-subdued"}
+                              padding="400"
+                              borderRadius="200"
+                            >
+                              <InlineStack align="space-between" blockAlign="center">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyMd" fontWeight="semibold" tone={simProfit > 0 ? "success" : "critical"}>
+                                    Discounted Price: ${simPrice.toFixed(2)} (-${simDiscountAmount.toFixed(2)})
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued">
+                                    Post-Discount Margin: {simMargin.toFixed(1)}% (${simProfit.toFixed(2)} / unit)
+                                  </Text>
+                                </BlockStack>
+                                <BlockStack gap="050" align="end">
+                                  <Text variant="headingSm" tone={simProfit > 0 ? "success" : "critical"}>
+                                    {simSurge > 0 ? `+${simSurge}% Sales Needed` : "Negative Profit"}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued">
+                                    Volume Break-Even Uplift
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </Box>
+                          );
+                        })()}
+                      </BlockStack>
                     </BlockStack>
-                  </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

@@ -11,6 +11,7 @@ import {
   TextField,
   Select,
   Button,
+  ButtonGroup,
   Badge,
   IndexTable,
   Divider,
@@ -35,9 +36,11 @@ import {
   DeleteIcon,
   EditIcon,
   ViewIcon,
+  FolderIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
@@ -178,6 +181,10 @@ export const shouldRevalidate = ({ formData, defaultShouldRevalidate }) => {
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const url = new URL(request.url);
+  const orderPeriod = url.searchParams.get("period") || "30d";
+  const orderStartDate = url.searchParams.get("startDate") || "";
+  const orderEndDate = url.searchParams.get("endDate") || "";
 
   let shopifyCollections = [];
   let shopifyProducts = [];
@@ -395,6 +402,11 @@ export const loader = async ({ request }) => {
     return compsList.map((comp, idx) => {
       const compId = comp.competitorId || `comp-${idx + 1}`;
       const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
+      const matchedVariant =
+        matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
+        matchedShopify?.variants?.nodes?.[0];
+      const rawVar = comp.variantTitle || sp.variantTitle || matchedVariant?.title || "";
+      const variantTitle = rawVar && rawVar !== "Default Title" ? rawVar : "";
       const collectionIds = sp.collectionIds || matchedShopify?.collections?.nodes?.map((c) => c.id) || [];
       const imageUrl = comp.imageUrl || sp.imageUrl || matchedShopify?.featuredImage?.url || "";
 
@@ -460,6 +472,7 @@ export const loader = async ({ request }) => {
       return {
         productId: sp.productId,
         variantId: sp.variantId || "",
+        variantTitle,
         competitorId: compId,
         entryKey: `${sp.productId}::${sp.variantId || ""}::${compId}`,
         competitorStore: comp.storeName || "Competitor Store",
@@ -499,6 +512,43 @@ export const loader = async ({ request }) => {
     });
   });
 
+  // Fetch real-time store order profit summaries for all standard periods in parallel
+  // so switching Today / Yesterday / 7d / 30d / 90d / Year / All Time is instant with zero loading.
+  const PRESET_PERIODS = ["today", "yesterday", "7d", "30d", "90d", "year", "all"];
+  const realTimeProfitByPeriod = {};
+  try {
+    const entries = await Promise.all(
+      PRESET_PERIODS.map(async (pKey) => {
+        try {
+          const rtRes = await fetch(
+            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          );
+          if (rtRes.ok) {
+            return [pKey, await rtRes.json()];
+          }
+        } catch {
+          // ignore individual period failure
+        }
+        return [pKey, null];
+      })
+    );
+    for (const [k, v] of entries) {
+      if (v) realTimeProfitByPeriod[k] = v;
+    }
+
+    if (orderPeriod === "custom" && (orderStartDate || orderEndDate)) {
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (orderStartDate) rtParams.set("startDate", orderStartDate);
+      if (orderEndDate) rtParams.set("endDate", orderEndDate);
+      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      if (customRes.ok) {
+        realTimeProfitByPeriod.custom = await customRes.json();
+      }
+    }
+  } catch (err) {
+    console.warn("[HiddenCostDetector] Real-time order profit fetch warning:", err.message);
+  }
+
   return {
     shop,
     collections: shopifyCollections,
@@ -507,14 +557,136 @@ export const loader = async ({ request }) => {
     merchantCatalog,
     competitorCatalog,
     backendSummary,
+    realTimeProfitByPeriod,
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
   };
 };
 
 export const action = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const formData = await request.formData();
   const intent = formData.get("intent");
+
+  if (intent === "fetch_custom_orders") {
+    try {
+      const startDate = String(formData.get("startDate") || "");
+      const endDate = String(formData.get("endDate") || "");
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (startDate) rtParams.set("startDate", startDate);
+      if (endDate) rtParams.set("endDate", endDate);
+      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const data = rtRes.ok ? await rtRes.json() : null;
+      return { success: true, ok: true, intent: "fetch_custom_orders", data };
+    } catch (err) {
+      return { success: false, ok: false, intent: "fetch_custom_orders", error: err?.message || "Failed to load custom range" };
+    }
+  }
+
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      await handlePageSyncAction({
+        shop,
+        module: "hidden-cost-detector",
+        moduleLabel: "Hidden Cost Detector",
+        title: `Synced ${syncResult.syncedCount} real store orders`,
+        description: "Updated real-time store hidden cost audit, shipping deficits, gateway fees, and refunds.",
+        route: "/app/hidden-cost-detector",
+      });
+      return { success: true, ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { success: false, ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
+
+  if (intent === "product_order_history") {
+    try {
+      const params = new URLSearchParams({
+        shop,
+        productId: String(formData.get("productId") || ""),
+        variantId: String(formData.get("variantId") || ""),
+        title: String(formData.get("title") || ""),
+      });
+      const res = await fetch(`${BACKEND_URL}/api/orders/product-history?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, intent: "product_order_history", error: data?.error || "Failed to load product history" };
+      }
+      return { ok: true, intent: "product_order_history", data };
+    } catch (err) {
+      return { ok: false, intent: "product_order_history", error: err?.message || "Failed to load product history" };
+    }
+  }
+
+  if (intent === "save-rt-product-costs") {
+    const rawPid = String(formData.get("productId") || "").trim();
+    const rawVid = String(formData.get("variantId") || "").trim();
+    const productId = rawPid.startsWith("gid://")
+      ? rawPid
+      : rawPid
+        ? `gid://shopify/Product/${rawPid}`
+        : `rt-${Date.now()}`;
+    const variantId = rawVid.startsWith("gid://")
+      ? rawVid
+      : rawVid
+        ? `gid://shopify/ProductVariant/${rawVid}`
+        : "";
+
+    const costPayload = {
+      shop,
+      productId,
+      variantId,
+      variantTitle: String(formData.get("variantTitle") || ""),
+      title: String(formData.get("title") || "Untitled Product"),
+      sku: String(formData.get("sku") || ""),
+      imageUrl: String(formData.get("imageUrl") || ""),
+      salePrice: parseFloat(formData.get("salePrice")) || 0,
+      cogs: parseFloat(formData.get("cogs")) || 0,
+      shippingCost: parseFloat(formData.get("shippingCost")) || 0,
+      paymentGatewayRate: parseFloat(formData.get("gatewayRate")) || 0.029,
+      paymentGatewayFixed: parseFloat(formData.get("gatewayFixed")) || 0.30,
+      adSpendPerUnit: parseFloat(formData.get("adSpendPerUnit")) || 0,
+      discountPerUnit: parseFloat(formData.get("discountPerUnit")) || 0,
+      returnRate: parseFloat(formData.get("returnRate")) || 0.05,
+      returnCostPerUnit: parseFloat(formData.get("returnCost")) || 15,
+      saveTarget: "merchant",
+    };
+
+    const overridePayload = {
+      shop,
+      productId,
+      packagingCost: parseFloat(formData.get("packagingCost")) || 0,
+      handlingLabor: parseFloat(formData.get("handlingLabor")) || 0,
+      carrierDeficit: parseFloat(formData.get("carrierDeficit")) || 0,
+      gatewayRate: parseFloat(formData.get("gatewayRate")) || 0.029,
+      gatewayFixed: parseFloat(formData.get("gatewayFixed")) || 0.30,
+      returnRate: parseFloat(formData.get("returnRate")) || 0.05,
+      returnCost: parseFloat(formData.get("returnCost")) || 15,
+    };
+
+    try {
+      const [costRes, ovRes] = await Promise.all([
+        fetch(`${BACKEND_URL}/api/profit/product-cost`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(costPayload),
+        }),
+        fetch(`${BACKEND_URL}/api/hidden-costs/sku-override`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(overridePayload),
+        }),
+      ]);
+      const costData = await costRes.json();
+      const ovData = await ovRes.json();
+      return { success: costRes.ok && ovRes.ok, ok: costRes.ok && ovRes.ok, intent, costData, ovData };
+    } catch (e) {
+      return { success: false, ok: false, intent, error: e.message };
+    }
+  }
 
   if (intent === "save-settings") {
     const payload = {
@@ -835,8 +1007,77 @@ export const action = async ({ request }) => {
 };
 
 export default function HiddenCostDetector() {
-  const { collections, merchantCatalog = [], competitorCatalog = [], backendSummary } = useLoaderData();
+  const {
+    collections,
+    shopifyProducts = [],
+    merchantCatalog = [],
+    competitorCatalog = [],
+    backendSummary,
+    realTimeProfitByPeriod = {},
+    orderPeriod = "30d",
+    orderStartDate = "",
+    orderEndDate = "",
+  } = useLoaderData();
   const fetcher = useFetcher();
+  const orderFetcher = useFetcher();
+  const customOrderFetcher = useFetcher();
+  const isSyncingOrders = orderFetcher.state !== "idle";
+  const [activeOrderPeriod, setActiveOrderPeriod] = useState(orderPeriod || "30d");
+  const [customStart, setCustomStart] = useState(orderStartDate || "");
+  const [customEnd, setCustomEnd] = useState(orderEndDate || "");
+
+  const realTimeProfit = useMemo(() => {
+    if (activeOrderPeriod === "custom") {
+      if (customOrderFetcher.data?.intent === "fetch_custom_orders" && customOrderFetcher.data?.data) {
+        return customOrderFetcher.data.data;
+      }
+      return realTimeProfitByPeriod?.custom || realTimeProfitByPeriod?.["30d"] || null;
+    }
+    return realTimeProfitByPeriod?.[activeOrderPeriod] || null;
+  }, [activeOrderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
+
+  const fmtMoney = (n) => {
+    const num = Number(n || 0);
+    return num < 0 ? `-$${Math.abs(num).toFixed(2)}` : `$${num.toFixed(2)}`;
+  };
+
+  const handleOrderPeriodChange = (nextPeriod) => {
+    setActiveOrderPeriod(nextPeriod);
+  };
+
+  const handleApplyCustomDates = () => {
+    customOrderFetcher.submit(
+      { intent: "fetch_custom_orders", startDate: customStart, endDate: customEnd },
+      { method: "post" }
+    );
+  };
+
+  const handleSyncOrders = () => {
+    orderFetcher.submit({ intent: "sync_orders" }, { method: "post" });
+  };
+
+  const productHistoryFetcher = useFetcher();
+  const [rtDetailProduct, setRtDetailProduct] = useState(null);
+  const [rtHistoryGranularity, setRtHistoryGranularity] = useState("daily");
+  const isLoadingRtHistory = productHistoryFetcher.state !== "idle";
+  const rtHistoryData =
+    productHistoryFetcher.data?.intent === "product_order_history" && productHistoryFetcher.data?.ok
+      ? productHistoryFetcher.data.data
+      : null;
+
+  const handleOpenRtProductModal = (item) => {
+    setRtDetailProduct(item);
+    setRtHistoryGranularity("daily");
+    productHistoryFetcher.submit(
+      {
+        intent: "product_order_history",
+        productId: item.productId || "",
+        variantId: item.variantId || "",
+        title: item.title || "",
+      },
+      { method: "post" }
+    );
+  };
   const shopify = useAppBridge();
   const navigate = useNavigate();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
@@ -853,8 +1094,9 @@ export default function HiddenCostDetector() {
   }, []);
 
   // Active Section Tab State:
-  // 0 = Section 1: Merchant Own Store Products (Merchant Calculation)
-  // 1 = Section 2: Competitor Store Products (Competitor Calculation)
+  // 0 = Section 1: Merchant Own Store Calculation
+  // 1 = Section 2: Competitor Store Calculation
+  // 2 = Section 3: Comparison Product Calculation
   const [selectedSectionTab, setSelectedSectionTab] = useState(0);
 
   // Local state for catalogs to support instant edit/delete and preserve timing sessions
@@ -2106,6 +2348,402 @@ export default function HiddenCostDetector() {
     };
   }, [competitorList]);
 
+  // =========================================================================
+  // SECTION 3: COMPARISON PRODUCT CALCULATION STATE & ARBITRAGE ENGINE
+  // =========================================================================
+  const [comparisonMerchantProductId, setComparisonMerchantProductId] = useState(
+    () => merchantList[0]?.productId || ""
+  );
+  const [comparisonCompetitorProductId, setComparisonCompetitorProductId] = useState(
+    () => competitorList[0]?.productId || ""
+  );
+  const [comparisonSearchTerm, setComparisonSearchTerm] = useState("");
+  const [comparisonRiskFilter, setComparisonRiskFilter] = useState("all");
+
+  useEffect(() => {
+    if (!comparisonMerchantProductId && merchantList.length > 0) {
+      setComparisonMerchantProductId(merchantList[0].productId);
+    }
+  }, [merchantList, comparisonMerchantProductId]);
+
+  useEffect(() => {
+    if (!comparisonCompetitorProductId && competitorList.length > 0) {
+      setComparisonCompetitorProductId(competitorList[0].productId);
+    }
+  }, [competitorList, comparisonCompetitorProductId]);
+
+  const selectedComparisonMerchant = useMemo(() => {
+    return (
+      merchantList.find((p) => p.productId === comparisonMerchantProductId) ||
+      merchantList[0] ||
+      null
+    );
+  }, [merchantList, comparisonMerchantProductId]);
+
+  const selectedComparisonCompetitor = useMemo(() => {
+    return (
+      competitorList.find((c) => c.productId === comparisonCompetitorProductId) ||
+      competitorList[0] ||
+      null
+    );
+  }, [competitorList, comparisonCompetitorProductId]);
+
+  const comparisonArbitrage = useMemo(() => {
+    const m = selectedComparisonMerchant;
+    const c = selectedComparisonCompetitor;
+    const mPrice = Number(m?.salePrice || 0);
+    const cPrice = Number(c?.salePrice || 0);
+    const mHidden = Number(m?.totalHiddenCost || 0);
+    const cHidden = Number(c?.totalHiddenCost || 0);
+    const mTrueProfit = Number(m?.trueNetProfit || 0);
+    const cTrueProfit = Number(c?.trueNetProfit || 0);
+    const mTrueMargin = Number(m?.trueMarginPercent || 0);
+    const cTrueMargin = Number(c?.trueMarginPercent || 0);
+
+    const priceDiff = Number((mPrice - cPrice).toFixed(2));
+    const hiddenDrainDiff = Number((mHidden - cHidden).toFixed(2));
+    const profitEdge = Number((mTrueProfit - cTrueProfit).toFixed(2));
+    const marginDiff = Number((mTrueMargin - cTrueMargin).toFixed(1));
+
+    let verdict = "Select both a Merchant Own Store product and a Competitor Store product to run a head-to-head hidden cost arbitrage audit.";
+    if (m && c) {
+      if (cTrueProfit <= 0 && mTrueProfit > 0) {
+        verdict = `${c.competitorStore} is priced $${Math.abs(priceDiff).toFixed(2)} ${priceDiff > 0 ? "lower" : "higher"}, but their $${cHidden.toFixed(2)} hidden cost drain leaves them losing $${Math.abs(cTrueProfit).toFixed(2)}/unit (${cTrueMargin.toFixed(1)}% true net). Hold your price — do not price-match a bleeding rival!`;
+      } else if (hiddenDrainDiff > 1) {
+        verdict = `Your store carries $${hiddenDrainDiff.toFixed(2)} more hidden cost drain per unit ($${mHidden.toFixed(2)} vs $${cHidden.toFixed(2)}). Trimming your packaging, shipping deficit, or ad CAC would recover $${hiddenDrainDiff.toFixed(2)}/unit in true net profit.`;
+      } else if (profitEdge > 0) {
+        verdict = `You hold a +$${profitEdge.toFixed(2)}/unit true net profit advantage (${marginDiff >= 0 ? "+" : ""}${marginDiff.toFixed(1)}% margin) with $${Math.abs(hiddenDrainDiff).toFixed(2)} ${hiddenDrainDiff <= 0 ? "lower" : "higher"} hidden drain than ${c.competitorStore}.`;
+      } else {
+        verdict = `${c.competitorStore} nets $${Math.abs(profitEdge).toFixed(2)}/unit more true profit (${Math.abs(marginDiff).toFixed(1)}% higher true margin). Audit your top hidden cost culprits in Section 1 to close the gap.`;
+      }
+    }
+
+    return {
+      mPrice,
+      cPrice,
+      mHidden,
+      cHidden,
+      mTrueProfit,
+      cTrueProfit,
+      mTrueMargin,
+      cTrueMargin,
+      priceDiff,
+      hiddenDrainDiff,
+      profitEdge,
+      marginDiff,
+      verdict,
+    };
+  }, [selectedComparisonMerchant, selectedComparisonCompetitor]);
+
+  const pairedComparisonList = useMemo(() => {
+    return competitorList.map((c) => {
+      const matchedMerchant =
+        merchantList.find((m) => m.productId === c.originalProductId) ||
+        merchantList.find((m) => m.sku && c.merchantSku && m.sku === c.merchantSku) ||
+        merchantList[0] ||
+        null;
+
+      const mPrice = Number(matchedMerchant?.salePrice || 0);
+      const mHidden = Number(matchedMerchant?.totalHiddenCost || 0);
+      const mTrueProfit = Number(matchedMerchant?.trueNetProfit || 0);
+      const mTrueMargin = Number(matchedMerchant?.trueMarginPercent || 0);
+
+      const cPrice = Number(c.salePrice || 0);
+      const cHidden = Number(c.totalHiddenCost || 0);
+      const cTrueProfit = Number(c.trueNetProfit || 0);
+      const cTrueMargin = Number(c.trueMarginPercent || 0);
+
+      const priceDiff = Number((mPrice - cPrice).toFixed(2));
+      const hiddenGap = Number((mHidden - cHidden).toFixed(2));
+      const profitEdge = Number((mTrueProfit - cTrueProfit).toFixed(2));
+      const marginDiff = Number((mTrueMargin - cTrueMargin).toFixed(1));
+      const worstRisk =
+        matchedMerchant?.riskLevel === "critical" || c.riskLevel === "critical"
+          ? "critical"
+          : matchedMerchant?.riskLevel === "moderate" || c.riskLevel === "moderate"
+            ? "moderate"
+            : "low";
+
+      return {
+        id: `${matchedMerchant?.productId || "none"}__${c.productId}`,
+        merchant: matchedMerchant,
+        competitor: c,
+        mPrice,
+        cPrice,
+        mHidden,
+        cHidden,
+        mTrueProfit,
+        cTrueProfit,
+        mTrueMargin,
+        cTrueMargin,
+        priceDiff,
+        hiddenGap,
+        profitEdge,
+        marginDiff,
+        riskLevel: worstRisk,
+      };
+    });
+  }, [merchantList, competitorList]);
+
+  const filteredComparisonList = useMemo(() => {
+    const q = comparisonSearchTerm.trim().toLowerCase();
+    return pairedComparisonList.filter((row) => {
+      const matchSearch =
+        !q ||
+        (row.merchant?.title || "").toLowerCase().includes(q) ||
+        (row.merchant?.sku || "").toLowerCase().includes(q) ||
+        (row.competitor?.title || "").toLowerCase().includes(q) ||
+        (row.competitor?.competitorStore || "").toLowerCase().includes(q);
+      const matchRisk = comparisonRiskFilter === "all" || row.riskLevel === comparisonRiskFilter;
+      return matchSearch && matchRisk;
+    });
+  }, [pairedComparisonList, comparisonSearchTerm, comparisonRiskFilter]);
+
+  const comparisonPagination = usePagination(filteredComparisonList);
+
+  const comparisonSummaryMetrics = useMemo(() => {
+    const count = pairedComparisonList.length;
+    const avgHiddenGap =
+      count > 0
+        ? Number((pairedComparisonList.reduce((acc, r) => acc + r.hiddenGap, 0) / count).toFixed(2))
+        : 0;
+    const avgProfitEdge =
+      count > 0
+        ? Number((pairedComparisonList.reduce((acc, r) => acc + r.profitEdge, 0) / count).toFixed(2))
+        : 0;
+    const merchantWins = pairedComparisonList.filter((r) => r.profitEdge >= 0).length;
+    const rivalBleeding = pairedComparisonList.filter((r) => r.cTrueProfit <= 0).length;
+    return {
+      count,
+      avgHiddenGap,
+      avgProfitEdge,
+      merchantWins,
+      rivalBleeding,
+    };
+  }, [pairedComparisonList]);
+
+  // Real-Time Store Hidden Costs & Profit Audit (Actual Synced Orders + SKU Hidden Cost Profiles)
+  const [rtCostModalItem, setRtCostModalItem] = useState(null);
+  const [rtCostForm, setRtCostForm] = useState({
+    salePrice: "0",
+    cogs: "0",
+    shippingCost: "0",
+    packagingCost: "1.80",
+    handlingLabor: "1.20",
+    carrierDeficit: "0",
+    gatewayRate: "0.029",
+    gatewayFixed: "0.30",
+    adSpendPerUnit: "0",
+    discountPerUnit: "0",
+    returnRate: "0.05",
+    returnCost: "15.00",
+  });
+
+  const handleOpenRtCostModal = (item) => {
+    setRtCostModalItem(item);
+    setRtCostForm({
+      salePrice: String(Number(item.avgSellingPrice || 0).toFixed(2)),
+      cogs: "0",
+      shippingCost: "0",
+      packagingCost: String(settingsForm.defaultPackagingCost || "1.80"),
+      handlingLabor: String(settingsForm.defaultHandlingLabor || "1.20"),
+      carrierDeficit: String(settingsForm.defaultCarrierDeficit || "0"),
+      gatewayRate: String(settingsForm.defaultGatewayRate || "0.029"),
+      gatewayFixed: String(settingsForm.defaultGatewayFixed || "0.30"),
+      adSpendPerUnit: "0",
+      discountPerUnit: "0",
+      returnRate: String(settingsForm.defaultReturnRate || "0.05"),
+      returnCost: String(settingsForm.defaultReturnProcessingCost || "15.00"),
+    });
+  };
+
+  const handleSaveRtProductCosts = () => {
+    if (!rtCostModalItem) return;
+    const form = new FormData();
+    form.append("intent", "save-rt-product-costs");
+    form.append("productId", rtCostModalItem.productId || "");
+    form.append("variantId", rtCostModalItem.variantId || "");
+    form.append("variantTitle", rtCostModalItem.variantTitle || "");
+    form.append("title", rtCostModalItem.title || "Untitled Product");
+    form.append("sku", rtCostModalItem.sku || "");
+    form.append("salePrice", rtCostForm.salePrice);
+    form.append("cogs", rtCostForm.cogs);
+    form.append("shippingCost", rtCostForm.shippingCost);
+    form.append("packagingCost", rtCostForm.packagingCost);
+    form.append("handlingLabor", rtCostForm.handlingLabor);
+    form.append("carrierDeficit", rtCostForm.carrierDeficit);
+    form.append("gatewayRate", rtCostForm.gatewayRate);
+    form.append("gatewayFixed", rtCostForm.gatewayFixed);
+    form.append("adSpendPerUnit", rtCostForm.adSpendPerUnit);
+    form.append("discountPerUnit", rtCostForm.discountPerUnit);
+    form.append("returnRate", rtCostForm.returnRate);
+    form.append("returnCost", rtCostForm.returnCost);
+    fetcher.submit(form, { method: "POST" });
+    setRtCostModalItem(null);
+    if (shopify?.toast) {
+      shopify.toast.show(`Saved costs & hidden cost profile for ${rtCostModalItem.title}`);
+    }
+  };
+
+  const handleSelectRealTimeProduct = (item) => {
+    if (!item) return;
+    const normId = (val) => {
+      const str = String(val || "").trim();
+      const match = str.match(/\/(\d+)$/);
+      return match ? match[1] : str;
+    };
+    const targetPid = normId(item.productId);
+    const targetVid = normId(item.variantId);
+
+    const matchedProfileMatchesVariant =
+      item.matchedProfile &&
+      (!targetVid || normId(item.matchedProfile.variantId) === targetVid);
+
+    const matchedMerchant =
+      (matchedProfileMatchesVariant ? item.matchedProfile : null) ||
+      (targetVid
+        ? merchantList.find(
+            (m) =>
+              normId(m.productId) === targetPid &&
+              normId(m.variantId) === targetVid
+          )
+        : null) ||
+      (!targetVid
+        ? merchantList.find((m) => targetPid && normId(m.productId) === targetPid) ||
+          merchantList.find((m) => m.sku && item.sku && m.sku === item.sku) ||
+          merchantList.find((m) => m.title && item.title && m.title === item.title)
+        : null);
+
+    let targetProduct = matchedMerchant;
+    if (!targetProduct) {
+      const matchedShopify = (shopifyProducts || []).find(
+        (sp) => targetPid && normId(sp.id) === targetPid
+      );
+      const matchedVariant =
+        matchedShopify?.variants?.nodes?.find(
+          (v) => targetVid && normId(v.id) === targetVid
+        ) || matchedShopify?.variants?.nodes?.[0];
+
+      targetProduct = {
+        productId: matchedShopify?.id || (targetPid ? `gid://shopify/Product/${targetPid}` : `rt-${item.title || "item"}`),
+        variantId: matchedVariant?.id || (targetVid ? `gid://shopify/ProductVariant/${targetVid}` : ""),
+        variantTitle: item.variantTitle || (matchedVariant?.title && matchedVariant.title !== "Default Title" ? matchedVariant.title : ""),
+        title: item.title || matchedShopify?.title || "Untitled Product",
+        sku: item.sku || matchedVariant?.sku || "N/A",
+        imageUrl: matchedVariant?.image?.url || matchedShopify?.featuredImage?.url || "",
+        salePrice: Number(item.avgSellingPrice || matchedVariant?.price || 0),
+        cogs: Number(item.unitCogs || matchedVariant?.inventoryItem?.unitCost?.amount || 0),
+        shippingCost: Number(item.unitShippingCost || 0),
+        packagingCost: parseFloat(settingsForm.defaultPackagingCost || "1.80") || 1.8,
+        handlingLabor: parseFloat(settingsForm.defaultHandlingLabor || "1.20") || 1.2,
+        carrierDeficit: parseFloat(settingsForm.defaultCarrierDeficit || "0") || 0,
+        paymentGatewayRate: parseFloat(settingsForm.defaultGatewayRate || "0.029") || 0.029,
+        paymentGatewayFixed: parseFloat(settingsForm.defaultGatewayFixed || "0.30") || 0.3,
+        adSpendPerUnit: Number(item.unitAdSpend || 0),
+        discountPerUnit: 0,
+        returnRate: parseFloat(settingsForm.defaultReturnRate || "0.05") || 0.05,
+        returnCostPerUnit: parseFloat(settingsForm.defaultReturnProcessingCost || "15.00") || 15,
+      };
+    }
+
+    setSelectedSectionTab(0);
+    handleSelectProduct(targetProduct);
+  };
+
+  const realTimeHiddenAudit = useMemo(() => {
+    if (!realTimeProfit?.summary) return null;
+    const s = realTimeProfit.summary;
+    const breakdown = Array.isArray(realTimeProfit.productBreakdown) ? realTimeProfit.productBreakdown : [];
+    const defaultPkg = parseFloat(settingsForm.defaultPackagingCost || 1.8) || 0;
+    const defaultLabor = parseFloat(settingsForm.defaultHandlingLabor || 1.2) || 0;
+    const defaultDeficit = parseFloat(settingsForm.defaultCarrierDeficit || 0) || 0;
+
+    const normId = (val) => {
+      const str = String(val || "").trim();
+      const match = str.match(/\/(\d+)$/);
+      return match ? match[1] : str;
+    };
+
+    let totalPkgAndLabor = 0;
+    let totalCarrierDeficit = 0;
+
+    const enrichedBreakdown = breakdown.map((item) => {
+      const targetPid = normId(item.productId);
+      const targetVid = normId(item.variantId);
+      const matched =
+        merchantList.find(
+          (m) =>
+            normId(m.productId) === targetPid &&
+            targetVid &&
+            normId(m.variantId) === targetVid
+        ) ||
+        merchantList.find((m) => targetPid && normId(m.productId) === targetPid) ||
+        merchantList.find((m) => m.sku && item.sku && m.sku === item.sku) ||
+        merchantList.find((m) => m.title && item.title && m.title === item.title);
+      const units = Number(item.unitsSold || 0);
+      const pkgLaborPerUnit = matched
+        ? Number(matched.packagingCost || 0) + Number(matched.handlingLabor || 0)
+        : defaultPkg + defaultLabor;
+      const deficitPerUnit = matched ? Number(matched.carrierDeficit || 0) : defaultDeficit;
+      const itemPkgLabor = pkgLaborPerUnit * units;
+      const itemDeficit = deficitPerUnit * units;
+
+      totalPkgAndLabor += itemPkgLabor;
+      totalCarrierDeficit += itemDeficit;
+
+      const netSales = Number(item.netSales || 0);
+      const baseNetProfit = Number(item.netProfit || 0);
+      const baseTotalCost = Number(item.totalCost || 0);
+      const itemExtraHidden = itemPkgLabor + itemDeficit;
+      const itemTrueNetProfit = baseNetProfit - itemExtraHidden;
+      const itemTrueMargin = netSales > 0 ? Number(((itemTrueNetProfit / netSales) * 100).toFixed(1)) : 0;
+      const itemTotalHidden = Math.max(0, netSales - itemTrueNetProfit - (Number(item.cogs || 0) > 0 ? Number(item.cogs) * units : 0));
+
+      return {
+        ...item,
+        matchedProfile: matched || null,
+        itemPkgLabor: Number(itemPkgLabor.toFixed(2)),
+        itemDeficit: Number(itemDeficit.toFixed(2)),
+        itemExtraHidden: Number(itemExtraHidden.toFixed(2)),
+        itemAllCosts: Number((baseTotalCost + itemExtraHidden).toFixed(2)),
+        itemTrueNetProfit: Number(itemTrueNetProfit.toFixed(2)),
+        itemTrueMargin,
+        itemTotalHidden: Number(itemTotalHidden.toFixed(2)),
+      };
+    });
+
+    const netSales = Number(s.netSales || 0);
+    const totalCogs = Number(s.totalCogs || 0);
+    const apparentProfit = netSales - totalCogs;
+    const totalHiddenDrains =
+      Number(s.totalShippingCost || 0) +
+      Number(s.totalGatewayFee || 0) +
+      Number(s.totalAdSpendAllocated || 0) +
+      Number(s.totalSimDiscount || 0) +
+      Number(s.totalReturnCost || 0) +
+      totalPkgAndLabor +
+      totalCarrierDeficit;
+    const trueNetProfit = Number(s.netProfit || 0) - totalPkgAndLabor - totalCarrierDeficit;
+    const trueMarginPercent = netSales > 0 ? Number(((trueNetProfit / netSales) * 100).toFixed(1)) : 0;
+    const hiddenRatioPercent = netSales > 0 ? Number(((totalHiddenDrains / netSales) * 100).toFixed(1)) : 0;
+    const avgHiddenPerOrder = Number(s.orderCount || 0) > 0 ? totalHiddenDrains / Number(s.orderCount) : 0;
+
+    return {
+      summary: {
+        ...s,
+        apparentProfit: Number(apparentProfit.toFixed(2)),
+        totalPkgAndLabor: Number(totalPkgAndLabor.toFixed(2)),
+        totalCarrierDeficit: Number(totalCarrierDeficit.toFixed(2)),
+        totalHiddenDrains: Number(totalHiddenDrains.toFixed(2)),
+        trueNetProfit: Number(trueNetProfit.toFixed(2)),
+        trueMarginPercent,
+        hiddenRatioPercent,
+        avgHiddenPerOrder: Number(avgHiddenPerOrder.toFixed(2)),
+      },
+      productBreakdown: enrichedBreakdown,
+    };
+  }, [realTimeProfit, merchantList, settingsForm]);
+
   // Save Competitor fee override
   const handleSaveCompetitorOverride = () => {
     if (!selectedCompetitorProduct?.productId) return;
@@ -2562,11 +3200,16 @@ export default function HiddenCostDetector() {
             <InlineStack gap="200" blockAlign="center">
               <Thumbnail size="small" source={c.imageUrl || StoreIcon} alt={c.title} />
               <BlockStack gap="050">
-                <InlineStack gap="150" blockAlign="center">
+                <InlineStack gap="150" blockAlign="center" wrap>
                   <Badge tone="attention">{c.competitorStore}</Badge>
                   <Text variant="bodyMd" fontWeight="bold" as="span">
                     {c.title}
                   </Text>
+                  {c.variantTitle && c.variantTitle !== "Default Title" && (
+                    <Badge tone="attention" size="small">
+                      {c.variantTitle}
+                    </Badge>
+                  )}
                 </InlineStack>
                 <Text variant="bodyXs" tone="subdued" as="span">
                   Benchmarked Own SKU: {c.merchantSku} ({c.merchantTitle})
@@ -2639,6 +3282,24 @@ export default function HiddenCostDetector() {
                 >
                   {isSelected ? "Inspecting" : "Inspect"}
                 </Button>
+                <Button
+                  size="slim"
+                  icon={StoreIcon}
+                  variant="secondary"
+                  onClick={() => {
+                    const matched =
+                      merchantList.find((m) => m.productId === c.originalProductId) ||
+                      merchantList[0];
+                    if (matched) setComparisonMerchantProductId(matched.productId);
+                    setComparisonCompetitorProductId(c.productId);
+                    setSelectedSectionTab(2);
+                    if (typeof window !== "undefined") {
+                      window.scrollTo({ top: 350, behavior: "smooth" });
+                    }
+                  }}
+                >
+                  Compare
+                </Button>
               </InlineStack>
             </BlockStack>
           </div>
@@ -2673,9 +3334,16 @@ export default function HiddenCostDetector() {
                 <InlineStack gap="200" blockAlign="center" wrap={false}>
                   <Thumbnail size="small" source={c.imageUrl || StoreIcon} alt={c.title} />
                   <BlockStack gap="050">
-                    <Text variant="bodyMd" fontWeight="bold" as="span">
-                      {c.title}
-                    </Text>
+                    <InlineStack gap="100" blockAlign="center" wrap>
+                      <Text variant="bodyMd" fontWeight="bold" as="span">
+                        {c.title}
+                      </Text>
+                      {c.variantTitle && c.variantTitle !== "Default Title" && (
+                        <Badge tone="attention" size="small">
+                          {c.variantTitle}
+                        </Badge>
+                      )}
+                    </InlineStack>
                     <Text variant="bodyXs" tone="subdued" as="span">
                       Benchmarked Own SKU: {c.merchantSku} ({c.merchantTitle})
                     </Text>
@@ -2838,17 +3506,243 @@ export default function HiddenCostDetector() {
                 Delete
               </Button>
             </InlineStack>
-            <Button
-              size="slim"
-              icon={RefreshIcon}
-              variant={isSelected ? "primary" : "secondary"}
-              onClick={handleCardSelect}
-            >
-              {isSelected ? "Inspecting" : "Inspect"}
-            </Button>
+            <InlineStack gap="150" blockAlign="center">
+              <Button
+                size="slim"
+                icon={RefreshIcon}
+                variant={isSelected ? "primary" : "secondary"}
+                onClick={handleCardSelect}
+              >
+                {isSelected ? "Inspecting" : "Inspect"}
+              </Button>
+              <Button
+                size="slim"
+                icon={StoreIcon}
+                variant="secondary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const matched =
+                    merchantList.find((m) => m.productId === c.originalProductId) ||
+                    merchantList[0];
+                  if (matched) setComparisonMerchantProductId(matched.productId);
+                  setComparisonCompetitorProductId(c.productId);
+                  setSelectedSectionTab(2);
+                  if (typeof window !== "undefined") {
+                    window.scrollTo({ top: 350, behavior: "smooth" });
+                  }
+                }}
+              >
+                Compare
+              </Button>
+            </InlineStack>
           </InlineStack>
         </BlockStack>
       </Box>
+    );
+  });
+
+  // =========================================================================
+  // ROW MARKUP: SECTION 3 (COMPARISON PRODUCT CALCULATION MATRIX)
+  // =========================================================================
+  const handleSelectComparisonRow = useCallback((row) => {
+    if (!row) return;
+    if (row.merchant?.productId) setComparisonMerchantProductId(row.merchant.productId);
+    if (row.competitor?.productId) setComparisonCompetitorProductId(row.competitor.productId);
+    setSelectedSectionTab(2);
+    if (typeof document !== "undefined") {
+      const target = document.getElementById("hc-comparison-calc-section");
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (typeof window !== "undefined") {
+        window.scrollTo({ top: 350, behavior: "smooth" });
+      }
+    }
+  }, []);
+
+  const comparisonRowMarkup = comparisonPagination.paginatedItems.map((row, index) => {
+    const isActivePair =
+      selectedComparisonMerchant?.productId === row.merchant?.productId &&
+      selectedComparisonCompetitor?.productId === row.competitor?.productId;
+
+    return (
+      <IndexTable.Row
+        id={row.id}
+        key={row.id}
+        position={index}
+        selected={isActivePair}
+        onClick={() => handleSelectComparisonRow(row)}
+      >
+        <IndexTable.Cell>
+          <InlineStack gap="200" blockAlign="center">
+            <Thumbnail size="small" source={row.merchant?.imageUrl || ProductIcon} alt={row.merchant?.title || "Merchant"} />
+            <BlockStack gap="050">
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  {row.merchant?.title || "No Merchant Product"}
+                </Text>
+                {row.merchant?.variantTitle && row.merchant.variantTitle !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {row.merchant.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
+              <Text variant="bodyXs" tone="subdued" as="span">
+                SKU: {row.merchant?.sku || "N/A"} • ${row.mPrice.toFixed(2)}
+              </Text>
+            </BlockStack>
+          </InlineStack>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <InlineStack gap="200" blockAlign="center">
+            <Thumbnail size="small" source={row.competitor?.imageUrl || StoreIcon} alt={row.competitor?.title || "Competitor"} />
+            <BlockStack gap="050">
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  {row.competitor?.title}
+                </Text>
+                {row.competitor?.variantTitle && row.competitor.variantTitle !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {row.competitor.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
+              <Badge tone="attention" size="small">{row.competitor?.competitorStore}</Badge>
+            </BlockStack>
+          </InlineStack>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Text variant="bodySm" fontWeight="semibold" tone={row.priceDiff <= 0 ? "success" : "caution"} as="span">
+            {row.priceDiff < 0
+              ? `-$${Math.abs(row.priceDiff).toFixed(2)} cheaper`
+              : row.priceDiff > 0
+                ? `+$${row.priceDiff.toFixed(2)} higher`
+                : "Equal price"}
+          </Text>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Text variant="bodySm" tone="critical" fontWeight="medium" as="span">
+            ${row.mHidden.toFixed(2)} vs ${row.cHidden.toFixed(2)}
+          </Text>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Text variant="bodySm" fontWeight="bold" tone={row.mTrueProfit > 0 ? "success" : "critical"} as="span">
+            ${row.mTrueProfit.toFixed(2)} ({row.mTrueMargin.toFixed(1)}%)
+          </Text>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Text variant="bodySm" fontWeight="bold" tone={row.cTrueProfit > 0 ? "success" : "critical"} as="span">
+            ${row.cTrueProfit.toFixed(2)} ({row.cTrueMargin.toFixed(1)}%)
+          </Text>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Text variant="bodySm" fontWeight="bold" tone={row.profitEdge >= 0 ? "success" : "critical"} as="span">
+            {row.profitEdge >= 0 ? `+$${row.profitEdge.toFixed(2)}` : `-$${Math.abs(row.profitEdge).toFixed(2)}`}
+          </Text>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <Badge tone={row.riskLevel === "low" ? "success" : row.riskLevel === "moderate" ? "warning" : "critical"}>
+            {row.riskLevel === "critical" ? "CRITICAL LEAK" : row.riskLevel === "moderate" ? "MODERATE DRAIN" : "HEALTHY"}
+          </Badge>
+        </IndexTable.Cell>
+        <IndexTable.Cell>
+          <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Button
+              size="slim"
+              icon={StoreIcon}
+              variant={isActivePair ? "primary" : "secondary"}
+              onClick={() => handleSelectComparisonRow(row)}
+            >
+              {isActivePair ? "Comparing" : "Compare"}
+            </Button>
+          </div>
+        </IndexTable.Cell>
+      </IndexTable.Row>
+    );
+  });
+
+  const comparisonMobileCardMarkup = comparisonPagination.paginatedItems.map((row, index) => {
+    const isActivePair =
+      selectedComparisonMerchant?.productId === row.merchant?.productId &&
+      selectedComparisonCompetitor?.productId === row.competitor?.productId;
+
+    return (
+      <div
+        key={`comp-pair-mobile-${row.id}-${index}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => handleSelectComparisonRow(row)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleSelectComparisonRow(row);
+          }
+        }}
+        style={{ cursor: "pointer" }}
+      >
+        <Box
+          borderWidth="025"
+          borderColor={isActivePair ? "border-brand" : "border"}
+          borderRadius="300"
+          padding="300"
+          background={isActivePair ? "bg-surface-selected" : "bg-surface"}
+        >
+        <BlockStack gap="250">
+          <InlineStack align="space-between" blockAlign="start" gap="200">
+            <BlockStack gap="050">
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  {row.merchant?.title || "Merchant Product"}
+                </Text>
+                {row.merchant?.variantTitle && row.merchant.variantTitle !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {row.merchant.variantTitle}
+                  </Badge>
+                )}
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  vs {row.competitor?.title}
+                </Text>
+                {row.competitor?.variantTitle && row.competitor.variantTitle !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {row.competitor.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
+              <Text variant="bodyXs" tone="subdued" as="span">
+                {row.competitor?.competitorStore} • Price Diff: {row.priceDiff >= 0 ? `+$${row.priceDiff.toFixed(2)}` : `-$${Math.abs(row.priceDiff).toFixed(2)}`}
+              </Text>
+            </BlockStack>
+            <Badge tone={row.riskLevel === "low" ? "success" : row.riskLevel === "moderate" ? "warning" : "critical"}>
+              {row.riskLevel === "critical" ? "CRITICAL LEAK" : row.riskLevel === "moderate" ? "MODERATE" : "HEALTHY"}
+            </Badge>
+          </InlineStack>
+          <InlineGrid columns={2} gap="200">
+            <BlockStack gap="050">
+              <Text variant="bodyXs" tone="subdued" as="span">Hidden Drain (You vs Rival)</Text>
+              <Text variant="bodySm" fontWeight="bold" tone="critical" as="span">
+                ${row.mHidden.toFixed(2)} vs ${row.cHidden.toFixed(2)}
+              </Text>
+            </BlockStack>
+            <BlockStack gap="050">
+              <Text variant="bodyXs" tone="subdued" as="span">True Profit Edge</Text>
+              <Text variant="bodySm" fontWeight="bold" tone={row.profitEdge >= 0 ? "success" : "critical"} as="span">
+                {row.profitEdge >= 0 ? `+$${row.profitEdge.toFixed(2)}` : `-$${Math.abs(row.profitEdge).toFixed(2)}`}
+              </Text>
+            </BlockStack>
+          </InlineGrid>
+          <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Button
+              size="slim"
+              icon={StoreIcon}
+              variant={isActivePair ? "primary" : "secondary"}
+              fullWidth
+              onClick={() => handleSelectComparisonRow(row)}
+            >
+              {isActivePair ? "Comparing" : "Load in Comparison"}
+            </Button>
+          </div>
+        </BlockStack>
+      </Box>
+      </div>
     );
   });
 
@@ -2867,7 +3761,7 @@ export default function HiddenCostDetector() {
         {
           content: "AI Profit Calculator",
           icon: ArrowRightIcon,
-          onAction: () => navigate("/app"),
+          onAction: () => navigate("/app/profit-calculator"),
         },
         {
           content: "Competitor Intelligence",
@@ -2899,22 +3793,30 @@ export default function HiddenCostDetector() {
                 </InlineStack>
               </Banner>
 
-              {/* 1. TOP AUDIT 4-BOX KPI SUMMARY BAR (Dynamically reflective of active section) */}
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              {/* 1. TOP AUDIT 3-BOX KPI SUMMARY BAR (Dynamically reflective of active section) */}
+              <InlineGrid columns={{ xs: 1, sm: 3, md: 3 }} gap="400">
                 <Card>
                   <BlockStack gap="100">
                     <Text variant="headingXs" as="h6" tone="subdued">
-                      {selectedSectionTab === 0 ? "TOTAL HIDDEN DRAIN (OWN STORE)" : "TOTAL COMPETITOR HIDDEN DRAIN"}
+                      {selectedSectionTab === 0
+                        ? "TOTAL HIDDEN DRAIN (OWN STORE)"
+                        : selectedSectionTab === 1
+                          ? "TOTAL COMPETITOR HIDDEN DRAIN"
+                          : "AVG HIDDEN DRAIN GAP"}
                     </Text>
-                    <Text variant="heading2xl" as="p" tone="critical">
-                      ${selectedSectionTab === 0
-                        ? summaryMetrics.totalHiddenDrain.toFixed(2)
-                        : competitorSummaryMetrics.totalHiddenDrain.toFixed(2)}
+                    <Text variant="heading2xl" as="p" tone={selectedSectionTab === 2 && comparisonSummaryMetrics.avgHiddenGap <= 0 ? "success" : "critical"}>
+                      {selectedSectionTab === 0
+                        ? `$${summaryMetrics.totalHiddenDrain.toFixed(2)}`
+                        : selectedSectionTab === 1
+                          ? `$${competitorSummaryMetrics.totalHiddenDrain.toFixed(2)}`
+                          : `${comparisonSummaryMetrics.avgHiddenGap >= 0 ? "+" : "-"}$${Math.abs(comparisonSummaryMetrics.avgHiddenGap).toFixed(2)}`}
                     </Text>
                     <Text variant="bodyXs" as="p" tone="subdued">
                       {selectedSectionTab === 0
                         ? `Eats ${summaryMetrics.profitErosion}% of apparent profit across ${summaryMetrics.totalCatalog} saved SKUs`
-                        : `Eats ${competitorSummaryMetrics.profitErosion}% of apparent profit across ${competitorSummaryMetrics.totalCatalog} competitor SKUs`}
+                        : selectedSectionTab === 1
+                          ? `Eats ${competitorSummaryMetrics.profitErosion}% of apparent profit across ${competitorSummaryMetrics.totalCatalog} competitor SKUs`
+                          : `Avg hidden cost difference across ${comparisonSummaryMetrics.count} paired comparisons`}
                     </Text>
                   </BlockStack>
                 </Card>
@@ -2922,83 +3824,516 @@ export default function HiddenCostDetector() {
                 <Card>
                   <BlockStack gap="100">
                     <Text variant="headingXs" as="h6" tone="subdued">
-                      {selectedSectionTab === 0 ? "REPORTED VS TRUE MARGIN" : "COMPETITOR APPARENT VS TRUE MARGIN"}
-                    </Text>
-                    <InlineStack gap="150" blockAlign="baseline">
-                      <Text variant="headingXl" as="p" tone="subdued">
-                        {selectedSectionTab === 0 ? `${summaryMetrics.avgApparentMargin}%` : `${competitorSummaryMetrics.avgApparentMargin}%`}
-                      </Text>
-                      <Icon source={ArrowRightIcon} tone="subdued" />
-                      <Text
-                        variant="headingXl"
-                        as="p"
-                        tone={
-                          (selectedSectionTab === 0 ? summaryMetrics.avgTrueMargin : competitorSummaryMetrics.avgTrueMargin) > 15
-                            ? "success"
-                            : "critical"
-                        }
-                      >
-                        {selectedSectionTab === 0 ? `${summaryMetrics.avgTrueMargin}%` : `${competitorSummaryMetrics.avgTrueMargin}%`}
-                      </Text>
-                    </InlineStack>
-                    <Text variant="bodyXs" as="p" tone="subdued">
                       {selectedSectionTab === 0
-                        ? "Shopify apparent margin vs. true net margin"
-                        : "Competitor apparent margin vs. true net pocket margin"}
+                        ? "REPORTED VS TRUE MARGIN"
+                        : selectedSectionTab === 1
+                          ? "COMPETITOR APPARENT VS TRUE MARGIN"
+                          : "AVG TRUE PROFIT EDGE"}
                     </Text>
+                    {selectedSectionTab === 2 ? (
+                      <>
+                        <Text
+                          variant="heading2xl"
+                          as="p"
+                          tone={comparisonSummaryMetrics.avgProfitEdge >= 0 ? "success" : "critical"}
+                        >
+                          {comparisonSummaryMetrics.avgProfitEdge >= 0
+                            ? `+$${comparisonSummaryMetrics.avgProfitEdge.toFixed(2)}`
+                            : `-$${Math.abs(comparisonSummaryMetrics.avgProfitEdge).toFixed(2)}`}
+                        </Text>
+                        <Text variant="bodyXs" as="p" tone="subdued">
+                          True net profit advantage per unit vs rivals
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <InlineStack gap="150" blockAlign="baseline">
+                          <Text variant="headingXl" as="p" tone="subdued">
+                            {selectedSectionTab === 0 ? `${summaryMetrics.avgApparentMargin}%` : `${competitorSummaryMetrics.avgApparentMargin}%`}
+                          </Text>
+                          <Icon source={ArrowRightIcon} tone="subdued" />
+                          <Text
+                            variant="headingXl"
+                            as="p"
+                            tone={
+                              (selectedSectionTab === 0 ? summaryMetrics.avgTrueMargin : competitorSummaryMetrics.avgTrueMargin) > 15
+                                ? "success"
+                                : "critical"
+                            }
+                          >
+                            {selectedSectionTab === 0 ? `${summaryMetrics.avgTrueMargin}%` : `${competitorSummaryMetrics.avgTrueMargin}%`}
+                          </Text>
+                        </InlineStack>
+                        <Text variant="bodyXs" as="p" tone="subdued">
+                          {selectedSectionTab === 0
+                            ? "Shopify apparent margin vs. true net margin"
+                            : "Competitor apparent margin vs. true net pocket margin"}
+                        </Text>
+                      </>
+                    )}
                   </BlockStack>
                 </Card>
 
                 <Card>
                   <BlockStack gap="100">
                     <Text variant="headingXs" as="h6" tone="subdued">
-                      {selectedSectionTab === 0 ? "CRITICAL LEAKAGE SKUS" : "CRITICAL LEAKAGE COMPETITORS"}
+                      {selectedSectionTab === 0
+                        ? "CRITICAL LEAKAGE SKUS"
+                        : selectedSectionTab === 1
+                          ? "CRITICAL LEAKAGE COMPETITORS"
+                          : "RIVALS BLEEDING MARGIN"}
                     </Text>
                     <Text variant="heading2xl" as="p" tone="critical">
-                      {selectedSectionTab === 0 ? summaryMetrics.criticalCount : competitorSummaryMetrics.criticalCount}
+                      {selectedSectionTab === 0
+                        ? summaryMetrics.criticalCount
+                        : selectedSectionTab === 1
+                          ? competitorSummaryMetrics.criticalCount
+                          : comparisonSummaryMetrics.rivalBleeding}
                     </Text>
                     <Text variant="bodyXs" as="p" tone="subdued">
                       {selectedSectionTab === 0
                         ? ">25% hidden drain or negative true profit"
-                        : ">25% hidden drain or losing money on rival stores"}
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card>
-                  <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
-                      {selectedSectionTab === 0 ? "LARGEST DRAIN CULPRIT" : "LARGEST COMPETITOR DRAIN"}
-                    </Text>
-                    <Text variant="headingLg" as="p" tone="highlight">
-                      {selectedSectionTab === 0 ? summaryMetrics.largestCulprit : competitorSummaryMetrics.largestCulprit}
-                    </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      {selectedSectionTab === 0
-                        ? "Dominant hidden cost category in store"
-                        : "Dominant operational cost category in competitor models"}
+                        : selectedSectionTab === 1
+                          ? ">25% hidden drain or losing money on rival stores"
+                          : "Competitor listings with negative true net profit"}
                     </Text>
                   </BlockStack>
                 </Card>
               </InlineGrid>
 
-              {/* 2. SECTION SWITCHER (Set directly in between the 4 boxes and the Competitor Market Reality / Margin Illusion section) */}
+              {/* 1b. REAL-TIME STORE HIDDEN COSTS & PROFIT (ACTUAL ORDERS) */}
+              <Card>
+                <BlockStack gap="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap>
+                    <BlockStack gap="100">
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="h2" variant="headingMd">
+                          Real-Time Store Hidden Costs &amp; Profit (Actual Orders)
+                        </Text>
+                        <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                          {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Orders Synced`}
+                        </Badge>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Actual units sold, shipping deficits, payment fees, ad CAC, discounts, refunds, and packaging/handling drains across your selected time period.
+                      </Text>
+                    </BlockStack>
+                    <Button
+                      variant="primary"
+                      icon={RefreshIcon}
+                      loading={isSyncingOrders}
+                      onClick={handleSyncOrders}
+                    >
+                      Sync Store Orders
+                    </Button>
+                  </InlineStack>
+
+                  {orderFetcher.data?.intent === "sync_orders" && (
+                    <Banner
+                      tone={orderFetcher.data.ok ? "success" : "critical"}
+                      title={
+                        orderFetcher.data.ok
+                          ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                          : `Order sync error: ${orderFetcher.data.error}`
+                      }
+                    />
+                  )}
+
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    {!mdUp ? (
+                      <Box width="100%">
+                        <Select
+                          label="Date range"
+                          labelHidden
+                          options={[
+                            { label: "Today", value: "today" },
+                            { label: "Yesterday", value: "yesterday" },
+                            { label: "7 Days", value: "7d" },
+                            { label: "30 Days", value: "30d" },
+                            { label: "90 Days", value: "90d" },
+                            { label: "This Year", value: "year" },
+                            { label: "All Time", value: "all" },
+                            { label: "Custom", value: "custom" },
+                          ]}
+                          value={activeOrderPeriod}
+                          onChange={(val) => handleOrderPeriodChange(val)}
+                        />
+                      </Box>
+                    ) : (
+                      <ButtonGroup variant="segmented">
+                        {[
+                          { id: "today", label: "Today" },
+                          { id: "yesterday", label: "Yesterday" },
+                          { id: "7d", label: "7 Days" },
+                          { id: "30d", label: "30 Days" },
+                          { id: "90d", label: "90 Days" },
+                          { id: "year", label: "This Year" },
+                          { id: "all", label: "All Time" },
+                          { id: "custom", label: "Custom" },
+                        ].map((opt) => (
+                          <Button
+                            key={opt.id}
+                            pressed={activeOrderPeriod === opt.id}
+                            onClick={() => handleOrderPeriodChange(opt.id)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </ButtonGroup>
+                    )}
+
+                    {activeOrderPeriod === "custom" && (
+                      <InlineStack gap="200" blockAlign="end" wrap>
+                        <TextField
+                          label="Start Date"
+                          type="date"
+                          value={customStart}
+                          onChange={setCustomStart}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="End Date"
+                          type="date"
+                          value={customEnd}
+                          onChange={setCustomEnd}
+                          autoComplete="off"
+                        />
+                        <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                      </InlineStack>
+                    )}
+                  </InlineStack>
+
+                  {realTimeHiddenAudit?.summary ? (
+                    <BlockStack gap="400">
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="p" variant="bodySm" tone="subdued">Real Hidden Cost Drain</Text>
+                              <Badge tone={realTimeHiddenAudit.summary.hiddenRatioPercent > 25 ? "critical" : "warning"}>
+                                {`${realTimeHiddenAudit.summary.hiddenRatioPercent}% of sales`}
+                              </Badge>
+                            </InlineStack>
+                            <Text as="p" variant="headingLg" tone="critical">
+                              {fmtMoney(realTimeHiddenAudit.summary.totalHiddenDrains)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Avg {fmtMoney(realTimeHiddenAudit.summary.avgHiddenPerOrder)} hidden / order
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="p" variant="bodySm" tone="subdued">True Net Profit (After Hidden)</Text>
+                              <Badge tone={realTimeHiddenAudit.summary.trueMarginPercent >= 15 ? "success" : "warning"}>
+                                {`${realTimeHiddenAudit.summary.trueMarginPercent}% margin`}
+                              </Badge>
+                            </InlineStack>
+                            <Text
+                              as="p"
+                              variant="headingLg"
+                              tone={realTimeHiddenAudit.summary.trueNetProfit >= 0 ? "success" : "critical"}
+                            >
+                              {fmtMoney(realTimeHiddenAudit.summary.trueNetProfit)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Apparent Profit: {fmtMoney(realTimeHiddenAudit.summary.apparentProfit)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Hidden Drain Breakdown</Text>
+                            <Text as="p" variant="headingLg">
+                              {fmtMoney(realTimeHiddenAudit.summary.netSales)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Ship {fmtMoney(realTimeHiddenAudit.summary.totalShippingCost + realTimeHiddenAudit.summary.totalCarrierDeficit)} · Fees {fmtMoney(realTimeHiddenAudit.summary.totalGatewayFee)} · Ads {fmtMoney(realTimeHiddenAudit.summary.totalAdSpendAllocated)} · Pkg/Lab {fmtMoney(realTimeHiddenAudit.summary.totalPkgAndLabor)} · Ret {fmtMoney(realTimeHiddenAudit.summary.totalReturnCost)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Orders &amp; Units Audited</Text>
+                            <Text as="p" variant="headingLg">
+                              {realTimeHiddenAudit.summary.unitsSold} units
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {realTimeHiddenAudit.summary.orderCount} orders (AOV {fmtMoney(realTimeHiddenAudit.summary.avgOrderValue)})
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      {realTimeHiddenAudit.summary.missingCostOrders > 0 && (
+                        <Banner tone="warning">
+                          {realTimeHiddenAudit.summary.missingCostOrders} order(s) include products without a saved COGS profile in AI Profit Calculator. Save those products to refine true net profit.
+                        </Banner>
+                      )}
+
+                      {realTimeHiddenAudit.productBreakdown?.length > 0 ? (
+                        <BlockStack gap="200">
+                          <Text as="h3" variant="headingSm">
+                            Actual Product Hidden Cost Breakdown ({activeOrderPeriod})
+                          </Text>
+                          {!mdUp ? (
+                            <BlockStack gap="250">
+                              {realTimeHiddenAudit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <Box
+                                  key={`rt-hc-mobile-${item.productId}-${idx}`}
+                                  borderWidth="025"
+                                  borderColor="border"
+                                  borderRadius="300"
+                                  padding="300"
+                                  background="bg-surface"
+                                >
+                                  <BlockStack gap="250">
+                                    <InlineStack align="space-between" blockAlign="start" gap="200">
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          <Button
+                                            variant="plain"
+                                            textAlign="left"
+                                            onClick={() => handleSelectRealTimeProduct(item)}
+                                          >
+                                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                              {item.title}
+                                            </Text>
+                                          </Button>
+                                          {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {item.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <InlineStack gap="150" wrap>
+                                          {item.sku && (
+                                            <Text as="span" variant="bodyXs" tone="subdued">
+                                              SKU: {item.sku}
+                                            </Text>
+                                          )}
+                                          {!item.hasCostProfile && <Badge tone="warning">Missing COGS Profile</Badge>}
+                                        </InlineStack>
+                                      </BlockStack>
+                                      {item.hasCostProfile ? (
+                                        <Badge tone={item.itemTrueMargin >= 25 ? "success" : item.itemTrueMargin >= 15 ? "info" : item.itemTrueMargin >= 0 ? "warning" : "critical"}>
+                                          {`${item.itemTrueMargin}%`}
+                                        </Badge>
+                                      ) : (
+                                        <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                      )}
+                                    </InlineStack>
+                                    <InlineGrid columns={2} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{item.unitsSold}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Sales</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.netSales)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Pkg &amp; Labor + Deficit</Text>
+                                        <Text as="span" variant="bodySm" tone="critical" fontWeight="medium">
+                                          {fmtMoney(item.itemExtraHidden)}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Total All Costs</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          {item.hasCostProfile ? fmtMoney(item.itemAllCosts) : "-"}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">True Net Profit</Text>
+                                        {item.hasCostProfile ? (
+                                          <Text as="span" variant="bodySm" fontWeight="bold" tone={item.itemTrueNetProfit >= 0 ? "success" : "critical"}>
+                                            {fmtMoney(item.itemTrueNetProfit)}
+                                          </Text>
+                                        ) : (
+                                          <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                        )}
+                                      </BlockStack>
+                                    </InlineGrid>
+                                    <InlineStack gap="200" wrap>
+                                      <Button
+                                        size="slim"
+                                        icon={ViewIcon}
+                                        onClick={() => handleOpenRtProductModal(item)}
+                                      >
+                                        View
+                                      </Button>
+                                      {item.matchedProfile ? (
+                                        <Button
+                                          size="slim"
+                                          onClick={() => {
+                                            handleSelectProduct(item.matchedProfile);
+                                            setSelectedSectionTab(0);
+                                          }}
+                                        >
+                                          Inspect SKU
+                                        </Button>
+                                      ) : (
+                                        <Button
+                                          size="slim"
+                                          variant="primary"
+                                          onClick={() => handleOpenRtCostModal(item)}
+                                        >
+                                          Set Costs
+                                        </Button>
+                                      )}
+                                    </InlineStack>
+                                  </BlockStack>
+                                </Box>
+                              ))}
+                            </BlockStack>
+                          ) : (
+                            <IndexTable
+                              resourceName={{ singular: "sold product", plural: "sold products" }}
+                              itemCount={realTimeHiddenAudit.productBreakdown.slice(0, 10).length}
+                              selectable={false}
+                              headings={[
+                                { title: "Product" },
+                                { title: "Units Sold" },
+                                { title: "Net Sales" },
+                                { title: "Pkg & Labor + Deficit" },
+                                { title: "Total All Costs" },
+                                { title: "True Net Profit" },
+                                { title: "True Margin" },
+                                { title: "Action" },
+                              ]}
+                            >
+                              {realTimeHiddenAudit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <IndexTable.Row id={`rt-hc-${item.productId}-${idx}`} key={`rt-hc-${item.productId}-${idx}`} position={idx}>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Button
+                                          variant="plain"
+                                          textAlign="left"
+                                          onClick={() => handleSelectRealTimeProduct(item)}
+                                        >
+                                          <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                            {item.title}
+                                          </Text>
+                                        </Button>
+                                        {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {item.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <InlineStack gap="150">
+                                        {item.sku && <Text as="span" variant="bodySm" tone="subdued">SKU: {item.sku}</Text>}
+                                        {!item.hasCostProfile && <Badge tone="warning">Missing COGS Profile</Badge>}
+                                      </InlineStack>
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{item.unitsSold}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.netSales)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Text as="span" tone="critical" fontWeight="medium">
+                                      {fmtMoney(item.itemExtraHidden)}
+                                    </Text>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? fmtMoney(item.itemAllCosts) : <Text as="p" alignment="center" tone="subdued">-</Text>}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? (
+                                      <Text as="span" fontWeight="semibold" tone={item.itemTrueNetProfit >= 0 ? "success" : "critical"}>
+                                        {fmtMoney(item.itemTrueNetProfit)}
+                                      </Text>
+                                    ) : (
+                                      <Text as="p" alignment="center" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? (
+                                      <Badge tone={item.itemTrueMargin >= 25 ? "success" : item.itemTrueMargin >= 15 ? "info" : item.itemTrueMargin >= 0 ? "warning" : "critical"}>
+                                        {`${item.itemTrueMargin}%`}
+                                      </Badge>
+                                    ) : (
+                                      <Text as="p" alignment="center" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <InlineStack gap="150" wrap={false}>
+                                      <Button
+                                        size="slim"
+                                        icon={ViewIcon}
+                                        onClick={() => handleOpenRtProductModal(item)}
+                                      >
+                                        View
+                                      </Button>
+                                      {item.matchedProfile ? (
+                                        <Button
+                                          size="slim"
+                                          onClick={() => {
+                                            handleSelectProduct(item.matchedProfile);
+                                            setSelectedSectionTab(0);
+                                          }}
+                                        >
+                                          Inspect SKU
+                                        </Button>
+                                      ) : (
+                                        <Button
+                                          size="slim"
+                                          variant="primary"
+                                          onClick={() => handleOpenRtCostModal(item)}
+                                        >
+                                          Set Costs
+                                        </Button>
+                                      )}
+                                    </InlineStack>
+                                  </IndexTable.Cell>
+                                </IndexTable.Row>
+                              ))}
+                            </IndexTable>
+                          )}
+                        </BlockStack>
+                      ) : (
+                        <Banner tone="info">
+                          No orders found in this time range. Click &quot;Sync Store Orders&quot; above to pull your store&apos;s real orders.
+                        </Banner>
+                      )}
+                    </BlockStack>
+                  ) : (
+                    <Banner tone="warning">
+                      Backend real-time order service unavailable. Ensure the backend server is running.
+                    </Banner>
+                  )}
+                </BlockStack>
+              </Card>
+
+              {/* 2. THREE-SECTION CALCULATION SUITE: MERCHANT OWN STORE vs COMPETITOR STORE vs COMPARISON */}
               <Card padding="0">
                 <Tabs
                   tabs={[
                     {
                       id: "merchant-section",
-                      content: "Section 1: Merchant Own Store Products",
-                      accessibilityLabel: "Merchant Own Store Products (Merchant Calculation)",
+                      content: "Merchant Own Store Calculation",
+                      accessibilityLabel: "Merchant Own Store Calculation",
                       badge: merchantList.length ? String(merchantList.length) : undefined,
                       panelID: "merchant-section-panel",
                     },
                     {
                       id: "competitor-section",
-                      content: "Section 2: Competitor Store Products",
-                      accessibilityLabel: "Competitor Store Products (Competitor Calculation)",
+                      content: "Competitor Store Calculation",
+                      accessibilityLabel: "Competitor Store Calculation",
                       badge: competitorList.length ? String(competitorList.length) : undefined,
                       panelID: "competitor-section-panel",
+                    },
+                    {
+                      id: "comparison-section",
+                      content: "Comparison Product Calculation",
+                      accessibilityLabel: "Comparison Product Calculation",
+                      badge: pairedComparisonList.length ? String(pairedComparisonList.length) : undefined,
+                      panelID: "comparison-section-panel",
                     },
                   ]}
                   selected={selectedSectionTab}
@@ -3012,94 +4347,48 @@ export default function HiddenCostDetector() {
               {/* ========================================================================= */}
               {selectedSectionTab === 0 && (
                 <BlockStack gap="500">
-                  {/* CORE VALUE CARD: THE WORKED EXAMPLE FROM SPECIFICATION SECTION 3 */}
-                  <Card>
-                    <BlockStack gap="300">
-                      <InlineStack align="space-between" blockAlign="center" wrap>
-                        <Text variant="headingSm" as="h4">
-                          The Margin Illusion: Where Does the Profit Actually Go?
-                        </Text>
-                        <Badge tone="magic">Spec Worked Example ($50 Sale Price)</Badge>
-                      </InlineStack>
-
-                      <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
-                        <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              1. SHOPIFY REPORT (WHAT YOU SEE)
-                            </Text>
-                            <Text variant="bodySm" as="p">Sale Price: <strong>$50.00</strong></Text>
-                            <Text variant="bodySm" as="p">Less Product Cost (COGS): <strong>-$18.00</strong></Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingSm" as="span">Apparent Profit:</Text>
-                              <Text variant="headingSm" tone="info" as="span">$32.00 (64% Gross)</Text>
-                            </InlineStack>
-                            <Text variant="bodyXs" tone="subdued" as="p">
-                              Standard sales reports make this product look highly profitable.
-                            </Text>
-                          </BlockStack>
-
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              2. HIDDEN COSTS (WHAT IS HIDDEN)
-                            </Text>
-                            <Text variant="bodyXs" as="p">• Shipping deficit (carrier vs charged): <strong>-$9.50</strong></Text>
-                            <Text variant="bodyXs" as="p">• Payment transaction fees: <strong>-$1.75</strong></Text>
-                            <Text variant="bodyXs" as="p">• Packaging & handling labor: <strong>-$3.00</strong></Text>
-                            <Text variant="bodyXs" as="p">• Advertising CAC expense: <strong>-$12.00</strong></Text>
-                            <Text variant="bodyXs" as="p">• Promo discounts & returns: <strong>-$2.75</strong></Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingSm" as="span">Total Hidden Leak:</Text>
-                              <Text variant="headingSm" tone="critical" as="span">-$29.00</Text>
-                            </InlineStack>
-                          </BlockStack>
-
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              3. TRUE NET PROFIT (WHAT YOU KEEP)
-                            </Text>
-                            <Text variant="bodySm" tone="subdued" as="p">Apparent Profit: $32.00</Text>
-                            <Text variant="bodySm" tone="critical" as="p">Less Hidden Costs: -$29.00</Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingLg" as="span" fontWeight="bold">True Net Profit:</Text>
-                              <Text variant="headingLg" tone="critical" as="span" fontWeight="bold">$3.00 (6% Net)</Text>
-                            </InlineStack>
-                            <Box background="bg-surface-critical" padding="200" borderRadius="100">
-                              <Text variant="bodyXs" tone="critical" as="p" fontWeight="semibold">
-                                $29.00 Hidden Profit Gap (90.6% of apparent profit evaporated!)
-                              </Text>
-                            </Box>
-                          </BlockStack>
-                        </InlineGrid>
-                      </Box>
-                    </BlockStack>
-                  </Card>
-
                   {/* INTERACTIVE SKU HIDDEN COST INSPECTOR & SIMULATOR (Merchant) */}
                   <div id="merchant-inspector-card">
                     <Card>
                       <BlockStack gap="400">
-                        <InlineStack align="space-between" blockAlign="center" wrap>
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="300">
                           <BlockStack gap="100">
                             <Text variant="headingMd" as="h2">
-                              Merchant SKU Hidden Cost Inspector & Fee Breakdown
+                              Merchant SKU Hidden Cost Inspector &amp; Fee Breakdown
                             </Text>
                             <Text variant="bodySm" tone="subdued" as="p">
                               Inspect the invisible cost footprint for any saved product in your store based on Merchant Own Store Calculation.
                             </Text>
                           </BlockStack>
+
+                          <InlineStack gap="300" wrap blockAlign="center">
+                            <Button
+                              variant="primary"
+                              icon={FolderIcon}
+                              onClick={() => {
+                                setModalStep("collections");
+                                setIsModalOpen(true);
+                              }}
+                            >
+                              Choose Collection &amp; Product
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              icon={ArrowRightIcon}
+                              onClick={() => navigate("/app/profit-calculator")}
+                            >
+                              Open AI Profit Calculator
+                            </Button>
+                          </InlineStack>
                         </InlineStack>
 
-                        {merchantList.length === 0 || !selectedProduct?.productId ? (
+                        {!selectedProduct?.productId ? (
                           <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
                             <InlineStack align="space-between" blockAlign="center" wrap gap="200">
                               <Text variant="bodyMd" tone="subdued" as="p">
                                 No saved products available to audit. Please save a product profile in the AI Profit Calculator first.
                               </Text>
-                              <Button variant="primary" size="slim" url="/app">
+                              <Button variant="primary" size="slim" url="/app/profit-calculator">
                                 Go to AI Profit Calculator
                               </Button>
                             </InlineStack>
@@ -3388,7 +4677,7 @@ export default function HiddenCostDetector() {
                           <Text variant="bodySm" tone="subdued" as="p">
                             The Hidden Cost Detector audits products saved from the AI Profit Calculator. Save a product profile in the AI Profit Calculator first.
                           </Text>
-                          <Button variant="primary" url="/app">
+                          <Button variant="primary" url="/app/profit-calculator">
                             Go to AI Profit Calculator
                           </Button>
                         </BlockStack>
@@ -3445,74 +4734,6 @@ export default function HiddenCostDetector() {
               {/* ========================================================================= */}
               {selectedSectionTab === 1 && (
                 <BlockStack gap="500">
-                  {/* COMPETITOR ARBITRAGE & HIDDEN DRAIN REALITY CARD */}
-                  <Card>
-                    <BlockStack gap="300">
-                      <InlineStack align="space-between" blockAlign="center" wrap>
-                        <Text variant="headingSm" as="h4">
-                          Competitor Market Reality: Are Rivals Truly Profitable at Lower Prices?
-                        </Text>
-                        <Badge tone="magic">Competitor Hidden Drain Analysis</Badge>
-                      </InlineStack>
-
-                      <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
-                        <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              1. COMPETITOR LISTING (WHAT THEY ADVERTISE)
-                            </Text>
-                            <Text variant="bodySm" as="p">Competitor Retail Price: <strong>${(competitorCalc.price || 48).toFixed(2)}</strong></Text>
-                            <Text variant="bodySm" as="p">Estimated COGS: <strong>-${(competitorCalc.cogs || 17).toFixed(2)}</strong></Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingSm" as="span">Apparent Rival Profit:</Text>
-                              <Text variant="headingSm" tone="info" as="span">${(competitorCalc.apparentProfit || 31).toFixed(2)} ({competitorCalc.apparentMarginPercent}%)</Text>
-                            </InlineStack>
-                            <Text variant="bodyXs" tone="subdued" as="p">
-                              Competitors might price undercut you, giving the false illusion of high profitability.
-                            </Text>
-                          </BlockStack>
-
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              2. COMPETITOR INVISIBLE DRAIN
-                            </Text>
-                            <Text variant="bodyXs" as="p">• Carrier fulfillment deficit: <strong>-${competitorCalc.shipDeficit.toFixed(2)}</strong></Text>
-                            <Text variant="bodyXs" as="p">• Platform & gateway processing: <strong>-${competitorCalc.gatewayFee.toFixed(2)}</strong></Text>
-                            <Text variant="bodyXs" as="p">• Packaging & handling: <strong>-${competitorCalc.packagingAndHandling.toFixed(2)}</strong></Text>
-                            <Text variant="bodyXs" as="p">• Customer acquisition (CAC): <strong>-${competitorCalc.adSpend.toFixed(2)}</strong></Text>
-                            <Text variant="bodyXs" as="p">• Restocking & return attrition: <strong>-${competitorCalc.returnLoss.toFixed(2)}</strong></Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingSm" as="span">Total Hidden Leak:</Text>
-                              <Text variant="headingSm" tone="critical" as="span">-${competitorCalc.totalHidden.toFixed(2)}</Text>
-                            </InlineStack>
-                          </BlockStack>
-
-                          <BlockStack gap="100">
-                            <Text variant="headingXs" tone="subdued" as="h6">
-                              3. TRUE COMPETITOR NET PROFIT
-                            </Text>
-                            <Text variant="bodySm" tone="subdued" as="p">Apparent Profit: ${(competitorCalc.apparentProfit || 31).toFixed(2)}</Text>
-                            <Text variant="bodySm" tone="critical" as="p">Less Loaded Hidden Costs: -${competitorCalc.totalHidden.toFixed(2)}</Text>
-                            <Divider />
-                            <InlineStack align="space-between">
-                              <Text variant="headingLg" as="span" fontWeight="bold">Rival Real Net:</Text>
-                              <Text variant="headingLg" tone={competitorCalc.trueProfit > 0 ? "success" : "critical"} as="span" fontWeight="bold">
-                                ${competitorCalc.trueProfit.toFixed(2)} ({competitorCalc.trueMargin}% Net)
-                              </Text>
-                            </InlineStack>
-                            <Box background="bg-surface-caution" padding="200" borderRadius="100">
-                              <Text variant="bodyXs" tone="caution" as="p" fontWeight="semibold">
-                                Strategic Insight: Do not blindly price-match rivals who are losing money to hidden operational leakage!
-                              </Text>
-                            </Box>
-                          </BlockStack>
-                        </InlineGrid>
-                      </Box>
-                    </BlockStack>
-                  </Card>
-
                   {/* INTERACTIVE COMPETITOR HIDDEN COST INSPECTOR & SIMULATOR */}
                   <div id="competitor-inspector-card">
                     <Card>
@@ -3531,7 +4752,7 @@ export default function HiddenCostDetector() {
                             <Button variant="primary" icon={StoreIcon} onClick={() => setIsCompModalOpen(true)}>
                               Choose Competitor Product
                             </Button>
-                            <Button variant="secondary" icon={ArrowRightIcon} onClick={() => navigate("/app")}>
+                            <Button variant="secondary" icon={ArrowRightIcon} onClick={() => navigate("/app/profit-calculator")}>
                               Open AI Profit Calculator
                             </Button>
                           </InlineStack>
@@ -3548,7 +4769,7 @@ export default function HiddenCostDetector() {
                                   Add a competitor product profile under the &quot;Competitor Store Calculation&quot; tab in the AI Profit Calculator or Competitor Price Intelligence to audit rival hidden costs.
                                 </Text>
                               </BlockStack>
-                              <Button variant="primary" size="slim" url="/app">
+                              <Button variant="primary" size="slim" url="/app/profit-calculator">
                                 Go to AI Profit Calculator
                               </Button>
                             </InlineStack>
@@ -3853,7 +5074,7 @@ export default function HiddenCostDetector() {
                           <Text variant="bodySm" tone="subdued" as="p">
                             Enter competitor details in the AI Profit Calculator under &quot;Competitor Store Calculation&quot; to track their hidden fee footprint here.
                           </Text>
-                          <Button variant="primary" url="/app">
+                          <Button variant="primary" url="/app/profit-calculator">
                             Go to AI Profit Calculator
                           </Button>
                         </BlockStack>
@@ -3903,6 +5124,465 @@ export default function HiddenCostDetector() {
                   </Card>
                 </BlockStack>
               )}
+
+              {/* ========================================================================= */}
+              {/* SECTION 3: COMPARISON PRODUCT CALCULATION (Merchant vs Competitor) */}
+              {/* ========================================================================= */}
+              {selectedSectionTab === 2 && (
+                <BlockStack gap="500">
+                  <div id="hc-comparison-calc-section">
+                  <Card>
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                        <BlockStack gap="100">
+                          <Text variant="headingMd" as="h2">
+                            Comparison Product Calculation (Hidden Cost Arbitrage)
+                          </Text>
+                          <Text variant="bodySm" tone="subdued" as="p">
+                            Select a Merchant Own Store product and a Competitor Store product to compare hidden cost drain, apparent vs. true net profit, and margin arbitrage.
+                          </Text>
+                        </BlockStack>
+                        <Badge tone="info">Arbitrage &amp; Hidden Drain Engine</Badge>
+                      </InlineStack>
+
+                      {merchantList.length === 0 || competitorList.length === 0 ? (
+                        <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
+                          <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                            <BlockStack gap="100">
+                              <Text variant="bodyMd" fontWeight="semibold" as="p">
+                                Both Merchant and Competitor saved products are required for comparison
+                              </Text>
+                              <Text variant="bodySm" tone="subdued" as="p">
+                                Save at least one Merchant Own Store product and one Competitor Store product in the AI Profit Calculator to run head-to-head hidden cost comparisons.
+                              </Text>
+                            </BlockStack>
+                            <Button variant="primary" size="slim" url="/app/profit-calculator">
+                              Go to AI Profit Calculator
+                            </Button>
+                          </InlineStack>
+                        </Box>
+                      ) : (
+                        <>
+                          {/* Two Product Selection Dropdowns */}
+                          <Box background="bg-surface-secondary" padding="400" borderRadius="200" borderColor="border-secondary" borderWidth="025">
+                            <BlockStack gap="300">
+                              <Text variant="headingSm" as="h3">
+                                Select Products for Hidden Cost Comparison
+                              </Text>
+                              <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                                <BlockStack gap="150">
+                                  <Select
+                                    label="Select Merchant Own Store Product"
+                                    options={merchantList.map((p) => ({
+                                      label: `${p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} (${p.sku || "No SKU"} • $${Number(p.salePrice || 0).toFixed(2)})`,
+                                      value: p.productId,
+                                    }))}
+                                    value={selectedComparisonMerchant?.productId || ""}
+                                    onChange={(val) => setComparisonMerchantProductId(val)}
+                                  />
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Source: Merchant Own Store saved hidden cost profiles
+                                  </Text>
+                                </BlockStack>
+
+                                <BlockStack gap="150">
+                                  <Select
+                                    label="Select Competitor Store Product"
+                                    options={competitorList.map((c) => ({
+                                      label: `${c.competitorStore || "Competitor"} - ${c.title}${c.variantTitle ? ` [${c.variantTitle}]` : ""} ($${Number(c.salePrice || 0).toFixed(2)})`,
+                                      value: c.productId,
+                                    }))}
+                                    value={selectedComparisonCompetitor?.productId || ""}
+                                    onChange={(val) => setComparisonCompetitorProductId(val)}
+                                  />
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Source: Competitor Store saved hidden cost profiles
+                                  </Text>
+                                </BlockStack>
+                              </InlineGrid>
+                            </BlockStack>
+                          </Box>
+
+                          {/* Side-by-Side Product Cards & Head-to-Head Hidden Cost Arbitrage */}
+                          <InlineGrid columns={{ xs: 1, md: "1fr 1fr" }} gap="400">
+                            {/* Left Column: Side-by-Side Product Cards */}
+                            <BlockStack gap="300">
+                              {/* Merchant Product Summary Card */}
+                              <Card>
+                                <BlockStack gap="200">
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <Text variant="headingSm" as="h4">
+                                      Merchant Store Product
+                                    </Text>
+                                    <Badge tone="info">Your Store</Badge>
+                                  </InlineStack>
+                                  <InlineStack gap="300" blockAlign="center">
+                                    <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                      <Thumbnail
+                                        size="medium"
+                                        source={selectedComparisonMerchant?.imageUrl || ProductIcon}
+                                        alt={selectedComparisonMerchant?.title || "Merchant Product"}
+                                      />
+                                    </Box>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text variant="bodyMd" fontWeight="bold" as="p">
+                                          {selectedComparisonMerchant?.title || "No Merchant Product Selected"}
+                                        </Text>
+                                        {selectedComparisonMerchant?.variantTitle && selectedComparisonMerchant.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {selectedComparisonMerchant.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        SKU: {selectedComparisonMerchant?.sku || "N/A"} | Apparent Profit: ${Number(selectedComparisonMerchant?.apparentProfit || 0).toFixed(2)}
+                                      </Text>
+                                      <Text variant="bodySm" as="p">
+                                        Price: <strong>${comparisonArbitrage.mPrice.toFixed(2)}</strong> | Hidden Drain:{" "}
+                                        <Text as="span" fontWeight="bold" tone="critical">
+                                          -${comparisonArbitrage.mHidden.toFixed(2)}
+                                        </Text>{" "}
+                                        | True Net:{" "}
+                                        <Text
+                                          as="span"
+                                          fontWeight="bold"
+                                          tone={comparisonArbitrage.mTrueProfit >= 0 ? "success" : "critical"}
+                                        >
+                                          ${comparisonArbitrage.mTrueProfit.toFixed(2)} ({comparisonArbitrage.mTrueMargin.toFixed(1)}%)
+                                        </Text>
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineStack>
+                                </BlockStack>
+                              </Card>
+
+                              {/* Competitor Product Summary Card */}
+                              <Card>
+                                <BlockStack gap="200">
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <Text variant="headingSm" as="h4">
+                                      Competitor Target Product
+                                    </Text>
+                                    <Badge tone="magic">{selectedComparisonCompetitor?.competitorStore || "Competitor Store"}</Badge>
+                                  </InlineStack>
+                                  <InlineStack gap="300" blockAlign="center">
+                                    <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                      <Thumbnail
+                                        size="medium"
+                                        source={selectedComparisonCompetitor?.imageUrl || StoreIcon}
+                                        alt={selectedComparisonCompetitor?.title || "Competitor Product"}
+                                      />
+                                    </Box>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text variant="bodyMd" fontWeight="bold" as="p">
+                                          {selectedComparisonCompetitor?.title || "No Competitor Product Selected"}
+                                        </Text>
+                                        {selectedComparisonCompetitor?.variantTitle && selectedComparisonCompetitor.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {selectedComparisonCompetitor.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        Store: {selectedComparisonCompetitor?.competitorStore || "Competitor"} | Apparent Profit: ${Number(selectedComparisonCompetitor?.apparentProfit || 0).toFixed(2)}
+                                      </Text>
+                                      <Text variant="bodySm" as="p">
+                                        Price: <strong>${comparisonArbitrage.cPrice.toFixed(2)}</strong> | Hidden Drain:{" "}
+                                        <Text as="span" fontWeight="bold" tone="critical">
+                                          -${comparisonArbitrage.cHidden.toFixed(2)}
+                                        </Text>{" "}
+                                        | True Net:{" "}
+                                        <Text
+                                          as="span"
+                                          fontWeight="bold"
+                                          tone={comparisonArbitrage.cTrueProfit >= 0 ? "success" : "critical"}
+                                        >
+                                          ${comparisonArbitrage.cTrueProfit.toFixed(2)} ({comparisonArbitrage.cTrueMargin.toFixed(1)}%)
+                                        </Text>
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineStack>
+                                </BlockStack>
+                              </Card>
+                            </BlockStack>
+
+                            {/* Right Column: Head-to-Head Hidden Cost & Margin Arbitrage */}
+                            <Card>
+                              <BlockStack gap="300">
+                                <InlineStack align="space-between" blockAlign="center" wrap>
+                                  <Text variant="headingSm" as="h4">
+                                    Head-to-Head Hidden Cost Arbitrage
+                                  </Text>
+                                  <Badge tone="magic">Store vs Competitor</Badge>
+                                </InlineStack>
+
+                                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                                  <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                    <BlockStack gap="050">
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        Price Difference
+                                      </Text>
+                                      <Text
+                                        variant="bodyMd"
+                                        fontWeight="bold"
+                                        tone={comparisonArbitrage.priceDiff <= 0 ? "success" : "caution"}
+                                        as="p"
+                                      >
+                                        {comparisonArbitrage.priceDiff < 0
+                                          ? `-$${Math.abs(comparisonArbitrage.priceDiff).toFixed(2)} (Cheaper)`
+                                          : comparisonArbitrage.priceDiff > 0
+                                            ? `+$${comparisonArbitrage.priceDiff.toFixed(2)} (Higher)`
+                                            : "$0.00 (Same)"}
+                                      </Text>
+                                    </BlockStack>
+                                  </Box>
+
+                                  <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                    <BlockStack gap="050">
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        Hidden Drain Gap
+                                      </Text>
+                                      <Text
+                                        variant="bodyMd"
+                                        fontWeight="bold"
+                                        tone={comparisonArbitrage.hiddenDrainDiff <= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        {comparisonArbitrage.hiddenDrainDiff <= 0
+                                          ? `-$${Math.abs(comparisonArbitrage.hiddenDrainDiff).toFixed(2)} (Lower Drain)`
+                                          : `+$${comparisonArbitrage.hiddenDrainDiff.toFixed(2)} (Higher Drain)`}
+                                      </Text>
+                                    </BlockStack>
+                                  </Box>
+
+                                  <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                    <BlockStack gap="050">
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        True Profit Edge / Unit
+                                      </Text>
+                                      <Text
+                                        variant="bodyMd"
+                                        fontWeight="bold"
+                                        tone={comparisonArbitrage.profitEdge >= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        {comparisonArbitrage.profitEdge >= 0
+                                          ? `+$${comparisonArbitrage.profitEdge.toFixed(2)}`
+                                          : `-$${Math.abs(comparisonArbitrage.profitEdge).toFixed(2)}`}
+                                      </Text>
+                                    </BlockStack>
+                                  </Box>
+
+                                  <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                    <BlockStack gap="050">
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        True Margin Difference
+                                      </Text>
+                                      <Text
+                                        variant="bodyMd"
+                                        fontWeight="bold"
+                                        tone={comparisonArbitrage.marginDiff >= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        {comparisonArbitrage.marginDiff >= 0
+                                          ? `+${comparisonArbitrage.marginDiff.toFixed(1)}%`
+                                          : `${comparisonArbitrage.marginDiff.toFixed(1)}%`}
+                                      </Text>
+                                    </BlockStack>
+                                  </Box>
+                                </InlineGrid>
+
+                                {/* Itemized Hidden Cost Comparison */}
+                                <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                                  <BlockStack gap="150">
+                                    <Text variant="bodyXs" fontWeight="bold" as="p">
+                                      Itemized Hidden Cost Comparison (Your Store vs Rival):
+                                    </Text>
+                                    <InlineStack align="space-between">
+                                      <Text variant="bodyXs" tone="subdued" as="span">Packaging &amp; Handling:</Text>
+                                      <Text variant="bodyXs" fontWeight="semibold" as="span">
+                                        ${((selectedComparisonMerchant?.packagingCost || 0) + (selectedComparisonMerchant?.handlingLabor || 0)).toFixed(2)} vs ${((selectedComparisonCompetitor?.packagingCost || 0) + (selectedComparisonCompetitor?.handlingLabor || 0)).toFixed(2)}
+                                      </Text>
+                                    </InlineStack>
+                                    <InlineStack align="space-between">
+                                      <Text variant="bodyXs" tone="subdued" as="span">Carrier Shipping Gap:</Text>
+                                      <Text variant="bodyXs" fontWeight="semibold" as="span">
+                                        ${Number(selectedComparisonMerchant?.carrierDeficit || 0).toFixed(2)} vs ${Number(selectedComparisonCompetitor?.carrierDeficit || 0).toFixed(2)}
+                                      </Text>
+                                    </InlineStack>
+                                    <InlineStack align="space-between">
+                                      <Text variant="bodyXs" tone="subdued" as="span">Gateway Processing:</Text>
+                                      <Text variant="bodyXs" fontWeight="semibold" as="span">
+                                        ${Number(selectedComparisonMerchant?.gatewayFee || 0).toFixed(2)} vs ${Number(selectedComparisonCompetitor?.gatewayFee || 0).toFixed(2)}
+                                      </Text>
+                                    </InlineStack>
+                                    <InlineStack align="space-between">
+                                      <Text variant="bodyXs" tone="subdued" as="span">Ad CAC &amp; Promo:</Text>
+                                      <Text variant="bodyXs" fontWeight="semibold" as="span">
+                                        ${((selectedComparisonMerchant?.adSpendPerUnit || 0) + (selectedComparisonMerchant?.discountPerUnit || 0)).toFixed(2)} vs ${((selectedComparisonCompetitor?.adSpendPerUnit || 0) + (selectedComparisonCompetitor?.discountPerUnit || 0)).toFixed(2)}
+                                      </Text>
+                                    </InlineStack>
+                                    <InlineStack align="space-between">
+                                      <Text variant="bodyXs" tone="subdued" as="span">Return Amortization:</Text>
+                                      <Text variant="bodyXs" fontWeight="semibold" as="span">
+                                        ${Number(selectedComparisonMerchant?.amortizedReturnLoss || 0).toFixed(2)} vs ${Number(selectedComparisonCompetitor?.amortizedReturnLoss || 0).toFixed(2)}
+                                      </Text>
+                                    </InlineStack>
+                                  </BlockStack>
+                                </Box>
+
+                                {/* AI Strategic Verdict */}
+                                <Box
+                                  background="bg-surface-magic"
+                                  padding="300"
+                                  borderRadius="200"
+                                  borderColor="border-magic"
+                                  borderWidth="025"
+                                >
+                                  <BlockStack gap="100">
+                                    <Text variant="bodyXs" fontWeight="bold" as="p">
+                                      AI Strategic Verdict:
+                                    </Text>
+                                    <Text variant="bodyXs" as="p">
+                                      {comparisonArbitrage.verdict}
+                                    </Text>
+                                  </BlockStack>
+                                </Box>
+
+                                <InlineGrid columns={2} gap="200">
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                      if (selectedComparisonMerchant) {
+                                        handleSelectProduct(selectedComparisonMerchant);
+                                        setSelectedSectionTab(0);
+                                      }
+                                    }}
+                                  >
+                                    Inspect Own SKU
+                                  </Button>
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                      if (selectedComparisonCompetitor) {
+                                        handleSelectCompetitorProduct(selectedComparisonCompetitor);
+                                        setSelectedSectionTab(1);
+                                      }
+                                    }}
+                                  >
+                                    Inspect Rival SKU
+                                  </Button>
+                                </InlineGrid>
+                              </BlockStack>
+                            </Card>
+                          </InlineGrid>
+                        </>
+                      )}
+                    </BlockStack>
+                  </Card>
+                  </div>
+
+                  {/* COMPARISON HIDDEN COST VULNERABILITY MATRIX */}
+                  <Card padding="0">
+                    <Box padding="400">
+                      <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                        <BlockStack gap="100">
+                          <Text variant="headingMd" as="h3">
+                            Comparison Hidden Cost Matrix - Merchant vs Competitor
+                          </Text>
+                          <Text variant="bodySm" tone="subdued" as="p">
+                            Head-to-head hidden operational drain and true net profit comparison across paired store and rival SKUs ({filteredComparisonList.length} pairs).
+                          </Text>
+                        </BlockStack>
+
+                        <Box width={mdUp ? "auto" : "100%"}>
+                          <InlineStack gap="300" wrap>
+                            <Box minWidth={mdUp ? "240px" : "100%"} maxWidth={mdUp ? "240px" : "100%"}>
+                              <TextField
+                                label="Search Comparison or Store"
+                                labelHidden
+                                placeholder="Search product, store, or SKU..."
+                                value={comparisonSearchTerm}
+                                onChange={(val) => setComparisonSearchTerm(val)}
+                                autoComplete="off"
+                              />
+                            </Box>
+                            <Box minWidth={mdUp ? "180px" : "100%"} maxWidth={mdUp ? "180px" : "100%"}>
+                              <Select
+                                label="Risk Filter"
+                                labelHidden
+                                options={[
+                                  { label: "All Vulnerabilities", value: "all" },
+                                  { label: "Critical Leak (>25%)", value: "critical" },
+                                  { label: "Moderate Drain (15-25%)", value: "moderate" },
+                                  { label: "Low Impact (<15%)", value: "low" },
+                                ]}
+                                value={comparisonRiskFilter}
+                                onChange={(val) => setComparisonRiskFilter(val)}
+                              />
+                            </Box>
+                          </InlineStack>
+                        </Box>
+                      </InlineStack>
+                    </Box>
+
+                    {pairedComparisonList.length === 0 ? (
+                      <Box padding="600">
+                        <BlockStack gap="200" inlineAlign="center">
+                          <Text variant="headingSm" tone="subdued" as="h4">
+                            No Paired Comparison Products Found
+                          </Text>
+                          <Text variant="bodySm" tone="subdued" as="p">
+                            Save Merchant and Competitor products in the AI Profit Calculator to compare their hidden cost structures here.
+                          </Text>
+                          <Button variant="primary" url="/app/profit-calculator">
+                            Go to AI Profit Calculator
+                          </Button>
+                        </BlockStack>
+                      </Box>
+                    ) : filteredComparisonList.length === 0 ? (
+                      <Box padding="600">
+                        <Text tone="subdued" alignment="center" as="p">
+                          No paired products match the search filter.
+                        </Text>
+                      </Box>
+                    ) : mdUp ? (
+                      <IndexTable
+                        resourceName={{ singular: "comparison pair", plural: "comparison pairs" }}
+                        itemCount={comparisonPagination.totalItems}
+                        headings={[
+                          { title: "Your Product" },
+                          { title: "Competitor Target" },
+                          { title: "Price Comparison" },
+                          { title: "Hidden Drain (You vs Rival)" },
+                          { title: "Your True Net" },
+                          { title: "Rival True Net" },
+                          { title: "Profit Edge" },
+                          { title: "Status" },
+                          { title: "Action" },
+                        ]}
+                        selectable={false}
+                      >
+                        {comparisonRowMarkup}
+                      </IndexTable>
+                    ) : (
+                      <Box padding="400" paddingBlockStart="0">
+                        <BlockStack gap="300">
+                          {comparisonMobileCardMarkup}
+                        </BlockStack>
+                      </Box>
+                    )}
+                    <ListPagination
+                      page={comparisonPagination.page}
+                      totalPages={comparisonPagination.totalPages}
+                      totalItems={comparisonPagination.totalItems}
+                      onPageChange={comparisonPagination.setPage}
+                    />
+                  </Card>
+                </BlockStack>
+              )}
             </BlockStack>
 
             {/* MODAL 1: STORE-WIDE DEFAULT SETTINGS */}
@@ -3924,61 +5604,61 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="400">
-                  <Text variant="bodySm" tone="subdued" as="p">
-                    Configure baseline store defaults for operational expenses that do not appear in product supplier invoices. These rates apply automatically to both Merchant and Competitor calculation baselines unless overridden per SKU.
-                  </Text>
+                  <BlockStack gap="400">
+                    <Text variant="bodySm" tone="subdued" as="p">
+                      Configure baseline store defaults for operational expenses that do not appear in product supplier invoices. These rates apply automatically to both Merchant and Competitor calculation baselines unless overridden per SKU.
+                    </Text>
 
-                  <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                    <DollarField
-                      label="Default Box & Packaging ($)"
-                      value={settingsForm.defaultPackagingCost}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultPackagingCost: val })}
-                      helpText="Custom box, mailer, tape, packing paper, flyer"
-                      autoComplete="off"
-                    />
-                    <DollarField
-                      label="Default Handling Labor ($)"
-                      value={settingsForm.defaultHandlingLabor}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultHandlingLabor: val })}
-                      helpText="Labor cost to pick, pack, and prepare an order"
-                      autoComplete="off"
-                    />
-                    <DollarField
-                      label="Default Carrier Deficit ($)"
-                      value={settingsForm.defaultCarrierDeficit}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultCarrierDeficit: val })}
-                      helpText="Average carrier fee minus shipping charged"
-                      autoComplete="off"
-                    />
-                    <PercentageRateField
-                      label="Payment Gateway Rate (%)"
-                      value={settingsForm.defaultGatewayRate}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultGatewayRate: val })}
-                      helpText="Percentage charged by payment processor (e.g. 2.9 for 2.9%)"
-                    />
-                    <DollarField
-                      label="Payment Gateway Fixed ($)"
-                      value={settingsForm.defaultGatewayFixed}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultGatewayFixed: val })}
-                      helpText="Per transaction fee (typically $0.30)"
-                      autoComplete="off"
-                    />
-                    <PercentageRateField
-                      label="Default Return Rate (%)"
-                      value={settingsForm.defaultReturnRate}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultReturnRate: val })}
-                      helpText="Store average return rate (e.g. 6 for 6%)"
-                    />
-                    <DollarField
-                      label="Return Processing Cost ($)"
-                      value={settingsForm.defaultReturnProcessingCost}
-                      onChange={(val) => setSettingsForm({ ...settingsForm, defaultReturnProcessingCost: val })}
-                      helpText="Restocking, reverse shipping, inspection fee"
-                      autoComplete="off"
-                    />
-                  </InlineGrid>
-                </BlockStack>
+                    <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                      <DollarField
+                        label="Default Box & Packaging ($)"
+                        value={settingsForm.defaultPackagingCost}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultPackagingCost: val })}
+                        helpText="Custom box, mailer, tape, packing paper, flyer"
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Default Handling Labor ($)"
+                        value={settingsForm.defaultHandlingLabor}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultHandlingLabor: val })}
+                        helpText="Labor cost to pick, pack, and prepare an order"
+                        autoComplete="off"
+                      />
+                      <DollarField
+                        label="Default Carrier Deficit ($)"
+                        value={settingsForm.defaultCarrierDeficit}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultCarrierDeficit: val })}
+                        helpText="Average carrier fee minus shipping charged"
+                        autoComplete="off"
+                      />
+                      <PercentageRateField
+                        label="Payment Gateway Rate (%)"
+                        value={settingsForm.defaultGatewayRate}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultGatewayRate: val })}
+                        helpText="Percentage charged by payment processor (e.g. 2.9 for 2.9%)"
+                      />
+                      <DollarField
+                        label="Payment Gateway Fixed ($)"
+                        value={settingsForm.defaultGatewayFixed}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultGatewayFixed: val })}
+                        helpText="Per transaction fee (typically $0.30)"
+                        autoComplete="off"
+                      />
+                      <PercentageRateField
+                        label="Default Return Rate (%)"
+                        value={settingsForm.defaultReturnRate}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultReturnRate: val })}
+                        helpText="Store average return rate (e.g. 6 for 6%)"
+                      />
+                      <DollarField
+                        label="Return Processing Cost ($)"
+                        value={settingsForm.defaultReturnProcessingCost}
+                        onChange={(val) => setSettingsForm({ ...settingsForm, defaultReturnProcessingCost: val })}
+                        helpText="Restocking, reverse shipping, inspection fee"
+                        autoComplete="off"
+                      />
+                    </InlineGrid>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>
@@ -3999,164 +5679,164 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {modalStep === "collections" ? (
-                  <BlockStack gap="400">
-                    <TextField
-                      label="Search Collections"
-                      value={collectionSearchQuery}
-                      onChange={(val) => setCollectionSearchQuery(val)}
-                      placeholder="Search collection name..."
-                      autoComplete="off"
-                      prefix={<Icon source={SearchIcon} />}
-                    />
-                    <Scrollable shadow>
-                      <BlockStack gap="200">
-                        <Box
-                          padding="200"
-                          borderRadius="200"
-                          background="bg-surface-secondary"
-                          borderWidth="025"
-                          borderColor="border"
-                        >
-                          <Button
-                            variant="tertiary"
-                            fullWidth
-                            textAlign="left"
-                            onClick={() => {
-                              setChosenCollection({ id: "all", title: "All Saved Products" });
-                              setModalStep("products");
-                            }}
-                          >
-                            <InlineStack align="space-between" blockAlign="center">
-                              <Text variant="bodyMd" fontWeight="bold" as="span">
-                                All Saved Products
-                              </Text>
-                              <Badge tone="info">{merchantList.length} saved</Badge>
-                            </InlineStack>
-                          </Button>
-                        </Box>
-
-                        {modalCollectionsPagination.paginatedItems.map((col) => {
-                          const countInSaved = merchantList.filter(
-                            (p) => p.collectionIds && p.collectionIds.includes(col.id)
-                          ).length;
-
-                          return (
-                            <Box
-                              key={col.id}
-                              padding="200"
-                              borderRadius="200"
-                              background="bg-surface"
-                              borderWidth="025"
-                              borderColor="border"
-                            >
-                              <Button
-                                variant="tertiary"
-                                fullWidth
-                                textAlign="left"
-                                onClick={() => {
-                                  setChosenCollection(col);
-                                  setModalStep("products");
-                                }}
-                              >
-                                <InlineStack align="space-between" blockAlign="center">
-                                  <Text variant="bodyMd" as="span">
-                                    {col.title}
-                                  </Text>
-                                  <Badge tone="subdued">{countInSaved} saved</Badge>
-                                </InlineStack>
-                              </Button>
-                            </Box>
-                          );
-                        })}
-                        <ListPagination
-                          page={modalCollectionsPagination.page}
-                          totalPages={modalCollectionsPagination.totalPages}
-                          totalItems={modalCollectionsPagination.totalItems}
-                          onPageChange={modalCollectionsPagination.setPage}
-                        />
-                      </BlockStack>
-                    </Scrollable>
-                  </BlockStack>
-                ) : (
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Button variant="plain" onClick={() => setModalStep("collections")}>
-                        ← Back to Collections
-                      </Button>
-                      <Badge tone="info">{chosenCollection?.title}</Badge>
-                    </InlineStack>
-
-                    <TextField
-                      label="Search Products"
-                      value={productSearchQuery}
-                      onChange={(val) => setProductSearchQuery(val)}
-                      placeholder="Search by product title or SKU..."
-                      autoComplete="off"
-                      prefix={<Icon source={SearchIcon} />}
-                    />
-
-                    <Scrollable shadow>
-                      {filteredModalProducts.length === 0 ? (
-                        <Box padding="400">
-                          <Text tone="subdued" alignment="center" as="p">
-                            No saved products found in this collection.
-                          </Text>
-                        </Box>
-                      ) : (
+                  {modalStep === "collections" ? (
+                    <BlockStack gap="400">
+                      <TextField
+                        label="Search Collections"
+                        value={collectionSearchQuery}
+                        onChange={(val) => setCollectionSearchQuery(val)}
+                        placeholder="Search collection name..."
+                        autoComplete="off"
+                        prefix={<Icon source={SearchIcon} />}
+                      />
+                      <Scrollable shadow>
                         <BlockStack gap="200">
-                          {modalProductsPagination.paginatedItems.map((prod) => (
-                            <Box
-                              key={prod.productId}
-                              padding="200"
-                              borderRadius="200"
-                              background={
-                                selectedProduct?.productId === prod.productId
-                                  ? "bg-surface-selected"
-                                  : "bg-surface"
-                              }
-                              borderWidth="025"
-                              borderColor="border"
+                          <Box
+                            padding="200"
+                            borderRadius="200"
+                            background="bg-surface-secondary"
+                            borderWidth="025"
+                            borderColor="border"
+                          >
+                            <Button
+                              variant="tertiary"
+                              fullWidth
+                              textAlign="left"
+                              onClick={() => {
+                                setChosenCollection({ id: "all", title: "All Saved Products" });
+                                setModalStep("products");
+                              }}
                             >
-                              <Button
-                                variant="tertiary"
-                                fullWidth
-                                textAlign="left"
-                                onClick={() => {
-                                  handleSelectProduct(prod);
-                                  setIsModalOpen(false);
-                                }}
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text variant="bodyMd" fontWeight="bold" as="span">
+                                  All Saved Products
+                                </Text>
+                                <Badge tone="info">{merchantList.length} saved</Badge>
+                              </InlineStack>
+                            </Button>
+                          </Box>
+
+                          {modalCollectionsPagination.paginatedItems.map((col) => {
+                            const countInSaved = merchantList.filter(
+                              (p) => p.collectionIds && p.collectionIds.includes(col.id)
+                            ).length;
+
+                            return (
+                              <Box
+                                key={col.id}
+                                padding="200"
+                                borderRadius="200"
+                                background="bg-surface"
+                                borderWidth="025"
+                                borderColor="border"
                               >
-                                <InlineStack align="space-between" blockAlign="center">
-                                  <InlineStack gap="300" blockAlign="center">
-                                    <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
-                                    <BlockStack gap="050">
-                                      <Text variant="bodyMd" fontWeight="bold" as="span">
-                                        {prod.title}
-                                      </Text>
-                                      <Text variant="bodyXs" tone="subdued" as="span">
-                                        SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | COGS: ${prod.cogs.toFixed(2)}
-                                      </Text>
-                                    </BlockStack>
+                                <Button
+                                  variant="tertiary"
+                                  fullWidth
+                                  textAlign="left"
+                                  onClick={() => {
+                                    setChosenCollection(col);
+                                    setModalStep("products");
+                                  }}
+                                >
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <Text variant="bodyMd" as="span">
+                                      {col.title}
+                                    </Text>
+                                    <Badge tone="subdued">{countInSaved} saved</Badge>
                                   </InlineStack>
-                                  <Badge tone={prod.riskLevel === "low" ? "success" : prod.riskLevel === "moderate" ? "warning" : "critical"}>
-                                    {prod.riskLevel === "critical" ? "CRITICAL" : prod.riskLevel === "moderate" ? "MODERATE" : "HEALTHY"}
-                                  </Badge>
-                                </InlineStack>
-                              </Button>
-                            </Box>
-                          ))}
+                                </Button>
+                              </Box>
+                            );
+                          })}
                           <ListPagination
-                            page={modalProductsPagination.page}
-                            totalPages={modalProductsPagination.totalPages}
-                            totalItems={modalProductsPagination.totalItems}
-                            onPageChange={modalProductsPagination.setPage}
+                            page={modalCollectionsPagination.page}
+                            totalPages={modalCollectionsPagination.totalPages}
+                            totalItems={modalCollectionsPagination.totalItems}
+                            onPageChange={modalCollectionsPagination.setPage}
                           />
                         </BlockStack>
-                      )}
-                    </Scrollable>
-                  </BlockStack>
-                )}
+                      </Scrollable>
+                    </BlockStack>
+                  ) : (
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Button variant="plain" onClick={() => setModalStep("collections")}>
+                          ← Back to Collections
+                        </Button>
+                        <Badge tone="info">{chosenCollection?.title}</Badge>
+                      </InlineStack>
+
+                      <TextField
+                        label="Search Products"
+                        value={productSearchQuery}
+                        onChange={(val) => setProductSearchQuery(val)}
+                        placeholder="Search by product title or SKU..."
+                        autoComplete="off"
+                        prefix={<Icon source={SearchIcon} />}
+                      />
+
+                      <Scrollable shadow>
+                        {filteredModalProducts.length === 0 ? (
+                          <Box padding="400">
+                            <Text tone="subdued" alignment="center" as="p">
+                              No saved products found in this collection.
+                            </Text>
+                          </Box>
+                        ) : (
+                          <BlockStack gap="200">
+                            {modalProductsPagination.paginatedItems.map((prod) => (
+                              <Box
+                                key={prod.productId}
+                                padding="200"
+                                borderRadius="200"
+                                background={
+                                  selectedProduct?.productId === prod.productId
+                                    ? "bg-surface-selected"
+                                    : "bg-surface"
+                                }
+                                borderWidth="025"
+                                borderColor="border"
+                              >
+                                <Button
+                                  variant="tertiary"
+                                  fullWidth
+                                  textAlign="left"
+                                  onClick={() => {
+                                    handleSelectProduct(prod);
+                                    setIsModalOpen(false);
+                                  }}
+                                >
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <InlineStack gap="300" blockAlign="center">
+                                      <Thumbnail size="small" source={prod.imageUrl || ProductIcon} alt={prod.title} />
+                                      <BlockStack gap="050">
+                                        <Text variant="bodyMd" fontWeight="bold" as="span">
+                                          {prod.title}
+                                        </Text>
+                                        <Text variant="bodyXs" tone="subdued" as="span">
+                                          SKU: {prod.sku} | Price: ${prod.salePrice.toFixed(2)} | COGS: ${prod.cogs.toFixed(2)}
+                                        </Text>
+                                      </BlockStack>
+                                    </InlineStack>
+                                    <Badge tone={prod.riskLevel === "low" ? "success" : prod.riskLevel === "moderate" ? "warning" : "critical"}>
+                                      {prod.riskLevel === "critical" ? "CRITICAL" : prod.riskLevel === "moderate" ? "MODERATE" : "HEALTHY"}
+                                    </Badge>
+                                  </InlineStack>
+                                </Button>
+                              </Box>
+                            ))}
+                            <ListPagination
+                              page={modalProductsPagination.page}
+                              totalPages={modalProductsPagination.totalPages}
+                              totalItems={modalProductsPagination.totalItems}
+                              onPageChange={modalProductsPagination.setPage}
+                            />
+                          </BlockStack>
+                        )}
+                      </Scrollable>
+                    </BlockStack>
+                  )}
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4173,79 +5853,79 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="400">
-                  <TextField
-                    label="Search Competitors"
-                    value={compModalSearchQuery}
-                    onChange={(val) => setCompModalSearchQuery(val)}
-                    placeholder="Search by competitor store, title, or SKU..."
-                    autoComplete="off"
-                    prefix={<Icon source={SearchIcon} />}
-                  />
+                  <BlockStack gap="400">
+                    <TextField
+                      label="Search Competitors"
+                      value={compModalSearchQuery}
+                      onChange={(val) => setCompModalSearchQuery(val)}
+                      placeholder="Search by competitor store, title, or SKU..."
+                      autoComplete="off"
+                      prefix={<Icon source={SearchIcon} />}
+                    />
 
-                  <Scrollable shadow>
-                    {filteredModalCompetitors.length === 0 ? (
-                      <Box padding="400">
-                        <Text tone="subdued" alignment="center" as="p">
-                          No competitor products found. Add them under Competitor Store Calculation in the AI Profit Calculator.
-                        </Text>
-                      </Box>
-                    ) : (
-                      <BlockStack gap="200">
-                        {modalCompetitorsPagination.paginatedItems.map((comp) => (
-                          <Box
-                            key={comp.productId}
-                            padding="200"
-                            borderRadius="200"
-                            background={
-                              selectedCompetitorProduct?.productId === comp.productId
-                                ? "bg-surface-selected"
-                                : "bg-surface"
-                            }
-                            borderWidth="025"
-                            borderColor="border"
-                          >
-                            <Button
-                              variant="tertiary"
-                              fullWidth
-                              textAlign="left"
-                              onClick={() => {
-                                handleSelectCompetitorProduct(comp);
-                                setIsCompModalOpen(false);
-                              }}
+                    <Scrollable shadow>
+                      {filteredModalCompetitors.length === 0 ? (
+                        <Box padding="400">
+                          <Text tone="subdued" alignment="center" as="p">
+                            No competitor products found. Add them under Competitor Store Calculation in the AI Profit Calculator.
+                          </Text>
+                        </Box>
+                      ) : (
+                        <BlockStack gap="200">
+                          {modalCompetitorsPagination.paginatedItems.map((comp) => (
+                            <Box
+                              key={comp.productId}
+                              padding="200"
+                              borderRadius="200"
+                              background={
+                                selectedCompetitorProduct?.productId === comp.productId
+                                  ? "bg-surface-selected"
+                                  : "bg-surface"
+                              }
+                              borderWidth="025"
+                              borderColor="border"
                             >
-                              <InlineStack align="space-between" blockAlign="center">
-                                <InlineStack gap="300" blockAlign="center">
-                                  <Thumbnail size="small" source={comp.imageUrl || StoreIcon} alt={comp.title} />
-                                  <BlockStack gap="050">
-                                    <InlineStack gap="150" blockAlign="center">
-                                      <Badge tone="attention">{comp.competitorStore}</Badge>
-                                      <Text variant="bodyMd" fontWeight="bold" as="span">
-                                        {comp.title}
+                              <Button
+                                variant="tertiary"
+                                fullWidth
+                                textAlign="left"
+                                onClick={() => {
+                                  handleSelectCompetitorProduct(comp);
+                                  setIsCompModalOpen(false);
+                                }}
+                              >
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <InlineStack gap="300" blockAlign="center">
+                                    <Thumbnail size="small" source={comp.imageUrl || StoreIcon} alt={comp.title} />
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center">
+                                        <Badge tone="attention">{comp.competitorStore}</Badge>
+                                        <Text variant="bodyMd" fontWeight="bold" as="span">
+                                          {comp.title}
+                                        </Text>
+                                      </InlineStack>
+                                      <Text variant="bodyXs" tone="subdued" as="span">
+                                        Benchmarked: {comp.merchantSku} ({comp.merchantTitle}) | Price: ${comp.salePrice.toFixed(2)} | COGS: ${comp.cogs.toFixed(2)}
                                       </Text>
-                                    </InlineStack>
-                                    <Text variant="bodyXs" tone="subdued" as="span">
-                                      Benchmarked: {comp.merchantSku} ({comp.merchantTitle}) | Price: ${comp.salePrice.toFixed(2)} | COGS: ${comp.cogs.toFixed(2)}
-                                    </Text>
-                                  </BlockStack>
+                                    </BlockStack>
+                                  </InlineStack>
+                                  <Badge tone={comp.riskLevel === "low" ? "success" : comp.riskLevel === "moderate" ? "warning" : "critical"}>
+                                    {comp.riskLevel === "critical" ? "CRITICAL" : comp.riskLevel === "moderate" ? "MODERATE" : "HEALTHY"}
+                                  </Badge>
                                 </InlineStack>
-                                <Badge tone={comp.riskLevel === "low" ? "success" : comp.riskLevel === "moderate" ? "warning" : "critical"}>
-                                  {comp.riskLevel === "critical" ? "CRITICAL" : comp.riskLevel === "moderate" ? "MODERATE" : "HEALTHY"}
-                                </Badge>
-                              </InlineStack>
-                            </Button>
-                          </Box>
-                        ))}
-                        <ListPagination
-                          page={modalCompetitorsPagination.page}
-                          totalPages={modalCompetitorsPagination.totalPages}
-                          totalItems={modalCompetitorsPagination.totalItems}
-                          onPageChange={modalCompetitorsPagination.setPage}
-                        />
-                      </BlockStack>
-                    )}
-                  </Scrollable>
-                </BlockStack>
+                              </Button>
+                            </Box>
+                          ))}
+                          <ListPagination
+                            page={modalCompetitorsPagination.page}
+                            totalPages={modalCompetitorsPagination.totalPages}
+                            totalItems={modalCompetitorsPagination.totalItems}
+                            onPageChange={modalCompetitorsPagination.setPage}
+                          />
+                        </BlockStack>
+                      )}
+                    </Scrollable>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4269,116 +5949,116 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {editMerchantData && editMerchantCalc && (
-                  <BlockStack gap="400">
-                    <Banner
-                      tone={
-                        editMerchantCalc.riskLevel === "critical"
-                          ? "critical"
-                          : editMerchantCalc.riskLevel === "moderate"
-                            ? "warning"
-                            : "success"
-                      }
-                      title={`Status: ${editMerchantCalc.riskLevel.toUpperCase()} - True Net Profit: $${editMerchantCalc.trueNetProfit.toFixed(2)} (${editMerchantCalc.trueMarginPercent}%)`}
-                    >
-                      <Text variant="bodySm" as="p">
-                        Apparent Profit: ${editMerchantCalc.apparentProfit.toFixed(2)} ({editMerchantCalc.apparentMarginPercent}%) | Total Hidden Drain: ${editMerchantCalc.totalHidden.toFixed(2)} ({editMerchantCalc.hiddenRatio}% of price)
-                      </Text>
-                    </Banner>
+                  {editMerchantData && editMerchantCalc && (
+                    <BlockStack gap="400">
+                      <Banner
+                        tone={
+                          editMerchantCalc.riskLevel === "critical"
+                            ? "critical"
+                            : editMerchantCalc.riskLevel === "moderate"
+                              ? "warning"
+                              : "success"
+                        }
+                        title={`Status: ${editMerchantCalc.riskLevel.toUpperCase()} - True Net Profit: $${editMerchantCalc.trueNetProfit.toFixed(2)} (${editMerchantCalc.trueMarginPercent}%)`}
+                      >
+                        <Text variant="bodySm" as="p">
+                          Apparent Profit: ${editMerchantCalc.apparentProfit.toFixed(2)} ({editMerchantCalc.apparentMarginPercent}%) | Total Hidden Drain: ${editMerchantCalc.totalHidden.toFixed(2)} ({editMerchantCalc.hiddenRatio}% of price)
+                        </Text>
+                      </Banner>
 
-                    <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                      <TextField
-                        label="Product Title"
-                        value={editMerchantData.title}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, title: val })}
-                        autoComplete="off"
-                      />
-                      <TextField
-                        label="SKU"
-                        value={editMerchantData.sku}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, sku: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Sale Price ($)"
-                        value={editMerchantData.salePrice}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, salePrice: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="COGS / Supplier Cost ($)"
-                        value={editMerchantData.cogs}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, cogs: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Packaging Material Cost ($)"
-                        value={editMerchantData.packagingCost}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, packagingCost: val })}
-                        helpText="Box, poly mailer, tape, flyers"
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Handling & Fulfillment Labor ($)"
-                        value={editMerchantData.handlingLabor}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, handlingLabor: val })}
-                        helpText="Staff pick, pack, label labor per unit"
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Shipping Gap / Carrier Deficit ($)"
-                        value={editMerchantData.carrierDeficit}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, carrierDeficit: val })}
-                        helpText="Carrier rate minus shipping collected"
-                        autoComplete="off"
-                      />
-                      <PercentageRateField
-                        label="Payment Gateway Rate (%)"
-                        value={editMerchantData.gatewayRate}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, gatewayRate: val })}
-                        helpText="e.g. 2.9 for 2.9%"
-                      />
-                      <DollarField
-                        label="Payment Gateway Fixed ($)"
-                        value={editMerchantData.gatewayFixed}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, gatewayFixed: val })}
-                        helpText="Per transaction fee (typically $0.30)"
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Ad Spend / CAC Per Unit ($)"
-                        value={editMerchantData.adSpendPerUnit}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, adSpendPerUnit: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Discount / Promo Per Unit ($)"
-                        value={editMerchantData.discountPerUnit}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, discountPerUnit: val })}
-                        autoComplete="off"
-                      />
-                      <PercentageRateField
-                        label="Return Rate (%)"
-                        value={editMerchantData.returnRate}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, returnRate: val })}
-                        helpText="e.g. 6 for 6%"
-                      />
-                      <DollarField
-                        label="Return Processing Cost ($)"
-                        value={editMerchantData.returnCost}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, returnCost: val })}
-                        helpText="Restocking, return shipping, inspection"
-                        autoComplete="off"
-                      />
-                      <TextField
-                        label="Operational Notes"
-                        value={editMerchantData.notes}
-                        onChange={(val) => setEditMerchantData({ ...editMerchantData, notes: val })}
-                        autoComplete="off"
-                      />
-                    </InlineGrid>
-                  </BlockStack>
-                )}
+                      <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                        <TextField
+                          label="Product Title"
+                          value={editMerchantData.title}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, title: val })}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="SKU"
+                          value={editMerchantData.sku}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, sku: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Sale Price ($)"
+                          value={editMerchantData.salePrice}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, salePrice: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="COGS / Supplier Cost ($)"
+                          value={editMerchantData.cogs}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, cogs: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Packaging Material Cost ($)"
+                          value={editMerchantData.packagingCost}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, packagingCost: val })}
+                          helpText="Box, poly mailer, tape, flyers"
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Handling & Fulfillment Labor ($)"
+                          value={editMerchantData.handlingLabor}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, handlingLabor: val })}
+                          helpText="Staff pick, pack, label labor per unit"
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Shipping Gap / Carrier Deficit ($)"
+                          value={editMerchantData.carrierDeficit}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, carrierDeficit: val })}
+                          helpText="Carrier rate minus shipping collected"
+                          autoComplete="off"
+                        />
+                        <PercentageRateField
+                          label="Payment Gateway Rate (%)"
+                          value={editMerchantData.gatewayRate}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, gatewayRate: val })}
+                          helpText="e.g. 2.9 for 2.9%"
+                        />
+                        <DollarField
+                          label="Payment Gateway Fixed ($)"
+                          value={editMerchantData.gatewayFixed}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, gatewayFixed: val })}
+                          helpText="Per transaction fee (typically $0.30)"
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Ad Spend / CAC Per Unit ($)"
+                          value={editMerchantData.adSpendPerUnit}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, adSpendPerUnit: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Discount / Promo Per Unit ($)"
+                          value={editMerchantData.discountPerUnit}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, discountPerUnit: val })}
+                          autoComplete="off"
+                        />
+                        <PercentageRateField
+                          label="Return Rate (%)"
+                          value={editMerchantData.returnRate}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, returnRate: val })}
+                          helpText="e.g. 6 for 6%"
+                        />
+                        <DollarField
+                          label="Return Processing Cost ($)"
+                          value={editMerchantData.returnCost}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, returnCost: val })}
+                          helpText="Restocking, return shipping, inspection"
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="Operational Notes"
+                          value={editMerchantData.notes}
+                          onChange={(val) => setEditMerchantData({ ...editMerchantData, notes: val })}
+                          autoComplete="off"
+                        />
+                      </InlineGrid>
+                    </BlockStack>
+                  )}
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4402,16 +6082,16 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="300">
-                  <Banner tone="critical">
-                    <Text variant="bodyMd" as="p">
-                      Are you sure you want to delete the cost profile for <strong>{deleteMerchantItem?.title}</strong> (SKU: {deleteMerchantItem?.sku || "N/A"})?
+                  <BlockStack gap="300">
+                    <Banner tone="critical">
+                      <Text variant="bodyMd" as="p">
+                        Are you sure you want to delete the cost profile for <strong>{deleteMerchantItem?.title}</strong> (SKU: {deleteMerchantItem?.sku || "N/A"})?
+                      </Text>
+                    </Banner>
+                    <Text variant="bodySm" tone="subdued" as="p">
+                      This will remove the product and all associated SKU-level hidden cost overrides from the Hidden Cost Detector.
                     </Text>
-                  </Banner>
-                  <Text variant="bodySm" tone="subdued" as="p">
-                    This will remove the product and all associated SKU-level hidden cost overrides from the Hidden Cost Detector.
-                  </Text>
-                </BlockStack>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4435,111 +6115,111 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {editCompetitorData && editCompetitorCalc && (
-                  <BlockStack gap="400">
-                    <Banner
-                      tone={
-                        editCompetitorCalc.riskLevel === "critical"
-                          ? "critical"
-                          : editCompetitorCalc.riskLevel === "moderate"
-                            ? "warning"
-                            : "success"
-                      }
-                      title={`Status: ${editCompetitorCalc.riskLevel.toUpperCase()} - Competitor True Profit: $${editCompetitorCalc.trueNetProfit.toFixed(2)} (${editCompetitorCalc.trueMarginPercent}%)`}
-                    >
-                      <Text variant="bodySm" as="p">
-                        Apparent Profit: ${editCompetitorCalc.apparentProfit.toFixed(2)} ({editCompetitorCalc.apparentMarginPercent}%) | Total Hidden Drain: ${editCompetitorCalc.totalHidden.toFixed(2)} ({editCompetitorCalc.hiddenRatio}% of price)
-                      </Text>
-                    </Banner>
+                  {editCompetitorData && editCompetitorCalc && (
+                    <BlockStack gap="400">
+                      <Banner
+                        tone={
+                          editCompetitorCalc.riskLevel === "critical"
+                            ? "critical"
+                            : editCompetitorCalc.riskLevel === "moderate"
+                              ? "warning"
+                              : "success"
+                        }
+                        title={`Status: ${editCompetitorCalc.riskLevel.toUpperCase()} - Competitor True Profit: $${editCompetitorCalc.trueNetProfit.toFixed(2)} (${editCompetitorCalc.trueMarginPercent}%)`}
+                      >
+                        <Text variant="bodySm" as="p">
+                          Apparent Profit: ${editCompetitorCalc.apparentProfit.toFixed(2)} ({editCompetitorCalc.apparentMarginPercent}%) | Total Hidden Drain: ${editCompetitorCalc.totalHidden.toFixed(2)} ({editCompetitorCalc.hiddenRatio}% of price)
+                        </Text>
+                      </Banner>
 
-                    <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                      <TextField
-                        label="Competitor Store Name"
-                        value={editCompetitorData.competitorStore}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, competitorStore: val })}
-                        autoComplete="off"
-                      />
-                      <TextField
-                        label="Competitor Product Title"
-                        value={editCompetitorData.title}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, title: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Competitor Sale Price ($)"
-                        value={editCompetitorData.salePrice}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, salePrice: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Estimated COGS ($)"
-                        value={editCompetitorData.cogs}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, cogs: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Packaging Material Cost ($)"
-                        value={editCompetitorData.packagingCost}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, packagingCost: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Handling Labor ($)"
-                        value={editCompetitorData.handlingLabor}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, handlingLabor: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Shipping Gap / Deficit ($)"
-                        value={editCompetitorData.carrierDeficit}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, carrierDeficit: val })}
-                        autoComplete="off"
-                      />
-                      <PercentageRateField
-                        label="Payment Gateway Rate (%)"
-                        value={editCompetitorData.gatewayRate}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, gatewayRate: val })}
-                        helpText="e.g. 2.9 for 2.9%"
-                      />
-                      <DollarField
-                        label="Payment Gateway Fixed ($)"
-                        value={editCompetitorData.gatewayFixed}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, gatewayFixed: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Ad Spend / CAC Per Unit ($)"
-                        value={editCompetitorData.adSpendPerUnit}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, adSpendPerUnit: val })}
-                        autoComplete="off"
-                      />
-                      <DollarField
-                        label="Discount / Promo Per Unit ($)"
-                        value={editCompetitorData.discountPerUnit}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, discountPerUnit: val })}
-                        autoComplete="off"
-                      />
-                      <PercentageRateField
-                        label="Return Rate (%)"
-                        value={editCompetitorData.returnRate}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, returnRate: val })}
-                        helpText="e.g. 6 for 6%"
-                      />
-                      <DollarField
-                        label="Return Processing Cost ($)"
-                        value={editCompetitorData.returnCost}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, returnCost: val })}
-                        autoComplete="off"
-                      />
-                      <TextField
-                        label="Notes"
-                        value={editCompetitorData.notes}
-                        onChange={(val) => setEditCompetitorData({ ...editCompetitorData, notes: val })}
-                        autoComplete="off"
-                      />
-                    </InlineGrid>
-                  </BlockStack>
-                )}
+                      <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                        <TextField
+                          label="Competitor Store Name"
+                          value={editCompetitorData.competitorStore}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, competitorStore: val })}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="Competitor Product Title"
+                          value={editCompetitorData.title}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, title: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Competitor Sale Price ($)"
+                          value={editCompetitorData.salePrice}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, salePrice: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Estimated COGS ($)"
+                          value={editCompetitorData.cogs}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, cogs: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Packaging Material Cost ($)"
+                          value={editCompetitorData.packagingCost}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, packagingCost: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Handling Labor ($)"
+                          value={editCompetitorData.handlingLabor}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, handlingLabor: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Shipping Gap / Deficit ($)"
+                          value={editCompetitorData.carrierDeficit}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, carrierDeficit: val })}
+                          autoComplete="off"
+                        />
+                        <PercentageRateField
+                          label="Payment Gateway Rate (%)"
+                          value={editCompetitorData.gatewayRate}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, gatewayRate: val })}
+                          helpText="e.g. 2.9 for 2.9%"
+                        />
+                        <DollarField
+                          label="Payment Gateway Fixed ($)"
+                          value={editCompetitorData.gatewayFixed}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, gatewayFixed: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Ad Spend / CAC Per Unit ($)"
+                          value={editCompetitorData.adSpendPerUnit}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, adSpendPerUnit: val })}
+                          autoComplete="off"
+                        />
+                        <DollarField
+                          label="Discount / Promo Per Unit ($)"
+                          value={editCompetitorData.discountPerUnit}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, discountPerUnit: val })}
+                          autoComplete="off"
+                        />
+                        <PercentageRateField
+                          label="Return Rate (%)"
+                          value={editCompetitorData.returnRate}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, returnRate: val })}
+                          helpText="e.g. 6 for 6%"
+                        />
+                        <DollarField
+                          label="Return Processing Cost ($)"
+                          value={editCompetitorData.returnCost}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, returnCost: val })}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="Notes"
+                          value={editCompetitorData.notes}
+                          onChange={(val) => setEditCompetitorData({ ...editCompetitorData, notes: val })}
+                          autoComplete="off"
+                        />
+                      </InlineGrid>
+                    </BlockStack>
+                  )}
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4563,16 +6243,16 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="300">
-                  <Banner tone="critical">
-                    <Text variant="bodyMd" as="p">
-                      Are you sure you want to delete the competitor benchmark <strong>{deleteCompetitorItem?.title}</strong> ({deleteCompetitorItem?.competitorStore})?
+                  <BlockStack gap="300">
+                    <Banner tone="critical">
+                      <Text variant="bodyMd" as="p">
+                        Are you sure you want to delete the competitor benchmark <strong>{deleteCompetitorItem?.title}</strong> ({deleteCompetitorItem?.competitorStore})?
+                      </Text>
+                    </Banner>
+                    <Text variant="bodySm" tone="subdued" as="p">
+                      This will remove the competitor comparison and its hidden fee overrides from the Hidden Cost Detector.
                     </Text>
-                  </Banner>
-                  <Text variant="bodySm" tone="subdued" as="p">
-                    This will remove the competitor comparison and its hidden fee overrides from the Hidden Cost Detector.
-                  </Text>
-                </BlockStack>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4591,77 +6271,77 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {viewCalcModalData && (() => {
-                  const { type, item } = viewCalcModalData;
-                  const price = Number(item.salePrice || 0);
-                  const cogs = Number(item.cogs || 0);
-                  const apparentProfit = Number((item.apparentProfit !== undefined ? item.apparentProfit : price - cogs).toFixed(2));
-                  const apparentMargin = Number((item.apparentMarginPercent !== undefined ? item.apparentMarginPercent : price > 0 ? (apparentProfit / price) * 100 : 0).toFixed(1));
-                  const pkgLabor = Number(((item.packagingCost || 0) + (item.handlingLabor || 0)).toFixed(2));
-                  const carrierDeficit = Number(item.carrierDeficit || 0);
-                  const gatewayFee = Number(item.gatewayFee || 0);
-                  const marketingPromo = Number(((item.adSpendPerUnit || 0) + (item.discountPerUnit || 0)).toFixed(2));
-                  const returnLoss = Number(item.amortizedReturnLoss || 0);
-                  const totalHidden = Number((item.totalHiddenCost !== undefined ? item.totalHiddenCost : pkgLabor + carrierDeficit + gatewayFee + marketingPromo + returnLoss).toFixed(2));
-                  const trueProfit = Number((item.trueNetProfit !== undefined ? item.trueNetProfit : apparentProfit - totalHidden).toFixed(2));
-                  const trueMargin = Number((item.trueMarginPercent !== undefined ? item.trueMarginPercent : price > 0 ? (trueProfit / price) * 100 : 0).toFixed(1));
-                  const hiddenRatio = Number((item.hiddenRatio !== undefined ? item.hiddenRatio : price > 0 ? (totalHidden / price) * 100 : 0).toFixed(1));
+                  {viewCalcModalData && (() => {
+                    const { type, item } = viewCalcModalData;
+                    const price = Number(item.salePrice || 0);
+                    const cogs = Number(item.cogs || 0);
+                    const apparentProfit = Number((item.apparentProfit !== undefined ? item.apparentProfit : price - cogs).toFixed(2));
+                    const apparentMargin = Number((item.apparentMarginPercent !== undefined ? item.apparentMarginPercent : price > 0 ? (apparentProfit / price) * 100 : 0).toFixed(1));
+                    const pkgLabor = Number(((item.packagingCost || 0) + (item.handlingLabor || 0)).toFixed(2));
+                    const carrierDeficit = Number(item.carrierDeficit || 0);
+                    const gatewayFee = Number(item.gatewayFee || 0);
+                    const marketingPromo = Number(((item.adSpendPerUnit || 0) + (item.discountPerUnit || 0)).toFixed(2));
+                    const returnLoss = Number(item.amortizedReturnLoss || 0);
+                    const totalHidden = Number((item.totalHiddenCost !== undefined ? item.totalHiddenCost : pkgLabor + carrierDeficit + gatewayFee + marketingPromo + returnLoss).toFixed(2));
+                    const trueProfit = Number((item.trueNetProfit !== undefined ? item.trueNetProfit : apparentProfit - totalHidden).toFixed(2));
+                    const trueMargin = Number((item.trueMarginPercent !== undefined ? item.trueMarginPercent : price > 0 ? (trueProfit / price) * 100 : 0).toFixed(1));
+                    const hiddenRatio = Number((item.hiddenRatio !== undefined ? item.hiddenRatio : price > 0 ? (totalHidden / price) * 100 : 0).toFixed(1));
 
-                  return (
-                    <BlockStack gap="400">
-                      <InlineStack gap="300" blockAlign="center">
-                        <Thumbnail size="small" source={item.imageUrl || ProductIcon} alt={item.title} />
-                        <BlockStack gap="050">
-                          <Text variant="bodyMd" fontWeight="bold">{item.title}</Text>
-                          <Text variant="bodyXs" tone="subdued">
-                            SKU: {item.sku || "N/A"} • {type === "competitor" ? item.competitorStore || "Competitor Store" : "Merchant Own Store"}
-                          </Text>
-                        </BlockStack>
-                      </InlineStack>
+                    return (
+                      <BlockStack gap="400">
+                        <InlineStack gap="300" blockAlign="center">
+                          <Thumbnail size="small" source={item.imageUrl || ProductIcon} alt={item.title} />
+                          <BlockStack gap="050">
+                            <Text variant="bodyMd" fontWeight="bold">{item.title}</Text>
+                            <Text variant="bodyXs" tone="subdued">
+                              SKU: {item.sku || "N/A"} • {type === "competitor" ? item.competitorStore || "Competitor Store" : "Merchant Own Store"}
+                            </Text>
+                          </BlockStack>
+                        </InlineStack>
 
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <BlockStack gap="200">
-                          <Text variant="bodySm" fontWeight="bold">Step-by-Step Hidden Cost Calculation</Text>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm">1. Selling Price</Text>
-                            <Text variant="bodySm" fontWeight="semibold">${price.toFixed(2)}</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" tone="subdued">2. AI Profit Calculator Deductions (COGS, Ship, Fee, Ads, Ret)</Text>
-                            <Text variant="bodySm" tone="subdued">-${(price - apparentProfit).toFixed(2)}</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" fontWeight="semibold">AI Profit Calculator Net Profit (Starting Point)</Text>
-                            <Text variant="bodySm" fontWeight="semibold">${apparentProfit.toFixed(2)} ({apparentMargin}%)</Text>
-                          </InlineStack>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" tone="subdued">3. Hidden Packaging &amp; Fulfillment Labor</Text>
-                            <Text variant="bodySm" tone="critical">-${pkgLabor.toFixed(2)}</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" tone="subdued">4. Extra Carrier / Shipping Deficit</Text>
-                            <Text variant="bodySm" tone="critical">-${carrierDeficit.toFixed(2)}</Text>
-                          </InlineStack>
-                          <Divider />
-                          <InlineStack align="space-between">
-                            <Text variant="bodySm" fontWeight="semibold" tone="caution">Total Hidden Drain</Text>
-                            <Text variant="bodySm" fontWeight="semibold" tone="caution">-${totalHidden.toFixed(2)} ({hiddenRatio}% of price)</Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text variant="bodyMd" fontWeight="bold" tone={trueProfit > 0 ? "success" : "critical"}>
-                              True Net Profit (${apparentProfit.toFixed(2)} − ${totalHidden.toFixed(2)})
-                            </Text>
-                            <Text variant="bodyMd" fontWeight="bold" tone={trueProfit > 0 ? "success" : "critical"}>
-                              ${trueProfit.toFixed(2)} ({trueMargin}%)
-                            </Text>
-                          </InlineStack>
-                        </BlockStack>
-                      </Box>
-                    </BlockStack>
-                  );
-                })()}
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <BlockStack gap="200">
+                            <Text variant="bodySm" fontWeight="bold">Step-by-Step Hidden Cost Calculation</Text>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm">1. Selling Price</Text>
+                              <Text variant="bodySm" fontWeight="semibold">${price.toFixed(2)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" tone="subdued">2. AI Profit Calculator Deductions (COGS, Ship, Fee, Ads, Ret)</Text>
+                              <Text variant="bodySm" tone="subdued">-${(price - apparentProfit).toFixed(2)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" fontWeight="semibold">AI Profit Calculator Net Profit (Starting Point)</Text>
+                              <Text variant="bodySm" fontWeight="semibold">${apparentProfit.toFixed(2)} ({apparentMargin}%)</Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" tone="subdued">3. Hidden Packaging &amp; Fulfillment Labor</Text>
+                              <Text variant="bodySm" tone="critical">-${pkgLabor.toFixed(2)}</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" tone="subdued">4. Extra Carrier / Shipping Deficit</Text>
+                              <Text variant="bodySm" tone="critical">-${carrierDeficit.toFixed(2)}</Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between">
+                              <Text variant="bodySm" fontWeight="semibold" tone="caution">Total Hidden Drain</Text>
+                              <Text variant="bodySm" fontWeight="semibold" tone="caution">-${totalHidden.toFixed(2)} ({hiddenRatio}% of price)</Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text variant="bodyMd" fontWeight="bold" tone={trueProfit > 0 ? "success" : "critical"}>
+                                True Net Profit (${apparentProfit.toFixed(2)} − ${totalHidden.toFixed(2)})
+                              </Text>
+                              <Text variant="bodyMd" fontWeight="bold" tone={trueProfit > 0 ? "success" : "critical"}>
+                                ${trueProfit.toFixed(2)} ({trueMargin}%)
+                              </Text>
+                            </InlineStack>
+                          </BlockStack>
+                        </Box>
+                      </BlockStack>
+                    );
+                  })()}
                 </Box>
               </Modal.Section>
             </Modal>
@@ -4685,362 +6365,764 @@ export default function HiddenCostDetector() {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                {(() => {
-                  const isComp = timingOverviewModal.section === "competitor";
-                  const activeRange = isComp ? competitorTimingRange : merchantTimingRange;
-                  const setActiveRange = (val) => handleTimingRangeChange(isComp ? "competitor" : "merchant", val);
-                  const rangeOpt = TIMING_DURATION_OPTIONS.find((o) => o.value === activeRange) || TIMING_DURATION_OPTIONS[2];
-                  const targetProd = isComp
-                    ? competitorList.find((p) => p.productId === selectedCompetitorProduct?.productId) || selectedCompetitorProduct
-                    : merchantList.find((p) => p.productId === selectedProduct?.productId) || selectedProduct;
+                  {(() => {
+                    const isComp = timingOverviewModal.section === "competitor";
+                    const activeRange = isComp ? competitorTimingRange : merchantTimingRange;
+                    const setActiveRange = (val) => handleTimingRangeChange(isComp ? "competitor" : "merchant", val);
+                    const rangeOpt = TIMING_DURATION_OPTIONS.find((o) => o.value === activeRange) || TIMING_DURATION_OPTIONS[2];
+                    const targetProd = isComp
+                      ? competitorList.find((p) => p.productId === selectedCompetitorProduct?.productId) || selectedCompetitorProduct
+                      : merchantList.find((p) => p.productId === selectedProduct?.productId) || selectedProduct;
 
-                  let rawHistory = isComp
-                    ? targetProd?.competitorSavedHistory || []
-                    : targetProd?.merchantSavedHistory || [];
+                    let rawHistory = isComp
+                      ? targetProd?.competitorSavedHistory || []
+                      : targetProd?.merchantSavedHistory || [];
 
-                  if (rawHistory.length === 0 && targetProd?.productId) {
-                    const fallbackSavedAt = isComp
-                      ? targetProd.competitorLastSavedAt
-                      : targetProd.merchantLastSavedAt;
-                    if (fallbackSavedAt && Number(targetProd.salePrice || 0) > 0) {
-                      const fallbackProfit = Math.max(0, Number(targetProd.trueNetProfit ?? targetProd.apparentProfit ?? 0));
-                      const fallbackMargin = Math.max(0, Number(targetProd.trueMarginPercent ?? targetProd.apparentMarginPercent ?? 0));
-                      rawHistory = [
-                        {
-                          savedAt: fallbackSavedAt,
-                          salePrice: Number(targetProd.salePrice || 0),
-                          totalDeductions: Number((Number(targetProd.salePrice || 0) - fallbackProfit).toFixed(2)),
-                          netProfit: fallbackProfit,
-                          netMarginPercent: fallbackMargin,
-                          status: fallbackProfit <= 0 ? "losing" : fallbackMargin < 15 ? "warning" : "healthy",
-                        },
-                      ];
+                    if (rawHistory.length === 0 && targetProd?.productId) {
+                      const fallbackSavedAt = isComp
+                        ? targetProd.competitorLastSavedAt
+                        : targetProd.merchantLastSavedAt;
+                      if (fallbackSavedAt && Number(targetProd.salePrice || 0) > 0) {
+                        const fallbackProfit = Math.max(0, Number(targetProd.trueNetProfit ?? targetProd.apparentProfit ?? 0));
+                        const fallbackMargin = Math.max(0, Number(targetProd.trueMarginPercent ?? targetProd.apparentMarginPercent ?? 0));
+                        rawHistory = [
+                          {
+                            savedAt: fallbackSavedAt,
+                            salePrice: Number(targetProd.salePrice || 0),
+                            totalDeductions: Number((Number(targetProd.salePrice || 0) - fallbackProfit).toFixed(2)),
+                            netProfit: fallbackProfit,
+                            netMarginPercent: fallbackMargin,
+                            status: fallbackProfit <= 0 ? "losing" : fallbackMargin < 15 ? "warning" : "healthy",
+                          },
+                        ];
+                      }
                     }
-                  }
 
-                  const cutoffMs = rangeOpt.ms > 0 ? nowMs - rangeOpt.ms : 0;
-                  const filteredHistory = rawHistory
-                    .filter((entry) => {
-                      if (cutoffMs <= 0 || !entry.savedAt) return true;
-                      const ts = new Date(entry.savedAt).getTime();
-                      return Number.isNaN(ts) || ts >= cutoffMs;
-                    })
-                    .slice()
-                    .sort((a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime());
+                    const cutoffMs = rangeOpt.ms > 0 ? nowMs - rangeOpt.ms : 0;
+                    const filteredHistory = rawHistory
+                      .filter((entry) => {
+                        if (cutoffMs <= 0 || !entry.savedAt) return true;
+                        const ts = new Date(entry.savedAt).getTime();
+                        return Number.isNaN(ts) || ts >= cutoffMs;
+                      })
+                      .slice()
+                      .sort((a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime());
 
-                  const count = filteredHistory.length;
-                  const avgProfit =
-                    count > 0
-                      ? filteredHistory.reduce((s, r) => s + Math.max(0, Number(r.netProfit || 0)), 0) / count
-                      : 0;
-                  const avgMargin =
-                    count > 0
-                      ? filteredHistory.reduce((s, r) => s + Math.max(0, Number(r.netMarginPercent || 0)), 0) / count
-                      : 0;
-                  const latest = filteredHistory[0];
-                  const earliest = filteredHistory[count - 1];
-                  const profitDelta =
-                    count >= 2
-                      ? Math.max(0, Number(latest.netProfit || 0)) - Math.max(0, Number(earliest.netProfit || 0))
-                      : 0;
-                  const marginDelta =
-                    count >= 2
-                      ? Math.max(0, Number(latest.netMarginPercent || 0)) - Math.max(0, Number(earliest.netMarginPercent || 0))
-                      : 0;
+                    const count = filteredHistory.length;
+                    const avgProfit =
+                      count > 0
+                        ? filteredHistory.reduce((s, r) => s + Math.max(0, Number(r.netProfit || 0)), 0) / count
+                        : 0;
+                    const avgMargin =
+                      count > 0
+                        ? filteredHistory.reduce((s, r) => s + Math.max(0, Number(r.netMarginPercent || 0)), 0) / count
+                        : 0;
+                    const latest = filteredHistory[0];
+                    const earliest = filteredHistory[count - 1];
+                    const profitDelta =
+                      count >= 2
+                        ? Math.max(0, Number(latest.netProfit || 0)) - Math.max(0, Number(earliest.netProfit || 0))
+                        : 0;
+                    const marginDelta =
+                      count >= 2
+                        ? Math.max(0, Number(latest.netMarginPercent || 0)) - Math.max(0, Number(earliest.netMarginPercent || 0))
+                        : 0;
 
-                  const timingSessions = (
-                    isComp
-                      ? targetProd?.competitorTimingSessions || []
-                      : targetProd?.merchantTimingSessions || []
-                  )
-                    .slice()
-                    .sort((a, b) => new Date(b.endTime).getTime() - new Date(a.endTime).getTime());
-                  const latestSession = timingOverviewModal.session || timingSessions[0] || null;
+                    const timingSessions = (
+                      isComp
+                        ? targetProd?.competitorTimingSessions || []
+                        : targetProd?.merchantTimingSessions || []
+                    )
+                      .slice()
+                      .sort((a, b) => new Date(b.endTime).getTime() - new Date(a.endTime).getTime());
+                    const latestSession = timingOverviewModal.session || timingSessions[0] || null;
+
+                    return (
+                      <BlockStack gap="400">
+                        {latestSession && (
+                          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" wrap>
+                                <Text variant="headingXs" as="h5">
+                                  Latest Completed Timing Session (Start → End)
+                                </Text>
+                                <Badge tone="info">{`Duration: ${formatDuration(latestSession.durationMs)}`}</Badge>
+                              </InlineStack>
+                              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">Start Time (Profile Saved)</Text>
+                                  <Text variant="bodySm" fontWeight="semibold" as="p">
+                                    {formatSavedDateTime(latestSession.startTime)}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Profit: ${Number(latestSession.startProfit || 0).toFixed(2)} ({Number(latestSession.startMargin || 0).toFixed(1)}%)
+                                  </Text>
+                                  {!isComp && (
+                                    <Text variant="bodyXs" as="p">
+                                      Total Profit:{" "}
+                                      {(() => {
+                                        const fallbackStock = latestSession.startStockOnHand ?? targetProd?.stockOnHand;
+                                        const val = latestSession.startTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(latestSession.startProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
+                                        return val === null || val === undefined
+                                          ? "Unavailable"
+                                          : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                                      })()}
+                                      {" • "}Stock: {latestSession.startStockOnHand ?? targetProd?.stockOnHand ?? "Unavailable"}
+                                      {(latestSession.startStockOnHand ?? targetProd?.stockOnHand) !== null && (latestSession.startStockOnHand ?? targetProd?.stockOnHand) !== undefined ? " units" : ""}
+                                    </Text>
+                                  )}
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">End Time (Marked Over)</Text>
+                                  <Text variant="bodySm" fontWeight="semibold" as="p">
+                                    {formatSavedDateTime(latestSession.endTime)}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Profit: ${Number(latestSession.endProfit || 0).toFixed(2)} ({Number(latestSession.endMargin || 0).toFixed(1)}%)
+                                  </Text>
+                                  {!isComp && (
+                                    <Text variant="bodyXs" as="p">
+                                      Total Profit:{" "}
+                                      {(() => {
+                                        const fallbackStock = latestSession.endStockOnHand ?? targetProd?.stockOnHand;
+                                        const val = latestSession.endTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(latestSession.endProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
+                                        return val === null || val === undefined
+                                          ? "Unavailable"
+                                          : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                                      })()}
+                                      {" • "}Stock: {latestSession.endStockOnHand ?? targetProd?.stockOnHand ?? "Unavailable"}
+                                      {(latestSession.endStockOnHand ?? targetProd?.stockOnHand) !== null && (latestSession.endStockOnHand ?? targetProd?.stockOnHand) !== undefined ? " units" : ""}
+                                    </Text>
+                                  )}
+                                </BlockStack>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">Profit &amp; Margin Change</Text>
+                                  {(() => {
+                                    const pDiff = Number(latestSession.endProfit || 0) - Number(latestSession.startProfit || 0);
+                                    const mDiff = Number(latestSession.endMargin || 0) - Number(latestSession.startMargin || 0);
+                                    return (
+                                      <Text
+                                        variant="bodyMd"
+                                        fontWeight="bold"
+                                        tone={pDiff >= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        {pDiff >= 0 ? `+$${pDiff.toFixed(2)}` : `-$${Math.abs(pDiff).toFixed(2)}`} (
+                                        {mDiff >= 0 ? `+${mDiff.toFixed(1)}%` : `${mDiff.toFixed(1)}%`})
+                                      </Text>
+                                    );
+                                  })()}
+                                  {!isComp &&
+                                    latestSession.startTotalProfit !== null &&
+                                    latestSession.startTotalProfit !== undefined &&
+                                    latestSession.endTotalProfit !== null &&
+                                    latestSession.endTotalProfit !== undefined && (
+                                      <Text
+                                        variant="bodySm"
+                                        fontWeight="semibold"
+                                        tone={latestSession.endTotalProfit - latestSession.startTotalProfit >= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        Total Profit Change:{" "}
+                                        {latestSession.endTotalProfit - latestSession.startTotalProfit >= 0 ? "+" : "-"}$
+                                        {Math.abs(latestSession.endTotalProfit - latestSession.startTotalProfit).toFixed(2)}
+                                      </Text>
+                                    )}
+                                </BlockStack>
+                              </InlineGrid>
+                            </BlockStack>
+                          </Box>
+                        )}
+
+                        <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                          <BlockStack gap="050">
+                            <Text variant="headingSm" as="h4">
+                              {targetProd?.title || "Selected Product"}
+                            </Text>
+                            <Text variant="bodyXs" tone="subdued" as="p">
+                              Showing saved {isComp ? "competitor" : "merchant"} profit &amp; margin snapshots from AI Profit Calculator for:{" "}
+                              <strong>{rangeOpt.label}</strong>
+                            </Text>
+                          </BlockStack>
+                          <Box minWidth="180px">
+                            <Select
+                              label="Time Duration"
+                              labelHidden
+                              options={TIMING_DURATION_OPTIONS.map((o) => ({ label: o.label, value: o.value }))}
+                              value={activeRange}
+                              onChange={setActiveRange}
+                            />
+                          </Box>
+                        </InlineStack>
+
+                        <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
+                          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued" as="p">Saved Snapshots</Text>
+                              <Text variant="headingMd" fontWeight="bold" as="p">{count}</Text>
+                            </BlockStack>
+                          </Box>
+                          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued" as="p">Avg Net Profit</Text>
+                              <Text variant="headingMd" fontWeight="bold" as="p">${avgProfit.toFixed(2)}</Text>
+                            </BlockStack>
+                          </Box>
+                          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued" as="p">Avg Net Margin</Text>
+                              <Text variant="headingMd" fontWeight="bold" as="p">{avgMargin.toFixed(1)}%</Text>
+                            </BlockStack>
+                          </Box>
+                          <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                            <BlockStack gap="050">
+                              <Text variant="bodyXs" tone="subdued" as="p">Period Change</Text>
+                              <Text
+                                variant="headingMd"
+                                fontWeight="bold"
+                                tone={profitDelta >= 0 ? "success" : "critical"}
+                                as="p"
+                              >
+                                {profitDelta >= 0 ? `+$${profitDelta.toFixed(2)}` : `-$${Math.abs(profitDelta).toFixed(2)}`} (
+                                {marginDelta >= 0 ? `+${marginDelta.toFixed(1)}%` : `${marginDelta.toFixed(1)}%`})
+                              </Text>
+                            </BlockStack>
+                          </Box>
+                        </InlineGrid>
+
+                        {filteredHistory.length === 0 ? (
+                          <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                            <Text variant="bodySm" tone="subdued" as="p" alignment="center">
+                              No saved snapshots recorded in this time duration yet. Save this product profile in AI Profit Calculator to track profit and margin over time.
+                            </Text>
+                          </Box>
+                        ) : (
+                          <>
+                            {mdUp && (
+                              <IndexTable
+                                resourceName={{ singular: "snapshot", plural: "snapshots" }}
+                                itemCount={filteredHistory.length}
+                                selectable={false}
+                                headings={[
+                                  { title: "Saved Date & Time" },
+                                  { title: "Selling Price" },
+                                  { title: "Total Costs" },
+                                  { title: "Net Profit" },
+                                  { title: "Net Margin %" },
+                                  { title: "Status" },
+                                ]}
+                              >
+                                {filteredHistory.map((row, idx) => (
+                                  <IndexTable.Row id={`${idx}-${row.savedAt}`} key={`${idx}-${row.savedAt}`} position={idx}>
+                                    <IndexTable.Cell>{formatSavedDateTime(row.savedAt)}</IndexTable.Cell>
+                                    <IndexTable.Cell>${Number(row.salePrice || 0).toFixed(2)}</IndexTable.Cell>
+                                    <IndexTable.Cell>${Number(row.totalDeductions || 0).toFixed(2)}</IndexTable.Cell>
+                                    <IndexTable.Cell>
+                                      <Text as="span" fontWeight="semibold">
+                                        ${Math.max(0, Number(row.netProfit || 0)).toFixed(2)}
+                                      </Text>
+                                    </IndexTable.Cell>
+                                    <IndexTable.Cell>{Math.max(0, Number(row.netMarginPercent || 0)).toFixed(1)}%</IndexTable.Cell>
+                                    <IndexTable.Cell>
+                                      <Badge
+                                        tone={
+                                          row.status === "healthy"
+                                            ? "success"
+                                            : row.status === "warning"
+                                              ? "warning"
+                                              : "critical"
+                                        }
+                                      >
+                                        {String(row.status || "healthy").toUpperCase()}
+                                      </Badge>
+                                    </IndexTable.Cell>
+                                  </IndexTable.Row>
+                                ))}
+                              </IndexTable>
+                            )}
+                            <TimingSnapshotCards
+                              snapshots={filteredHistory}
+                              formatSavedDateTime={formatSavedDateTime}
+                            />
+                          </>
+                        )}
+
+                        {timingSessions.length > 0 && (
+                          <>
+                            {mdUp && (
+                              <BlockStack gap="200">
+                                <Text variant="headingXs" as="h5">
+                                  Completed Start → End Timing Sessions ({timingSessions.length})
+                                </Text>
+                                <IndexTable
+                                  resourceName={{ singular: "session", plural: "sessions" }}
+                                  itemCount={timingSessions.length}
+                                  selectable={false}
+                                  headings={[
+                                    { title: "Start Time" },
+                                    { title: "End Time" },
+                                    { title: "Duration" },
+                                    { title: "Start Profit / Margin" },
+                                    { title: "End Profit / Margin" },
+                                    ...(!isComp
+                                      ? [
+                                        { title: "Start Total Profit / Stock" },
+                                        { title: "End Total Profit / Stock" },
+                                      ]
+                                      : []),
+                                  ]}
+                                >
+                                  {timingSessions.map((sess, idx) => (
+                                    <IndexTable.Row id={`sess-${idx}-${sess.endTime}`} key={`sess-${idx}-${sess.endTime}`} position={idx}>
+                                      <IndexTable.Cell>{formatSavedDateTime(sess.startTime)}</IndexTable.Cell>
+                                      <IndexTable.Cell>{formatSavedDateTime(sess.endTime)}</IndexTable.Cell>
+                                      <IndexTable.Cell>{formatDuration(sess.durationMs)}</IndexTable.Cell>
+                                      <IndexTable.Cell>
+                                        ${Number(sess.startProfit || 0).toFixed(2)} ({Number(sess.startMargin || 0).toFixed(1)}%)
+                                      </IndexTable.Cell>
+                                      <IndexTable.Cell>
+                                        ${Number(sess.endProfit || 0).toFixed(2)} ({Number(sess.endMargin || 0).toFixed(1)}%)
+                                      </IndexTable.Cell>
+                                      {!isComp && (
+                                        <IndexTable.Cell>
+                                          {(() => {
+                                            const fallbackStock = sess.startStockOnHand ?? targetProd?.stockOnHand;
+                                            const val = sess.startTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(sess.startProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
+                                            return val === null || val === undefined
+                                              ? "Unavailable"
+                                              : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${Number(fallbackStock || 0).toLocaleString()} units`;
+                                          })()}
+                                        </IndexTable.Cell>
+                                      )}
+                                      {!isComp && (
+                                        <IndexTable.Cell>
+                                          {(() => {
+                                            const fallbackStock = sess.endStockOnHand ?? targetProd?.stockOnHand;
+                                            const val = sess.endTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(sess.endProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
+                                            return val === null || val === undefined
+                                              ? "Unavailable"
+                                              : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${Number(fallbackStock || 0).toLocaleString()} units`;
+                                          })()}
+                                        </IndexTable.Cell>
+                                      )}
+                                    </IndexTable.Row>
+                                  ))}
+                                </IndexTable>
+                              </BlockStack>
+                            )}
+                            <TimingSessionCards
+                              sessions={timingSessions}
+                              formatSavedDateTime={formatSavedDateTime}
+                              formatDuration={formatDuration}
+                            />
+                          </>
+                        )}
+                      </BlockStack>
+                    );
+                  })()}
+                </Box>
+              </Modal.Section>
+            </Modal>
+
+            {/* MODAL: SET PRODUCT COSTS & HIDDEN COSTS FOR REAL-TIME ORDER ITEM */}
+            <Modal
+              open={Boolean(rtCostModalItem)}
+              onClose={() => setRtCostModalItem(null)}
+              title={`Set Costs & Hidden Costs — ${rtCostModalItem?.title || ""}`}
+              primaryAction={{
+                content: "Save Costs & Audit",
+                icon: SaveIcon,
+                onAction: handleSaveRtProductCosts,
+              }}
+              secondaryActions={[
+                {
+                  content: "Open in AI Profit Calculator",
+                  icon: ArrowRightIcon,
+                  onClick: () => {
+                    setRtCostModalItem(null);
+                    navigate("/app/profit-calculator");
+                  },
+                },
+                {
+                  content: "Cancel",
+                  onAction: () => setRtCostModalItem(null),
+                },
+              ]}
+            >
+              <Modal.Section>
+                <BlockStack gap="400">
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Set the COGS and hidden operational costs for <strong>{rtCostModalItem?.title}</strong>
+                    {rtCostModalItem?.sku ? ` (SKU: ${rtCostModalItem.sku})` : ""} so real-time synced orders compute true net profit and hidden drain.
+                  </Text>
+                  <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                    <DollarField
+                      label="Sale Price ($)"
+                      value={rtCostForm.salePrice}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, salePrice: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Product Cost / COGS ($)"
+                      value={rtCostForm.cogs}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, cogs: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Base Shipping Cost ($)"
+                      value={rtCostForm.shippingCost}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, shippingCost: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Carrier Shipping Deficit ($)"
+                      value={rtCostForm.carrierDeficit}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, carrierDeficit: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Box & Packaging ($)"
+                      value={rtCostForm.packagingCost}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, packagingCost: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Handling / Packing Labor ($)"
+                      value={rtCostForm.handlingLabor}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, handlingLabor: val }))}
+                      autoComplete="off"
+                    />
+                    <PercentageRateField
+                      label="Payment Gateway Rate (%)"
+                      value={rtCostForm.gatewayRate}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, gatewayRate: val }))}
+                    />
+                    <DollarField
+                      label="Payment Fixed Fee ($)"
+                      value={rtCostForm.gatewayFixed}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, gatewayFixed: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Ad Spend / CAC ($)"
+                      value={rtCostForm.adSpendPerUnit}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, adSpendPerUnit: val }))}
+                      autoComplete="off"
+                    />
+                    <DollarField
+                      label="Discount / Promo ($)"
+                      value={rtCostForm.discountPerUnit}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, discountPerUnit: val }))}
+                      autoComplete="off"
+                    />
+                    <PercentageRateField
+                      label="Return Rate (%)"
+                      value={rtCostForm.returnRate}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, returnRate: val }))}
+                    />
+                    <DollarField
+                      label="Return Processing Cost ($)"
+                      value={rtCostForm.returnCost}
+                      onChange={(val) => setRtCostForm((prev) => ({ ...prev, returnCost: val }))}
+                      autoComplete="off"
+                    />
+                  </InlineGrid>
+                </BlockStack>
+              </Modal.Section>
+            </Modal>
+
+            {/* MODAL: REAL-TIME PRODUCT DAY-WISE, MONTH-WISE, YEAR-WISE HIDDEN COST & PROFIT BREAKDOWN */}
+            <Modal
+              open={Boolean(rtDetailProduct)}
+              onClose={() => setRtDetailProduct(null)}
+              title={rtDetailProduct ? `${rtDetailProduct.title} — Hidden Cost, Profit & Margin Breakdown` : "Product Profit Breakdown"}
+              size="large"
+              secondaryActions={[
+                {
+                  content: "Close",
+                  onAction: () => setRtDetailProduct(null),
+                },
+              ]}
+            >
+              <Modal.Section>
+                {isLoadingRtHistory ? (
+                  <Box padding="600">
+                    <Text as="p" alignment="center" tone="subdued">
+                      Loading day-to-day, month-wise, and year-wise hidden cost &amp; profit breakdown...
+                    </Text>
+                  </Box>
+                ) : productHistoryFetcher.data?.intent === "product_order_history" && !productHistoryFetcher.data?.ok ? (
+                  <Banner tone="critical">
+                    {productHistoryFetcher.data?.error || "Unable to load product profit history."}
+                  </Banner>
+                ) : rtHistoryData ? (() => {
+                  const defaultPkg = parseFloat(settingsForm.defaultPackagingCost || "1.80") || 0;
+                  const defaultLabor = parseFloat(settingsForm.defaultHandlingLabor || "1.20") || 0;
+                  const defaultDeficit = parseFloat(settingsForm.defaultCarrierDeficit || "0") || 0;
+                  const mp = rtDetailProduct?.matchedProfile;
+                  const pkgLaborPerUnit = mp ? (Number(mp.packagingCost || 0) + Number(mp.handlingLabor || 0)) : (defaultPkg + defaultLabor);
+                  const deficitPerUnit = mp ? Number(mp.carrierDeficit || 0) : defaultDeficit;
+                  const extraHiddenPerUnit = pkgLaborPerUnit + deficitPerUnit;
+
+                  const sumUnits = Number(rtHistoryData.summary.unitsSold || 0);
+                  const sumNetSales = Number(rtHistoryData.summary.netSales || 0);
+                  const sumExtraPkgLabor = pkgLaborPerUnit * sumUnits;
+                  const sumExtraDeficit = deficitPerUnit * sumUnits;
+                  const sumExtraHidden = extraHiddenPerUnit * sumUnits;
+                  const sumTotalCost = Number(rtHistoryData.summary.totalCost || 0) + sumExtraHidden;
+                  const sumTrueProfit = Number(rtHistoryData.summary.netProfit || 0) - sumExtraHidden;
+                  const sumTrueMargin = sumNetSales > 0 ? Number(((sumTrueProfit / sumNetSales) * 100).toFixed(1)) : 0;
+                  const hasProfile = Boolean(rtDetailProduct?.hasCostProfile || mp);
+
+                  const rowsRaw =
+                    rtHistoryGranularity === "monthly"
+                      ? rtHistoryData.monthly
+                      : rtHistoryGranularity === "yearly"
+                        ? rtHistoryData.yearly
+                        : rtHistoryData.daily;
+
+                  const rows = (rowsRaw || []).map((row) => {
+                    const u = Number(row.unitsSold || 0);
+                    const ns = Number(row.netSales || 0);
+                    const extra = extraHiddenPerUnit * u;
+                    const totalCost = Number(row.totalCost || 0) + extra;
+                    const trueProfit = Number(row.netProfit || 0) - extra;
+                    const trueMargin = ns > 0 ? Number(((trueProfit / ns) * 100).toFixed(1)) : 0;
+                    return {
+                      ...row,
+                      extraHidden: extra,
+                      trueTotalCost: totalCost,
+                      trueNetProfit: trueProfit,
+                      trueMarginPercent: trueMargin,
+                    };
+                  });
+
+                  const periodHeading =
+                    rtHistoryGranularity === "monthly"
+                      ? "Month"
+                      : rtHistoryGranularity === "yearly"
+                        ? "Year"
+                        : "Date";
 
                   return (
                     <BlockStack gap="400">
-                      {latestSession && (
-                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                          <BlockStack gap="200">
-                            <InlineStack align="space-between" blockAlign="center" wrap>
-                              <Text variant="headingXs" as="h5">
-                                Latest Completed Timing Session (Start → End)
-                              </Text>
-                              <Badge tone="info">{`Duration: ${formatDuration(latestSession.durationMs)}`}</Badge>
-                            </InlineStack>
-                            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                              <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="p">Start Time (Profile Saved)</Text>
-                                <Text variant="bodySm" fontWeight="semibold" as="p">
-                                  {formatSavedDateTime(latestSession.startTime)}
-                                </Text>
-                                <Text variant="bodyXs" tone="subdued" as="p">
-                                  Profit: ${Number(latestSession.startProfit || 0).toFixed(2)} ({Number(latestSession.startMargin || 0).toFixed(1)}%)
-                                </Text>
-                                {!isComp && (
-                                  <Text variant="bodyXs" as="p">
-                                    Total Profit:{" "}
-                                    {(() => {
-                                      const fallbackStock = latestSession.startStockOnHand ?? targetProd?.stockOnHand;
-                                      const val = latestSession.startTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(latestSession.startProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
-                                      return val === null || val === undefined
-                                        ? "Unavailable"
-                                        : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                                    })()}
-                                    {" • "}Stock: {latestSession.startStockOnHand ?? targetProd?.stockOnHand ?? "Unavailable"}
-                                    {(latestSession.startStockOnHand ?? targetProd?.stockOnHand) !== null && (latestSession.startStockOnHand ?? targetProd?.stockOnHand) !== undefined ? " units" : ""}
-                                  </Text>
-                                )}
-                              </BlockStack>
-                              <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="p">End Time (Marked Over)</Text>
-                                <Text variant="bodySm" fontWeight="semibold" as="p">
-                                  {formatSavedDateTime(latestSession.endTime)}
-                                </Text>
-                                <Text variant="bodyXs" tone="subdued" as="p">
-                                  Profit: ${Number(latestSession.endProfit || 0).toFixed(2)} ({Number(latestSession.endMargin || 0).toFixed(1)}%)
-                                </Text>
-                                {!isComp && (
-                                  <Text variant="bodyXs" as="p">
-                                    Total Profit:{" "}
-                                    {(() => {
-                                      const fallbackStock = latestSession.endStockOnHand ?? targetProd?.stockOnHand;
-                                      const val = latestSession.endTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(latestSession.endProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
-                                      return val === null || val === undefined
-                                        ? "Unavailable"
-                                        : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                                    })()}
-                                    {" • "}Stock: {latestSession.endStockOnHand ?? targetProd?.stockOnHand ?? "Unavailable"}
-                                    {(latestSession.endStockOnHand ?? targetProd?.stockOnHand) !== null && (latestSession.endStockOnHand ?? targetProd?.stockOnHand) !== undefined ? " units" : ""}
-                                  </Text>
-                                )}
-                              </BlockStack>
-                              <BlockStack gap="050">
-                                <Text variant="bodyXs" tone="subdued" as="p">Profit &amp; Margin Change</Text>
-                                {(() => {
-                                  const pDiff = Number(latestSession.endProfit || 0) - Number(latestSession.startProfit || 0);
-                                  const mDiff = Number(latestSession.endMargin || 0) - Number(latestSession.startMargin || 0);
-                                  return (
-                                    <Text
-                                      variant="bodyMd"
-                                      fontWeight="bold"
-                                      tone={pDiff >= 0 ? "success" : "critical"}
-                                      as="p"
-                                    >
-                                      {pDiff >= 0 ? `+$${pDiff.toFixed(2)}` : `-$${Math.abs(pDiff).toFixed(2)}`} (
-                                      {mDiff >= 0 ? `+${mDiff.toFixed(1)}%` : `${mDiff.toFixed(1)}%`})
-                                    </Text>
-                                  );
-                                })()}
-                                {!isComp &&
-                                  latestSession.startTotalProfit !== null &&
-                                  latestSession.startTotalProfit !== undefined &&
-                                  latestSession.endTotalProfit !== null &&
-                                  latestSession.endTotalProfit !== undefined && (
-                                    <Text
-                                      variant="bodySm"
-                                      fontWeight="semibold"
-                                      tone={latestSession.endTotalProfit - latestSession.startTotalProfit >= 0 ? "success" : "critical"}
-                                      as="p"
-                                    >
-                                      Total Profit Change:{" "}
-                                      {latestSession.endTotalProfit - latestSession.startTotalProfit >= 0 ? "+" : "-"}$
-                                      {Math.abs(latestSession.endTotalProfit - latestSession.startTotalProfit).toFixed(2)}
-                                    </Text>
-                                  )}
-                              </BlockStack>
-                            </InlineGrid>
-                          </BlockStack>
-                        </Box>
-                      )}
-
-                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                        <BlockStack gap="050">
-                          <Text variant="headingSm" as="h4">
-                            {targetProd?.title || "Selected Product"}
-                          </Text>
-                          <Text variant="bodyXs" tone="subdued" as="p">
-                            Showing saved {isComp ? "competitor" : "merchant"} profit &amp; margin snapshots from AI Profit Calculator for:{" "}
-                            <strong>{rangeOpt.label}</strong>
-                          </Text>
-                        </BlockStack>
-                        <Box minWidth="180px">
-                          <Select
-                            label="Time Duration"
-                            labelHidden
-                            options={TIMING_DURATION_OPTIONS.map((o) => ({ label: o.label, value: o.value }))}
-                            value={activeRange}
-                            onChange={setActiveRange}
-                          />
-                        </Box>
-                      </InlineStack>
-
                       <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
-                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
                           <BlockStack gap="050">
-                            <Text variant="bodyXs" tone="subdued" as="p">Saved Snapshots</Text>
-                            <Text variant="headingMd" fontWeight="bold" as="p">{count}</Text>
-                          </BlockStack>
-                        </Box>
-                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                          <BlockStack gap="050">
-                            <Text variant="bodyXs" tone="subdued" as="p">Avg Net Profit</Text>
-                            <Text variant="headingMd" fontWeight="bold" as="p">${avgProfit.toFixed(2)}</Text>
-                          </BlockStack>
-                        </Box>
-                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                          <BlockStack gap="050">
-                            <Text variant="bodyXs" tone="subdued" as="p">Avg Net Margin</Text>
-                            <Text variant="headingMd" fontWeight="bold" as="p">{avgMargin.toFixed(1)}%</Text>
-                          </BlockStack>
-                        </Box>
-                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                          <BlockStack gap="050">
-                            <Text variant="bodyXs" tone="subdued" as="p">Period Change</Text>
-                            <Text
-                              variant="headingMd"
-                              fontWeight="bold"
-                              tone={profitDelta >= 0 ? "success" : "critical"}
-                              as="p"
-                            >
-                              {profitDelta >= 0 ? `+$${profitDelta.toFixed(2)}` : `-$${Math.abs(profitDelta).toFixed(2)}`} (
-                              {marginDelta >= 0 ? `+${marginDelta.toFixed(1)}%` : `${marginDelta.toFixed(1)}%`})
+                            <Text as="p" variant="bodySm" tone="subdued">Total Units Sold</Text>
+                            <Text as="p" variant="headingMd">{rtHistoryData.summary.unitsSold}</Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {rtHistoryData.summary.orders} order(s)
                             </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time Net Sales</Text>
+                            <Text as="p" variant="headingMd">{fmtMoney(sumNetSales)}</Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Avg {fmtMoney(rtHistoryData.summary.avgSellingPrice)} / unit
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time Hidden + Total Cost</Text>
+                            <Text as="p" variant="headingMd" tone={hasProfile ? "critical" : "subdued"}>
+                              {hasProfile ? fmtMoney(sumTotalCost) : "-"}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              {hasProfile
+                                ? `Pkg/Labor ${fmtMoney(sumExtraPkgLabor)} · Deficit ${fmtMoney(sumExtraDeficit)}`
+                                : "Missing COGS / Costs"}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time True Net Profit</Text>
+                            {hasProfile ? (
+                              <>
+                                <Text
+                                  as="p"
+                                  variant="headingMd"
+                                  tone={sumTrueProfit >= 0 ? "success" : "critical"}
+                                >
+                                  {fmtMoney(sumTrueProfit)}
+                                </Text>
+                                <Badge tone={sumTrueMargin >= 25 ? "success" : sumTrueMargin >= 15 ? "info" : sumTrueMargin >= 0 ? "warning" : "critical"}>
+                                  {`${sumTrueMargin}% true margin`}
+                                </Badge>
+                              </>
+                            ) : (
+                              <>
+                                <Text as="p" variant="headingMd" tone="subdued">-</Text>
+                                <Badge tone="warning">Missing COGS &amp; Costs</Badge>
+                              </>
+                            )}
                           </BlockStack>
                         </Box>
                       </InlineGrid>
 
-                      {filteredHistory.length === 0 ? (
-                        <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                          <Text variant="bodySm" tone="subdued" as="p" alignment="center">
-                            No saved snapshots recorded in this time duration yet. Save this product profile in AI Profit Calculator to track profit and margin over time.
-                          </Text>
-                        </Box>
-                      ) : (
-                        <>
-                          {mdUp && (
-                            <IndexTable
-                              resourceName={{ singular: "snapshot", plural: "snapshots" }}
-                              itemCount={filteredHistory.length}
-                              selectable={false}
-                              headings={[
-                                { title: "Saved Date & Time" },
-                                { title: "Selling Price" },
-                                { title: "Total Costs" },
-                                { title: "Net Profit" },
-                                { title: "Net Margin %" },
-                                { title: "Status" },
-                              ]}
-                            >
-                              {filteredHistory.map((row, idx) => (
-                                <IndexTable.Row id={`${idx}-${row.savedAt}`} key={`${idx}-${row.savedAt}`} position={idx}>
-                                  <IndexTable.Cell>{formatSavedDateTime(row.savedAt)}</IndexTable.Cell>
-                                  <IndexTable.Cell>${Number(row.salePrice || 0).toFixed(2)}</IndexTable.Cell>
-                                  <IndexTable.Cell>${Number(row.totalDeductions || 0).toFixed(2)}</IndexTable.Cell>
-                                  <IndexTable.Cell>
-                                    <Text as="span" fontWeight="semibold">
-                                      ${Math.max(0, Number(row.netProfit || 0)).toFixed(2)}
-                                    </Text>
-                                  </IndexTable.Cell>
-                                  <IndexTable.Cell>{Math.max(0, Number(row.netMarginPercent || 0)).toFixed(1)}%</IndexTable.Cell>
-                                  <IndexTable.Cell>
-                                    <Badge
-                                      tone={
-                                        row.status === "healthy"
-                                          ? "success"
-                                          : row.status === "warning"
-                                            ? "warning"
-                                            : "critical"
-                                      }
-                                    >
-                                      {String(row.status || "healthy").toUpperCase()}
-                                    </Badge>
-                                  </IndexTable.Cell>
-                                </IndexTable.Row>
-                              ))}
-                            </IndexTable>
-                          )}
-                          <TimingSnapshotCards
-                            snapshots={filteredHistory}
-                            formatSavedDateTime={formatSavedDateTime}
-                          />
-                        </>
-                      )}
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {hasProfile
+                          ? `Cost & Hidden Breakdown — COGS: ${fmtMoney(rtHistoryData.summary.cogs)} · Shipping: ${fmtMoney(rtHistoryData.summary.shipping)} · Carrier Deficit: ${fmtMoney(sumExtraDeficit)} · Pkg & Labor: ${fmtMoney(sumExtraPkgLabor)} · Gateway Fees: ${fmtMoney(rtHistoryData.summary.gatewayFee)} · Ads: ${fmtMoney(rtHistoryData.summary.ads)} · Discount: ${fmtMoney(rtHistoryData.summary.simDiscount)} · Returns: ${fmtMoney(rtHistoryData.summary.returnLoss)}`
+                          : "No COGS or unit cost profile saved for this product yet. Click Set Costs in the table to calculate Total Cost, True Net Profit, and True Margin."}
+                      </Text>
 
-                      {timingSessions.length > 0 && (
-                        <>
-                          {mdUp && (
-                            <BlockStack gap="200">
-                              <Text variant="headingXs" as="h5">
-                                Completed Start → End Timing Sessions ({timingSessions.length})
-                              </Text>
-                              <IndexTable
-                                resourceName={{ singular: "session", plural: "sessions" }}
-                                itemCount={timingSessions.length}
-                                selectable={false}
-                                headings={[
-                                  { title: "Start Time" },
-                                  { title: "End Time" },
-                                  { title: "Duration" },
-                                  { title: "Start Profit / Margin" },
-                                  { title: "End Profit / Margin" },
-                                  ...(!isComp
-                                    ? [
-                                      { title: "Start Total Profit / Stock" },
-                                      { title: "End Total Profit / Stock" },
-                                    ]
-                                    : []),
-                                ]}
-                              >
-                                {timingSessions.map((sess, idx) => (
-                                  <IndexTable.Row id={`sess-${idx}-${sess.endTime}`} key={`sess-${idx}-${sess.endTime}`} position={idx}>
-                                    <IndexTable.Cell>{formatSavedDateTime(sess.startTime)}</IndexTable.Cell>
-                                    <IndexTable.Cell>{formatSavedDateTime(sess.endTime)}</IndexTable.Cell>
-                                    <IndexTable.Cell>{formatDuration(sess.durationMs)}</IndexTable.Cell>
-                                    <IndexTable.Cell>
-                                      ${Number(sess.startProfit || 0).toFixed(2)} ({Number(sess.startMargin || 0).toFixed(1)}%)
-                                    </IndexTable.Cell>
-                                    <IndexTable.Cell>
-                                      ${Number(sess.endProfit || 0).toFixed(2)} ({Number(sess.endMargin || 0).toFixed(1)}%)
-                                    </IndexTable.Cell>
-                                    {!isComp && (
-                                      <IndexTable.Cell>
-                                        {(() => {
-                                          const fallbackStock = sess.startStockOnHand ?? targetProd?.stockOnHand;
-                                          const val = sess.startTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(sess.startProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
-                                          return val === null || val === undefined
-                                            ? "Unavailable"
-                                            : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${Number(fallbackStock || 0).toLocaleString()} units`;
-                                        })()}
-                                      </IndexTable.Cell>
+                      <Divider />
+
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <Text as="h3" variant="headingSm">
+                          Hidden Cost, Profit &amp; Margin Timeline
+                        </Text>
+                        <ButtonGroup variant="segmented">
+                          <Button
+                            pressed={rtHistoryGranularity === "daily"}
+                            onClick={() => setRtHistoryGranularity("daily")}
+                          >
+                            Day-to-Day
+                          </Button>
+                          <Button
+                            pressed={rtHistoryGranularity === "monthly"}
+                            onClick={() => setRtHistoryGranularity("monthly")}
+                          >
+                            Month-wise
+                          </Button>
+                          <Button
+                            pressed={rtHistoryGranularity === "yearly"}
+                            onClick={() => setRtHistoryGranularity("yearly")}
+                          >
+                            Year-wise
+                          </Button>
+                        </ButtonGroup>
+                      </InlineStack>
+
+                      {rows.length === 0 ? (
+                        <Banner tone="info">
+                          No synced order history found for this product.
+                        </Banner>
+                      ) : !mdUp ? (
+                        <BlockStack gap="250">
+                          {rows.map((row, idx) => (
+                            <Box
+                              key={`rth-hc-mobile-${row.key}-${idx}`}
+                              borderWidth="025"
+                              borderColor="border"
+                              borderRadius="300"
+                              padding="300"
+                              background="bg-surface"
+                            >
+                              <BlockStack gap="250">
+                                <InlineStack align="space-between" blockAlign="center" gap="200">
+                                  <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                    {row.label}
+                                  </Text>
+                                  {hasProfile ? (
+                                    <Badge tone={row.trueMarginPercent >= 25 ? "success" : row.trueMarginPercent >= 15 ? "info" : row.trueMarginPercent >= 0 ? "warning" : "critical"}>
+                                      {`${row.trueMarginPercent}%`}
+                                    </Badge>
+                                  ) : (
+                                    <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                  )}
+                                </InlineStack>
+                                <InlineGrid columns={2} gap="200">
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Orders</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{row.orders}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{row.unitsSold}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Net Sales</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.netSales)}</Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Pkg &amp; Labor + Deficit</Text>
+                                    <Text as="span" variant="bodySm" tone="critical" fontWeight="medium">
+                                      {fmtMoney(row.extraHidden)}
+                                    </Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Total Cost</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                                      {hasProfile ? fmtMoney(row.trueTotalCost) : "-"}
+                                    </Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">True Net Profit</Text>
+                                    {hasProfile ? (
+                                      <Text as="span" variant="bodySm" fontWeight="bold" tone={row.trueNetProfit >= 0 ? "success" : "critical"}>
+                                        {fmtMoney(row.trueNetProfit)}
+                                      </Text>
+                                    ) : (
+                                      <Text as="span" variant="bodySm" tone="subdued">-</Text>
                                     )}
-                                    {!isComp && (
-                                      <IndexTable.Cell>
-                                        {(() => {
-                                          const fallbackStock = sess.endStockOnHand ?? targetProd?.stockOnHand;
-                                          const val = sess.endTotalProfit ?? (fallbackStock !== null && fallbackStock !== undefined ? Number((Number(sess.endProfit || 0) * Number(fallbackStock)).toFixed(2)) : null);
-                                          return val === null || val === undefined
-                                            ? "Unavailable"
-                                            : `$${Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / ${Number(fallbackStock || 0).toLocaleString()} units`;
-                                        })()}
-                                      </IndexTable.Cell>
-                                    )}
-                                  </IndexTable.Row>
-                                ))}
-                              </IndexTable>
-                            </BlockStack>
-                          )}
-                          <TimingSessionCards
-                            sessions={timingSessions}
-                            formatSavedDateTime={formatSavedDateTime}
-                            formatDuration={formatDuration}
-                          />
-                        </>
+                                  </BlockStack>
+                                </InlineGrid>
+                              </BlockStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      ) : (
+                        <IndexTable
+                          resourceName={{ singular: "period", plural: "periods" }}
+                          itemCount={rows.length}
+                          selectable={false}
+                          headings={[
+                            { title: periodHeading },
+                            { title: "Orders" },
+                            { title: "Units Sold" },
+                            { title: "Net Sales" },
+                            { title: "Pkg & Labor + Deficit" },
+                            { title: "Total Cost" },
+                            { title: "True Net Profit" },
+                            { title: "True Margin" },
+                          ]}
+                        >
+                          {rows.map((row, idx) => (
+                            <IndexTable.Row id={`rth-hc-${row.key}-${idx}`} key={`rth-hc-${row.key}-${idx}`} position={idx}>
+                              <IndexTable.Cell>
+                                <Text as="span" fontWeight="semibold">{row.label}</Text>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>{row.orders}</IndexTable.Cell>
+                              <IndexTable.Cell>{row.unitsSold}</IndexTable.Cell>
+                              <IndexTable.Cell>{fmtMoney(row.netSales)}</IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <Text as="span" tone="critical" fontWeight="medium">
+                                  {fmtMoney(row.extraHidden)}
+                                </Text>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                {hasProfile ? fmtMoney(row.trueTotalCost) : <Text as="p" alignment="center" tone="subdued">-</Text>}
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                {hasProfile ? (
+                                  <Text as="span" fontWeight="semibold" tone={row.trueNetProfit >= 0 ? "success" : "critical"}>
+                                    {fmtMoney(row.trueNetProfit)}
+                                  </Text>
+                                ) : (
+                                  <Text as="p" alignment="center" tone="subdued">-</Text>
+                                )}
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                {hasProfile ? (
+                                  <Badge tone={row.trueMarginPercent >= 25 ? "success" : row.trueMarginPercent >= 15 ? "info" : row.trueMarginPercent >= 0 ? "warning" : "critical"}>
+                                    {`${row.trueMarginPercent}%`}
+                                  </Badge>
+                                ) : (
+                                  <Text as="p" alignment="center" tone="subdued">-</Text>
+                                )}
+                              </IndexTable.Cell>
+                            </IndexTable.Row>
+                          ))}
+                        </IndexTable>
                       )}
                     </BlockStack>
                   );
-                })()}
-                </Box>
+                })() : null}
               </Modal.Section>
             </Modal>
           </>

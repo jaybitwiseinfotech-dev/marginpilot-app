@@ -11,6 +11,8 @@ import {
   TextField,
   Select,
   Button,
+  ButtonGroup,
+  Banner,
   Badge,
   IndexTable,
   Divider,
@@ -21,7 +23,9 @@ import {
   Thumbnail,
   RadioButton,
   Pagination,
-  Checkbox,
+  ResourceList,
+  ResourceItem,
+  EmptySearchResult,
   useBreakpoints,
 } from "@shopify/polaris";
 import {
@@ -42,6 +46,7 @@ import {
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
@@ -230,7 +235,7 @@ function applyHiddenCostMetrics(profile, settings) {
 
 export const shouldRevalidate = ({ formData, defaultShouldRevalidate }) => {
   const intent = formData?.get("intent");
-  if (intent === "over-timing") {
+  if (intent === "over-timing" || intent === "product_order_history") {
     return false;
   }
   return defaultShouldRevalidate;
@@ -239,6 +244,10 @@ export const shouldRevalidate = ({ formData, defaultShouldRevalidate }) => {
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const url = new URL(request.url);
+  const orderPeriod = url.searchParams.get("period") || "30d";
+  const orderStartDate = url.searchParams.get("startDate") || "";
+  const orderEndDate = url.searchParams.get("endDate") || "";
 
   let shopifyCollections = [];
   let shopifyProducts = [];
@@ -412,20 +421,112 @@ export const loader = async ({ request }) => {
       return applyHiddenCostMetrics(profile, hiddenCostSettings);
     });
 
+  // Fetch real-time store order profit summaries for all standard periods in parallel
+  // so switching Today / Yesterday / 7d / 30d / 90d / Year / All Time is instant with zero loading.
+  const PRESET_PERIODS = ["today", "yesterday", "7d", "30d", "90d", "year", "all"];
+  const realTimeProfitByPeriod = {};
+  try {
+    const entries = await Promise.all(
+      PRESET_PERIODS.map(async (pKey) => {
+        try {
+          const rtRes = await fetch(
+            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          );
+          if (rtRes.ok) {
+            return [pKey, await rtRes.json()];
+          }
+        } catch {
+          // ignore individual period failure
+        }
+        return [pKey, null];
+      })
+    );
+    for (const [k, v] of entries) {
+      if (v) realTimeProfitByPeriod[k] = v;
+    }
+
+    if (orderPeriod === "custom" && (orderStartDate || orderEndDate)) {
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (orderStartDate) rtParams.set("startDate", orderStartDate);
+      if (orderEndDate) rtParams.set("endDate", orderEndDate);
+      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      if (customRes.ok) {
+        realTimeProfitByPeriod.custom = await customRes.json();
+      }
+    }
+  } catch (err) {
+    console.warn("[ProfitCalculator] Real-time order profit fetch warning:", err.message);
+  }
+
   return {
     shop,
     collections: shopifyCollections,
     allCatalogProducts,
     savedProductsInitial,
     hiddenCostSettings,
+    realTimeProfitByPeriod,
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
   };
 };
 
 export const action = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const formData = await request.formData();
   const intent = formData.get("intent");
+
+  if (intent === "fetch_custom_orders") {
+    try {
+      const startDate = String(formData.get("startDate") || "");
+      const endDate = String(formData.get("endDate") || "");
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (startDate) rtParams.set("startDate", startDate);
+      if (endDate) rtParams.set("endDate", endDate);
+      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const data = rtRes.ok ? await rtRes.json() : null;
+      return { success: true, ok: true, intent: "fetch_custom_orders", data };
+    } catch (err) {
+      return { success: false, ok: false, intent: "fetch_custom_orders", error: err?.message || "Failed to load custom range" };
+    }
+  }
+
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      await handlePageSyncAction({
+        shop,
+        module: "profit-calculator",
+        moduleLabel: "AI Profit Calculator",
+        title: `Synced ${syncResult.syncedCount} real store orders`,
+        description: "Updated real-time store profit, actual selling prices, discounts, and refunds.",
+        route: "/app",
+      });
+      return { success: true, ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { success: false, ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
+
+  if (intent === "product_order_history") {
+    try {
+      const params = new URLSearchParams({
+        shop,
+        productId: String(formData.get("productId") || ""),
+        variantId: String(formData.get("variantId") || ""),
+        title: String(formData.get("title") || ""),
+      });
+      const res = await fetch(`${BACKEND_URL}/api/orders/product-history?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) {
+        return { ok: false, intent: "product_order_history", error: data?.error || "Failed to load product history" };
+      }
+      return { ok: true, intent: "product_order_history", data };
+    } catch (err) {
+      return { ok: false, intent: "product_order_history", error: err?.message || "Failed to load product history" };
+    }
+  }
 
   if (intent === "save-cost" || intent === "save-competitor" || intent === "over-timing") {
     let competitor = undefined;
@@ -536,8 +637,134 @@ export const action = async ({ request }) => {
 };
 
 export default function Index() {
-  const { collections, allCatalogProducts, savedProductsInitial, hiddenCostSettings } = useLoaderData();
+  const {
+    shop,
+    collections,
+    allCatalogProducts,
+    savedProductsInitial,
+    hiddenCostSettings,
+    realTimeProfitByPeriod = {},
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
+  } = useLoaderData();
+  const simulatorSelectionStorageKey = `marginpilot_profit_calculator_selected_product_v1_${shop || "default"}`;
   const fetcher = useFetcher();
+  const orderFetcher = useFetcher();
+  const customOrderFetcher = useFetcher();
+  const isSyncingOrders = orderFetcher.state !== "idle";
+  const [activeOrderPeriod, setActiveOrderPeriod] = useState(orderPeriod || "30d");
+  const [customStart, setCustomStart] = useState(orderStartDate || "");
+  const [customEnd, setCustomEnd] = useState(orderEndDate || "");
+
+  const realTimeProfit = useMemo(() => {
+    if (activeOrderPeriod === "custom") {
+      if (customOrderFetcher.data?.intent === "fetch_custom_orders" && customOrderFetcher.data?.data) {
+        return customOrderFetcher.data.data;
+      }
+      return realTimeProfitByPeriod?.custom || realTimeProfitByPeriod?.["30d"] || null;
+    }
+    return realTimeProfitByPeriod?.[activeOrderPeriod] || null;
+  }, [activeOrderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
+
+  const handleOrderPeriodChange = (nextPeriod) => {
+    setActiveOrderPeriod(nextPeriod);
+  };
+
+  const handleApplyCustomDates = () => {
+    customOrderFetcher.submit(
+      { intent: "fetch_custom_orders", startDate: customStart, endDate: customEnd },
+      { method: "post" }
+    );
+  };
+
+  const handleSyncOrders = () => {
+    orderFetcher.submit({ intent: "sync_orders" }, { method: "post" });
+  };
+
+  const productHistoryFetcher = useFetcher();
+  const [rtDetailProduct, setRtDetailProduct] = useState(null);
+  const [rtHistoryGranularity, setRtHistoryGranularity] = useState("daily");
+  const isLoadingRtHistory = productHistoryFetcher.state !== "idle";
+  const rtHistoryData =
+    productHistoryFetcher.data?.intent === "product_order_history" && productHistoryFetcher.data?.ok
+      ? productHistoryFetcher.data.data
+      : null;
+
+  const handleOpenRtProductModal = (item) => {
+    setRtDetailProduct(item);
+    setRtHistoryGranularity("daily");
+    productHistoryFetcher.submit(
+      {
+        intent: "product_order_history",
+        productId: item.productId || "",
+        variantId: item.variantId || "",
+        title: item.title || "",
+      },
+      { method: "post" }
+    );
+  };
+
+  const handleSelectRealTimeProduct = (item) => {
+    const normId = (val) => {
+      const str = String(val || "").trim();
+      const match = str.match(/\/(\d+)$/);
+      return match ? match[1] : str;
+    };
+    const targetPid = normId(item.productId);
+    const targetVid = normId(item.variantId);
+
+    const findExactVariantMatch = (list) =>
+      targetVid
+        ? list.find(
+            (p) =>
+              normId(p.productId) === targetPid &&
+              normId(p.variantId) === targetVid
+          )
+        : null;
+
+    const findProductFallback = (list) =>
+      list.find((p) => normId(p.productId) === targetPid) ||
+      (item.title ? list.find((p) => p.title === item.title) : null);
+
+    const exactSaved = findExactVariantMatch(savedProducts);
+    const exactCatalog = findExactVariantMatch(allCatalogProducts);
+    const productMeta =
+      findProductFallback(allCatalogProducts) ||
+      findProductFallback(savedProducts);
+
+    const matched =
+      exactSaved ||
+      exactCatalog ||
+      (!targetVid ? productMeta : null) || {
+        productId: productMeta?.productId || (targetPid ? `gid://shopify/Product/${targetPid}` : item.title || ""),
+        variantId: targetVid ? `gid://shopify/ProductVariant/${targetVid}` : "",
+        variantTitle: item.variantTitle || "",
+        title: item.title || productMeta?.title || "Untitled Product",
+        sku: item.sku || "",
+        imageUrl: productMeta?.imageUrl || "",
+        salePrice: Number(item.avgSellingPrice || productMeta?.salePrice || 0),
+        cogs: Number(item.unitCogs ?? 0),
+        shippingCost: Number(item.unitShippingCost ?? 0),
+        paymentGatewayRate: 0.029,
+        paymentGatewayFixed: 0.30,
+        adSpendPerUnit: Number(item.unitAdSpend ?? 0),
+        discountPerUnit: 0,
+        returnRate: 0.05,
+        returnCostPerUnit: 10,
+      };
+
+    handleLoadMerchantIntoSimulator(matched);
+  };
+
+  const fmtMoney = (v) => {
+    const num = Number(v) || 0;
+    const sign = num < 0 ? "-" : "";
+    return `${sign}$${Math.abs(num).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
   const shopify = useAppBridge();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Catalog & cost profiles synced",
@@ -560,24 +787,23 @@ export default function Index() {
     setSavedProducts(savedProductsInitial);
   }, [savedProductsInitial]);
 
-  // Active product selected for the Interactive Simulator
-  const [selectedProduct, setSelectedProduct] = useState(
-    savedProductsInitial[0] || allCatalogProducts[0] || {
-      productId: "",
-      title: "Select a Product from Store",
-      sku: "N/A",
-      imageUrl: "",
-      salePrice: 0,
-      cogs: 0,
-      shippingCost: 0,
-      paymentGatewayRate: 0,
-      paymentGatewayFixed: 0,
-      adSpendPerUnit: 0,
-      discountPerUnit: 0,
-      returnRate: 0,
-      returnCostPerUnit: 0,
-    }
-  );
+  // Active product selected for the Interactive Simulator (no product selected by default)
+  const [selectedProduct, setSelectedProduct] = useState({
+    productId: "",
+    title: "No Product Selected",
+    sku: "N/A",
+    imageUrl: "",
+    salePrice: 0,
+    cogs: 0,
+    shippingCost: 0,
+    paymentGatewayRate: 0,
+    paymentGatewayFixed: 0,
+    adSpendPerUnit: 0,
+    discountPerUnit: 0,
+    returnRate: 0,
+    returnCostPerUnit: 0,
+  });
+  const restoredSimulatorSelectionKeyRef = useRef("");
 
   // Tab State: 0 = Merchant Own Store Calculation, 1 = Competitor Store Calculation
   const [selectedCalculationTab, setSelectedCalculationTab] = useState(0);
@@ -596,13 +822,13 @@ export default function Index() {
   });
   const [costInputErrors, setCostInputErrors] = useState({});
 
-  const getItemKey = (p) => (p ? `${p.productId || ""}::${p.variantId || ""}` : "");
+  const getItemKey = useCallback(
+    (p) => (p ? `${p.productId || ""}::${p.variantId || ""}` : ""),
+    []
+  );
 
-  // Selected Own Store Product for Benchmark Comparison
-  const [selectedBenchmarkProductId, setSelectedBenchmarkProductId] = useState(() => {
-    const other = allCatalogProducts.find((p) => getItemKey(p) !== getItemKey(selectedProduct));
-    return other ? getItemKey(other) : getItemKey(allCatalogProducts[0]);
-  });
+  // Selected Own Store Product for Benchmark Comparison (empty by default)
+  const [selectedBenchmarkProductId, setSelectedBenchmarkProductId] = useState("");
 
   const handleSelectBenchmarkProduct = (prodOrId) => {
     const prod = typeof prodOrId === "string"
@@ -640,7 +866,7 @@ export default function Index() {
 
   const selectedCompetitorOwnStoreProduct = useMemo(() => {
     return allCatalogProducts.find((p) => getItemKey(p) === selectedCompetitorOwnStoreProductId) || null;
-  }, [allCatalogProducts, selectedCompetitorOwnStoreProductId]);
+  }, [allCatalogProducts, getItemKey, selectedCompetitorOwnStoreProductId]);
 
   const activeCompetitorTargetProduct =
     competitorSelectionMode === "own_store" && selectedCompetitorOwnStoreProduct
@@ -656,7 +882,7 @@ export default function Index() {
         (p) => getItemKey(p) === getItemKey(activeCompetitorTargetProduct)
       ) || null
     );
-  }, [savedProducts, activeCompetitorTargetProduct]);
+  }, [savedProducts, activeCompetitorTargetProduct, getItemKey]);
 
   const activeSavedCompetitors = useMemo(() => {
     if (!activeSavedCompetitorRecord) return [];
@@ -680,7 +906,7 @@ export default function Index() {
     return activeSavedCompetitors[0] || null;
   }, [activeSavedCompetitors, editingCompetitorId]);
 
-  const loadCompetitorIntoForm = (comp, fallbackImage = "") => {
+  const loadCompetitorIntoForm = useCallback((comp, fallbackImage = "") => {
     if (!comp) return;
     setCompetitorCostErrors({});
     setEditingCompetitorId(comp.competitorId || "comp-primary");
@@ -698,7 +924,7 @@ export default function Index() {
       returnRate: String(comp.returnRate ?? 0),
       returnCostPerUnit: String(comp.returnCostPerUnit ?? comp.returnLoss ?? 0),
     });
-  };
+  }, []);
 
   const handleStartNewCompetitor = () => {
     const baseProd = activeCompetitorTargetProduct || selectedProduct;
@@ -721,8 +947,15 @@ export default function Index() {
   };
 
   // When a product is selected, update simulator inputs and competitor profile
-  const handleSelectProduct = (prod) => {
+  const handleSelectProduct = useCallback((prod) => {
     setSelectedProduct(prod);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(simulatorSelectionStorageKey, getItemKey(prod));
+      } catch (error) {
+        console.warn("[ProfitCalculator] Could not persist selected product:", error);
+      }
+    }
     setCostInputErrors({});
     setCompetitorCostErrors({});
     setInputs({
@@ -764,7 +997,35 @@ export default function Index() {
         returnCostPerUnit: "0",
       }));
     }
-  };
+  }, [getItemKey, loadCompetitorIntoForm, simulatorSelectionStorageKey]);
+
+  useEffect(() => {
+    if (restoredSimulatorSelectionKeyRef.current === simulatorSelectionStorageKey) return;
+    restoredSimulatorSelectionKeyRef.current = simulatorSelectionStorageKey;
+    if (typeof window === "undefined") return;
+
+    try {
+      const savedItemKey = window.localStorage.getItem(simulatorSelectionStorageKey);
+      if (!savedItemKey) return;
+
+      const product =
+        savedProducts.find((item) => getItemKey(item) === savedItemKey) ||
+        allCatalogProducts.find((item) => getItemKey(item) === savedItemKey);
+      if (product) {
+        handleSelectProduct(product);
+      } else {
+        window.localStorage.removeItem(simulatorSelectionStorageKey);
+      }
+    } catch (error) {
+      console.warn("[ProfitCalculator] Could not restore selected product:", error);
+    }
+  }, [
+    allCatalogProducts,
+    getItemKey,
+    handleSelectProduct,
+    savedProducts,
+    simulatorSelectionStorageKey,
+  ]);
 
   // Load clicked merchant product into simulator and scroll smoothly
   const handleLoadMerchantIntoSimulator = (prod) => {
@@ -1076,7 +1337,7 @@ export default function Index() {
         (p) => getItemKey(p) === getItemKey(selectedProduct)
       ) || null
     );
-  }, [savedProducts, selectedProduct]);
+  }, [savedProducts, selectedProduct, getItemKey]);
 
   // Pure helper for competitor simulator cost/profit metrics
   const computeCompetitorMetrics = useCallback((rawInputs) => {
@@ -1320,7 +1581,7 @@ export default function Index() {
         };
       });
     });
-  }, [savedCompetitorProducts]);
+  }, [savedCompetitorProducts, getItemKey]);
 
   const filteredCompetitorProfiles = useMemo(() => {
     return savedCompetitorEntries.filter((p) => {
@@ -1362,53 +1623,72 @@ export default function Index() {
   const comparisonProductsPagination = usePagination(filteredComparisonProducts);
 
   // Selected product IDs for Comparison Product Calculation (Tab 2)
-  const [comparisonMerchantProductId, setComparisonMerchantProductId] = useState(() => {
-    return getItemKey(savedProductsInitial[0] || allCatalogProducts[0]);
-  });
+  const [comparisonMerchantProductId, setComparisonMerchantProductId] = useState("");
+  const [comparisonCompetitorProductId, setComparisonCompetitorProductId] = useState("");
 
-  const [comparisonCompetitorProductId, setComparisonCompetitorProductId] = useState(() => {
-    const firstWithComp = (savedProductsInitial || []).find(
-      (p) =>
-        (Array.isArray(p.competitors) && p.competitors.length > 0) ||
-        (p.competitor && (p.competitor.storeName || p.competitor.salePrice > 0 || p.competitor.title))
-    );
-    if (!firstWithComp) return "";
-    const firstComp = getProductCompetitorsList(firstWithComp)[0];
-    return firstComp ? `${getItemKey(firstWithComp)}__${firstComp.competitorId || "comp-primary"}` : getItemKey(firstWithComp);
-  });
+  const merchantComparisonOptions = useMemo(() => {
+    return savedMerchantProducts.map((p) => ({
+      label: `${p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} (${p.sku || "No SKU"} • $${Number(p.salePrice || 0).toFixed(2)})`,
+      value: getItemKey(p),
+    }));
+  }, [savedMerchantProducts, getItemKey]);
 
-  // Keep selection valid if products change
-  useEffect(() => {
-    if (!comparisonMerchantProductId && (savedMerchantProducts[0] || allCatalogProducts[0])) {
-      setComparisonMerchantProductId(getItemKey(savedMerchantProducts[0] || allCatalogProducts[0]));
+  const competitorComparisonOptions = useMemo(() => {
+    if (savedCompetitorEntries.length > 0) {
+      return savedCompetitorEntries.map((p) => {
+        const comp = p.competitor || {};
+        return {
+          label: `${comp.storeName || "Competitor"} - ${comp.title || p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} ($${Number(comp.salePrice || 0).toFixed(2)})`,
+          value: p.entryKey,
+        };
+      });
     }
-    if (!comparisonCompetitorProductId && savedCompetitorEntries[0]) {
-      setComparisonCompetitorProductId(savedCompetitorEntries[0].entryKey);
+    return [
+      {
+        label: competitorInputs.title
+          ? `${competitorInputs.title} (${competitorInputs.storeName || "Competitor"} • $${Number(competitorInputs.salePrice || 0).toFixed(2)})`
+          : "Active Competitor Form Inputs",
+        value: selectedProduct.productId || "active_competitor",
+      },
+    ];
+  }, [savedCompetitorEntries, competitorInputs.title, competitorInputs.storeName, competitorInputs.salePrice, selectedProduct.productId]);
+
+  const effectiveComparisonMerchantId = useMemo(() => {
+    if (
+      comparisonMerchantProductId &&
+      savedMerchantProducts.some((p) => getItemKey(p) === comparisonMerchantProductId)
+    ) {
+      return comparisonMerchantProductId;
     }
-  }, [
-    savedMerchantProducts,
-    savedCompetitorEntries,
-    allCatalogProducts,
-    comparisonMerchantProductId,
-    comparisonCompetitorProductId,
-  ]);
+    return merchantComparisonOptions[0]?.value || "";
+  }, [comparisonMerchantProductId, savedMerchantProducts, merchantComparisonOptions, getItemKey]);
+
+  const effectiveComparisonCompetitorId = useMemo(() => {
+    if (
+      comparisonCompetitorProductId &&
+      (savedCompetitorEntries.some((p) => p.entryKey === comparisonCompetitorProductId) ||
+        competitorComparisonOptions.some((o) => o.value === comparisonCompetitorProductId))
+    ) {
+      return comparisonCompetitorProductId;
+    }
+    return competitorComparisonOptions[0]?.value || "";
+  }, [comparisonCompetitorProductId, savedCompetitorEntries, competitorComparisonOptions]);
 
   const selectedComparisonMerchant = useMemo(() => {
+    if (!effectiveComparisonMerchantId) return null;
     return (
-      savedMerchantProducts.find((p) => getItemKey(p) === comparisonMerchantProductId) ||
-      allCatalogProducts.find((p) => getItemKey(p) === comparisonMerchantProductId) ||
-      selectedProduct ||
+      savedMerchantProducts.find((p) => getItemKey(p) === effectiveComparisonMerchantId) ||
       null
     );
-  }, [savedMerchantProducts, allCatalogProducts, comparisonMerchantProductId, selectedProduct]);
+  }, [savedMerchantProducts, effectiveComparisonMerchantId, getItemKey]);
 
   const selectedComparisonCompetitor = useMemo(() => {
+    if (!effectiveComparisonCompetitorId) return null;
     return (
-      savedCompetitorEntries.find((p) => p.entryKey === comparisonCompetitorProductId) ||
-      savedCompetitorEntries[0] ||
+      savedCompetitorEntries.find((p) => p.entryKey === effectiveComparisonCompetitorId) ||
       null
     );
-  }, [savedCompetitorEntries, comparisonCompetitorProductId]);
+  }, [savedCompetitorEntries, effectiveComparisonCompetitorId]);
 
   // Dedicated Head-to-Head Arbitrage Analysis for Tab 2
   const calcComparisonArbitrage = useMemo(() => {
@@ -1420,11 +1700,15 @@ export default function Index() {
     const merchantProfit = Number(selectedComparisonMerchant?.netProfit || 0);
     const merchantMargin = Number(selectedComparisonMerchant?.netMarginPercent || 0);
 
-    const comp = selectedComparisonCompetitor?.competitor || {};
-    const compPrice = Number(comp.salePrice || 0);
-    const compDeductions = Number(comp.totalDeductions || (comp.cogs || 0) + (comp.shippingCost || 0));
-    const compProfit = Number(comp.netProfit || 0);
-    const compMargin = Number(comp.netMarginPercent || 0);
+    const comp = selectedComparisonCompetitor?.competitor || null;
+    const compPrice = Number(comp ? (comp.salePrice || 0) : (competitorInputs.salePrice || 0));
+    const compDeductions = Number(
+      comp
+        ? (comp.totalDeductions || (comp.cogs || 0) + (comp.shippingCost || 0))
+        : (calcCompetitor?.totalDeductions || 0)
+    );
+    const compProfit = Number(comp ? (comp.netProfit || 0) : (calcCompetitor?.netProfit || 0));
+    const compMargin = Number(comp ? (comp.netMarginPercent || 0) : (calcCompetitor?.netMarginPercent || 0));
 
     const priceDiff = merchantPrice - compPrice;
     const deductionsDiff = merchantDeductions - compDeductions;
@@ -1459,7 +1743,7 @@ export default function Index() {
       marginDiff: Number(marginDiff.toFixed(1)),
       verdict,
     };
-  }, [selectedComparisonMerchant, selectedComparisonCompetitor]);
+  }, [selectedComparisonMerchant, selectedComparisonCompetitor, competitorInputs.salePrice, calcCompetitor]);
 
   const handleSaveComparisonBenchmark = () => {
     if (!selectedComparisonMerchant || !selectedComparisonCompetitor?.competitor) {
@@ -2770,9 +3054,16 @@ export default function Index() {
                   </Badge>
                 )}
               </InlineStack>
-              <Text variant="bodyMd" fontWeight="bold" as="span">
-                {comp.title || p.title || "Competitor Product"}
-              </Text>
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  {comp.title || p.title || "Competitor Product"}
+                </Text>
+                {(comp.variantTitle || p.variantTitle) && (comp.variantTitle || p.variantTitle) !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {comp.variantTitle || p.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
               <Text variant="bodyXs" tone="subdued" as="span">
                 Linked SKU: {p.sku || "N/A"} • Click to view details
               </Text>
@@ -3075,6 +3366,43 @@ export default function Index() {
     );
   });
 
+  // Load a saved comparison row into the Comparison Product Calculation section above
+  const handleSelectBenchmarkForComparison = useCallback(
+    (p) => {
+      if (!p) return;
+      const candidateMerchantKey = getItemKey(p);
+      const matchedMerchantOpt =
+        merchantComparisonOptions.find((o) => o.value === candidateMerchantKey) ||
+        merchantComparisonOptions.find((o) => o.value === p.productId) ||
+        merchantComparisonOptions.find((o) => String(o.value).startsWith(`${p.productId}::`));
+      const matchedCompKey =
+        (p.entryKey && competitorComparisonOptions.some((o) => o.value === p.entryKey)
+          ? p.entryKey
+          : null) ||
+        competitorComparisonOptions.find((o) => o.value === p.productId)?.value ||
+        competitorComparisonOptions[0]?.value ||
+        "";
+
+      if (matchedMerchantOpt?.value) {
+        setComparisonMerchantProductId(matchedMerchantOpt.value);
+      }
+      if (matchedCompKey) {
+        setComparisonCompetitorProductId(matchedCompKey);
+      }
+      setSelectedCalculationTab(2);
+
+      if (typeof document !== "undefined") {
+        const target = document.getElementById("comparison-product-calc-section");
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (typeof window !== "undefined") {
+          window.scrollTo({ top: 350, behavior: "smooth" });
+        }
+      }
+    },
+    [getItemKey, merchantComparisonOptions, competitorComparisonOptions]
+  );
+
   // Row markup for Comparison Product Calculation Matrix (Tab 2)
   const comparisonBenchmarkRowMarkup = comparisonProductsPagination.paginatedItems.map((p, index) => {
     const comp = p.competitor || {};
@@ -3087,12 +3415,15 @@ export default function Index() {
     const priceDiff = p.salePrice - compPrice;
     const profitEdge = p.netProfit - compProfit;
     const marginDiff = p.netMarginPercent - compMargin;
+    const isActiveComparison = Boolean(p.entryKey && effectiveComparisonCompetitorId === p.entryKey);
 
     return (
       <IndexTable.Row
         id={p.entryKey ? `bench-${p.entryKey}` : `comp-bench-${p.productId}-${index}`}
         key={p.entryKey ? `bench-${p.entryKey}` : `comp-bench-${p.productId}-${index}`}
         position={index}
+        selected={isActiveComparison}
+        onClick={() => handleSelectBenchmarkForComparison(p)}
       >
         <IndexTable.Cell>
           <InlineStack gap="200" blockAlign="center">
@@ -3102,9 +3433,16 @@ export default function Index() {
               alt={p.title}
             />
             <BlockStack gap="050">
-              <Text variant="bodyMd" fontWeight="bold" as="span">
-                {p.title}
-              </Text>
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="bold" as="span">
+                  {p.title}
+                </Text>
+                {p.variantTitle && p.variantTitle !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {p.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
               <Text variant="bodyXs" tone="subdued" as="span">
                 SKU: {p.sku || "N/A"} • ${p.salePrice.toFixed(2)}
               </Text>
@@ -3126,9 +3464,16 @@ export default function Index() {
                   {comp.storeName || "Competitor"}
                 </Badge>
               </InlineStack>
-              <Text variant="bodyMd" fontWeight="medium" as="span">
-                {comp.title || "Competitor Product"}
-              </Text>
+              <InlineStack gap="100" blockAlign="center" wrap>
+                <Text variant="bodyMd" fontWeight="medium" as="span">
+                  {comp.title || "Competitor Product"}
+                </Text>
+                {(comp.variantTitle || p.variantTitle) && (comp.variantTitle || p.variantTitle) !== "Default Title" && (
+                  <Badge tone="attention" size="small">
+                    {comp.variantTitle || p.variantTitle}
+                  </Badge>
+                )}
+              </InlineStack>
               <Text variant="bodyXs" tone="subdued" as="span">
                 Price: ${compPrice.toFixed(2)}
               </Text>
@@ -3191,50 +3536,45 @@ export default function Index() {
           </Badge>
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <BlockStack gap="100">
-            <InlineStack gap="150" wrap={false} blockAlign="center">
-              <Button
-                size="slim"
-                icon={ViewIcon}
-                onClick={() => setViewCalcModalData({ type: "comparison", item: p })}
-              >
-                View
-              </Button>
-              <Button
-                size="slim"
-                icon={EditIcon}
-                onClick={() => handleOpenEditCompetitor(p)}
-              >
-                Edit
-              </Button>
-            </InlineStack>
-            <InlineStack gap="150" wrap={false} blockAlign="center">
-              <Button
-                size="slim"
-                icon={DeleteIcon}
-                tone="critical"
-                variant="tertiary"
-                onClick={() => handleOpenDeleteCompetitor(p)}
-              >
-                Delete
-              </Button>
-              <Button
-                size="slim"
-                icon={StoreIcon}
-                variant="secondary"
-                onClick={() => {
-                  setComparisonMerchantProductId(p.productId);
-                  setComparisonCompetitorProductId(p.productId);
-                  setSelectedCalculationTab(2);
-                  if (typeof window !== "undefined") {
-                    window.scrollTo({ top: 350, behavior: "smooth" });
-                  }
-                }}
-              >
-                Compare
-              </Button>
-            </InlineStack>
-          </BlockStack>
+          <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <BlockStack gap="100">
+              <InlineStack gap="150" wrap={false} blockAlign="center">
+                <Button
+                  size="slim"
+                  icon={ViewIcon}
+                  onClick={() => setViewCalcModalData({ type: "comparison", item: p })}
+                >
+                  View
+                </Button>
+                <Button
+                  size="slim"
+                  icon={EditIcon}
+                  onClick={() => handleOpenEditCompetitor(p)}
+                >
+                  Edit
+                </Button>
+              </InlineStack>
+              <InlineStack gap="150" wrap={false} blockAlign="center">
+                <Button
+                  size="slim"
+                  icon={DeleteIcon}
+                  tone="critical"
+                  variant="tertiary"
+                  onClick={() => handleOpenDeleteCompetitor(p)}
+                >
+                  Delete
+                </Button>
+                <Button
+                  size="slim"
+                  icon={StoreIcon}
+                  variant="secondary"
+                  onClick={() => handleSelectBenchmarkForComparison(p)}
+                >
+                  Compare
+                </Button>
+              </InlineStack>
+            </BlockStack>
+          </div>
         </IndexTable.Cell>
       </IndexTable.Row>
     );
@@ -3254,208 +3594,230 @@ export default function Index() {
     const marginDiff = p.netMarginPercent - compMargin;
 
     return (
-      <Box
+      <div
         key={`comp-bench-mobile-${p.productId}-${index}`}
-        borderWidth="025"
-        borderColor="border"
-        borderRadius="300"
-        padding="300"
-        background="bg-surface"
+        role="button"
+        tabIndex={0}
+        onClick={() => handleSelectBenchmarkForComparison(p)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleSelectBenchmarkForComparison(p);
+          }
+        }}
+        style={{ cursor: "pointer" }}
       >
-        <BlockStack gap="300">
-          <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
-            <InlineStack gap="200" blockAlign="center" wrap={false}>
-              <Thumbnail
-                size="small"
-                source={p.imageUrl || ProductIcon}
-                alt={p.title}
-              />
-              <BlockStack gap="050">
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  Your Product
-                </Text>
-                <Text variant="bodyMd" fontWeight="bold" as="span">
-                  {p.title}
-                </Text>
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  SKU: {p.sku || "N/A"} • ${p.salePrice.toFixed(2)}
-                </Text>
-              </BlockStack>
-            </InlineStack>
-            <Badge
-              tone={
-                compStatus === "healthy"
-                  ? "success"
-                  : compStatus === "warning"
-                    ? "warning"
-                    : "critical"
-              }
-            >
-              {compStatus.toUpperCase()}
-            </Badge>
-          </InlineStack>
-
-          <Box
-            borderWidth="025"
-            borderColor="border-secondary"
-            borderRadius="200"
-            padding="250"
-            background="bg-surface-secondary"
-          >
-            <InlineStack gap="200" blockAlign="center" wrap={false}>
-              {comp.imageUrl ? (
+        <Box
+          borderWidth="025"
+          borderColor="border"
+          borderRadius="300"
+          padding="300"
+          background="bg-surface"
+        >
+          <BlockStack gap="300">
+            <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
+              <InlineStack gap="200" blockAlign="center" wrap={false}>
                 <Thumbnail
                   size="small"
-                  source={comp.imageUrl}
-                  alt={comp.title || "Competitor"}
+                  source={p.imageUrl || ProductIcon}
+                  alt={p.title}
                 />
-              ) : null}
-              <BlockStack gap="050">
-                <InlineStack gap="100" blockAlign="center" wrap>
+                <BlockStack gap="050">
                   <Text variant="bodyXs" tone="subdued" as="span">
-                    Competitor Target:
+                    Your Product
                   </Text>
-                  <Badge tone="magic" size="small">
-                    {comp.storeName || "Competitor"}
-                  </Badge>
-                </InlineStack>
-                <Text variant="bodySm" fontWeight="semibold" as="span">
-                  {comp.title || "Competitor Product"}
-                </Text>
-                <Text variant="bodyXs" tone="subdued" as="span">
-                  Price: ${compPrice.toFixed(2)}
-                </Text>
-              </BlockStack>
+                  <InlineStack gap="100" blockAlign="center" wrap>
+                    <Text variant="bodyMd" fontWeight="bold" as="span">
+                      {p.title}
+                    </Text>
+                    {p.variantTitle && p.variantTitle !== "Default Title" && (
+                      <Badge tone="attention" size="small">
+                        {p.variantTitle}
+                      </Badge>
+                    )}
+                  </InlineStack>
+                  <Text variant="bodyXs" tone="subdued" as="span">
+                    SKU: {p.sku || "N/A"} • ${p.salePrice.toFixed(2)}
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+              <Badge
+                tone={
+                  compStatus === "healthy"
+                    ? "success"
+                    : compStatus === "warning"
+                      ? "warning"
+                      : "critical"
+                }
+              >
+                {compStatus.toUpperCase()}
+              </Badge>
             </InlineStack>
-          </Box>
 
-          <Box
-            background="bg-surface-secondary"
-            borderRadius="200"
-            padding="250"
-          >
+            <Box
+              borderWidth="025"
+              borderColor="border-secondary"
+              borderRadius="200"
+              padding="250"
+              background="bg-surface-secondary"
+            >
+              <InlineStack gap="200" blockAlign="center" wrap={false}>
+                {comp.imageUrl ? (
+                  <Thumbnail
+                    size="small"
+                    source={comp.imageUrl}
+                    alt={comp.title || "Competitor"}
+                  />
+                ) : null}
+                <BlockStack gap="050">
+                  <InlineStack gap="100" blockAlign="center" wrap>
+                    <Text variant="bodyXs" tone="subdued" as="span">
+                      Competitor Target:
+                    </Text>
+                    <Badge tone="magic" size="small">
+                      {comp.storeName || "Competitor"}
+                    </Badge>
+                  </InlineStack>
+                  <InlineStack gap="100" blockAlign="center" wrap>
+                    <Text variant="bodySm" fontWeight="semibold" as="span">
+                      {comp.title || "Competitor Product"}
+                    </Text>
+                    {(comp.variantTitle || p.variantTitle) && (comp.variantTitle || p.variantTitle) !== "Default Title" && (
+                      <Badge tone="attention" size="small">
+                        {comp.variantTitle || p.variantTitle}
+                      </Badge>
+                    )}
+                  </InlineStack>
+                  <Text variant="bodyXs" tone="subdued" as="span">
+                    Price: ${compPrice.toFixed(2)}
+                  </Text>
+                </BlockStack>
+              </InlineStack>
+            </Box>
+
+            <Box
+              background="bg-surface-secondary"
+              borderRadius="200"
+              padding="250"
+            >
+              <InlineGrid columns={2} gap="200">
+                <BlockStack gap="050">
+                  <Text variant="bodyXs" tone="subdued" as="span">
+                    Profit Edge
+                  </Text>
+                  <Text
+                    variant="bodyMd"
+                    fontWeight="bold"
+                    tone={profitEdge >= 0 ? "success" : "critical"}
+                    as="span"
+                  >
+                    {profitEdge >= 0 ? `+$${profitEdge.toFixed(2)}` : `-$${Math.abs(profitEdge).toFixed(2)}`}
+                  </Text>
+                </BlockStack>
+                <BlockStack gap="050">
+                  <Text variant="bodyXs" tone="subdued" as="span">
+                    Margin Diff
+                  </Text>
+                  <Text
+                    variant="bodyMd"
+                    fontWeight="bold"
+                    tone={marginDiff >= 0 ? "success" : "critical"}
+                    as="span"
+                  >
+                    {marginDiff >= 0 ? `+${marginDiff.toFixed(1)}%` : `${marginDiff.toFixed(1)}%`}
+                  </Text>
+                </BlockStack>
+              </InlineGrid>
+            </Box>
+
             <InlineGrid columns={2} gap="200">
               <BlockStack gap="050">
                 <Text variant="bodyXs" tone="subdued" as="span">
-                  Profit Edge
+                  Price Comparison
+                </Text>
+                <Text variant="bodySm" fontWeight="semibold" as="span">
+                  ${p.salePrice.toFixed(2)} vs ${compPrice.toFixed(2)}
                 </Text>
                 <Text
-                  variant="bodyMd"
-                  fontWeight="bold"
-                  tone={profitEdge >= 0 ? "success" : "critical"}
+                  variant="bodyXs"
+                  tone={priceDiff <= 0 ? "success" : "critical"}
                   as="span"
                 >
-                  {profitEdge >= 0 ? `+$${profitEdge.toFixed(2)}` : `-$${Math.abs(profitEdge).toFixed(2)}`}
+                  {priceDiff > 0
+                    ? `+$${priceDiff.toFixed(2)} higher`
+                    : priceDiff < 0
+                      ? `-$${Math.abs(priceDiff).toFixed(2)} cheaper`
+                      : "Equal price"}
                 </Text>
               </BlockStack>
               <BlockStack gap="050">
                 <Text variant="bodyXs" tone="subdued" as="span">
-                  Margin Diff
+                  Competitor Profit
                 </Text>
                 <Text
-                  variant="bodyMd"
+                  variant="bodySm"
                   fontWeight="bold"
-                  tone={marginDiff >= 0 ? "success" : "critical"}
+                  tone={compProfit > 0 ? "success" : "critical"}
                   as="span"
                 >
-                  {marginDiff >= 0 ? `+${marginDiff.toFixed(1)}%` : `${marginDiff.toFixed(1)}%`}
+                  ${compProfit.toFixed(2)}
+                </Text>
+                <Text variant="bodyXs" tone="subdued" as="span">
+                  {compMargin.toFixed(1)}% margin
+                </Text>
+              </BlockStack>
+              <BlockStack gap="050">
+                <Text variant="bodyXs" tone="subdued" as="span">
+                  Est. Deductions
+                </Text>
+                <Text variant="bodySm" fontWeight="medium" as="span">
+                  ${compDeductions.toFixed(2)}
                 </Text>
               </BlockStack>
             </InlineGrid>
-          </Box>
 
-          <InlineGrid columns={2} gap="200">
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Price Comparison
-              </Text>
-              <Text variant="bodySm" fontWeight="semibold" as="span">
-                ${p.salePrice.toFixed(2)} vs ${compPrice.toFixed(2)}
-              </Text>
-              <Text
-                variant="bodyXs"
-                tone={priceDiff <= 0 ? "success" : "critical"}
-                as="span"
-              >
-                {priceDiff > 0
-                  ? `+$${priceDiff.toFixed(2)} higher`
-                  : priceDiff < 0
-                    ? `-$${Math.abs(priceDiff).toFixed(2)} cheaper`
-                    : "Equal price"}
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Competitor Profit
-              </Text>
-              <Text
-                variant="bodySm"
-                fontWeight="bold"
-                tone={compProfit > 0 ? "success" : "critical"}
-                as="span"
-              >
-                ${compProfit.toFixed(2)}
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                {compMargin.toFixed(1)}% margin
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Est. Deductions
-              </Text>
-              <Text variant="bodySm" fontWeight="medium" as="span">
-                ${compDeductions.toFixed(2)}
-              </Text>
-            </BlockStack>
-          </InlineGrid>
+            <Divider />
 
-          <Divider />
-
-          <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-            <InlineStack gap="150" blockAlign="center">
-              <Button
-                size="slim"
-                icon={ViewIcon}
-                onClick={() => setViewCalcModalData({ type: "comparison", item: p })}
-              >
-                View
-              </Button>
-              <Button
-                size="slim"
-                icon={EditIcon}
-                onClick={() => handleOpenEditCompetitor(p)}
-              >
-                Edit
-              </Button>
-              <Button
-                size="slim"
-                icon={DeleteIcon}
-                tone="critical"
-                variant="tertiary"
-                onClick={() => handleOpenDeleteCompetitor(p)}
-              >
-                Delete
-              </Button>
-            </InlineStack>
-            <Button
-              size="slim"
-              icon={StoreIcon}
-              variant="secondary"
-              onClick={() => {
-                setComparisonMerchantProductId(p.productId);
-                setComparisonCompetitorProductId(p.productId);
-                setSelectedCalculationTab(2);
-                if (typeof window !== "undefined") {
-                  window.scrollTo({ top: 350, behavior: "smooth" });
-                }
-              }}
-            >
-              Compare
-            </Button>
-          </InlineStack>
-        </BlockStack>
-      </Box>
+            <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+              <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                <InlineStack gap="150" blockAlign="center">
+                  <Button
+                    size="slim"
+                    icon={ViewIcon}
+                    onClick={() => setViewCalcModalData({ type: "comparison", item: p })}
+                  >
+                    View
+                  </Button>
+                  <Button
+                    size="slim"
+                    icon={EditIcon}
+                    onClick={() => handleOpenEditCompetitor(p)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="slim"
+                    icon={DeleteIcon}
+                    tone="critical"
+                    variant="tertiary"
+                    onClick={() => handleOpenDeleteCompetitor(p)}
+                  >
+                    Delete
+                  </Button>
+                </InlineStack>
+                <Button
+                  size="slim"
+                  icon={StoreIcon}
+                  variant="secondary"
+                  onClick={() => handleSelectBenchmarkForComparison(p)}
+                >
+                  Compare
+                </Button>
+              </InlineStack>
+            </div>
+          </BlockStack>
+        </Box>
+      </div>
     );
   });
 
@@ -3541,6 +3903,623 @@ export default function Index() {
                   </BlockStack>
                 </Card>
               </InlineGrid>
+
+              {/* 1b. REAL-TIME STORE SALES & PROFIT (ACTUAL ORDERS) */}
+              <Card>
+                <BlockStack gap="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap>
+                    <BlockStack gap="100">
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="h2" variant="headingMd">
+                          Real-Time Store Sales &amp; Profit (Actual Orders)
+                        </Text>
+                        <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                          {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Orders Synced`}
+                        </Badge>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Actual units sold, real selling prices, discounts, refunds, and fully-loaded costs across your selected time period.
+                      </Text>
+                    </BlockStack>
+                    <Button
+                      variant="primary"
+                      icon={RefreshIcon}
+                      loading={isSyncingOrders}
+                      onClick={handleSyncOrders}
+                    >
+                      Sync Store Orders
+                    </Button>
+                  </InlineStack>
+
+                  {orderFetcher.data?.intent === "sync_orders" && (
+                    <Banner
+                      tone={orderFetcher.data.ok ? "success" : "critical"}
+                      title={
+                        orderFetcher.data.ok
+                          ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                          : `Order sync error: ${orderFetcher.data.error}`
+                      }
+                    />
+                  )}
+
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    {!mdUp ? (
+                      <Box width="100%">
+                        <Select
+                          label="Date range"
+                          labelHidden
+                          options={[
+                            { label: "Today", value: "today" },
+                            { label: "Yesterday", value: "yesterday" },
+                            { label: "7 Days", value: "7d" },
+                            { label: "30 Days", value: "30d" },
+                            { label: "90 Days", value: "90d" },
+                            { label: "This Year", value: "year" },
+                            { label: "All Time", value: "all" },
+                            { label: "Custom", value: "custom" },
+                          ]}
+                          value={activeOrderPeriod}
+                          onChange={(val) => handleOrderPeriodChange(val)}
+                        />
+                      </Box>
+                    ) : (
+                      <ButtonGroup variant="segmented">
+                        {[
+                          { id: "today", label: "Today" },
+                          { id: "yesterday", label: "Yesterday" },
+                          { id: "7d", label: "7 Days" },
+                          { id: "30d", label: "30 Days" },
+                          { id: "90d", label: "90 Days" },
+                          { id: "year", label: "This Year" },
+                          { id: "all", label: "All Time" },
+                          { id: "custom", label: "Custom" },
+                        ].map((opt) => (
+                          <Button
+                            key={opt.id}
+                            pressed={activeOrderPeriod === opt.id}
+                            onClick={() => handleOrderPeriodChange(opt.id)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </ButtonGroup>
+                    )}
+
+                    {activeOrderPeriod === "custom" && (
+                      <InlineStack gap="200" blockAlign="end" wrap>
+                        <TextField
+                          label="Start Date"
+                          type="date"
+                          value={customStart}
+                          onChange={setCustomStart}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="End Date"
+                          type="date"
+                          value={customEnd}
+                          onChange={setCustomEnd}
+                          autoComplete="off"
+                        />
+                        <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                      </InlineStack>
+                    )}
+                  </InlineStack>
+
+                  {realTimeProfit?.summary ? (
+                    <BlockStack gap="400">
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="p" variant="bodySm" tone="subdued">Real Net Profit</Text>
+                              <Badge tone={realTimeProfit.summary.marginPercent >= 15 ? "success" : "warning"}>
+                                {`${realTimeProfit.summary.marginPercent}% margin`}
+                              </Badge>
+                            </InlineStack>
+                            <Text
+                              as="p"
+                              variant="headingLg"
+                              tone={realTimeProfit.summary.netProfit >= 0 ? "success" : "critical"}
+                            >
+                              {fmtMoney(realTimeProfit.summary.netProfit)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Avg {fmtMoney(realTimeProfit.summary.avgProfitPerOrder)} / order
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Real Net Sales</Text>
+                            <Text as="p" variant="headingLg">
+                              {fmtMoney(realTimeProfit.summary.netSales)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Discounts: {fmtMoney(realTimeProfit.summary.totalDiscounts)} · Refunds: {fmtMoney(realTimeProfit.summary.refundedAmount)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Total All Costs</Text>
+                            <Text as="p" variant="headingLg" tone="critical">
+                              {fmtMoney(realTimeProfit.summary.totalAllCosts)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              COGS {fmtMoney(realTimeProfit.summary.totalCogs)} · Ship {fmtMoney(realTimeProfit.summary.totalShippingCost)} · Fees {fmtMoney(realTimeProfit.summary.totalGatewayFee)} · Ads {fmtMoney(realTimeProfit.summary.totalAdSpendAllocated)} · Disc {fmtMoney(realTimeProfit.summary.totalSimDiscount)} · Ret {fmtMoney(realTimeProfit.summary.totalReturnCost)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Products Sold</Text>
+                            <Text as="p" variant="headingLg">
+                              {realTimeProfit.summary.unitsSold} units
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {realTimeProfit.summary.orderCount} orders (AOV {fmtMoney(realTimeProfit.summary.avgOrderValue)})
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      {realTimeProfit.summary.missingCostOrders > 0 && (
+                        <Banner tone="warning">
+                          {realTimeProfit.summary.missingCostOrders} order(s) include products without a saved COGS profile. Select and save those products below for 100% accurate real-time profit.
+                        </Banner>
+                      )}
+
+                      {realTimeProfit.productBreakdown?.length > 0 ? (
+                        <BlockStack gap="200">
+                          <Text as="h3" variant="headingSm">
+                            Actual Product Sales &amp; Profit ({activeOrderPeriod})
+                          </Text>
+                          {!mdUp ? (
+                            <BlockStack gap="250">
+                              {realTimeProfit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <Box
+                                  key={`rt-mobile-${item.productId}-${idx}`}
+                                  borderWidth="025"
+                                  borderColor="border"
+                                  borderRadius="300"
+                                  padding="300"
+                                  background="bg-surface"
+                                >
+                                  <BlockStack gap="250">
+                                    <InlineStack align="space-between" blockAlign="start" gap="200">
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          <Button
+                                            variant="plain"
+                                            textAlign="left"
+                                            onClick={() => handleSelectRealTimeProduct(item)}
+                                          >
+                                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                              {item.title}
+                                            </Text>
+                                          </Button>
+                                          {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {item.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <InlineStack gap="150" wrap>
+                                          {item.sku && (
+                                            <Text as="span" variant="bodyXs" tone="subdued">
+                                              SKU: {item.sku}
+                                            </Text>
+                                          )}
+                                          {!item.hasCostProfile && <Badge tone="warning">Missing COGS &amp; Costs</Badge>}
+                                        </InlineStack>
+                                      </BlockStack>
+                                      {item.hasCostProfile ? (
+                                        <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
+                                          {`${item.marginPercent}%`}
+                                        </Badge>
+                                      ) : (
+                                        <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                      )}
+                                    </InlineStack>
+                                    <InlineGrid columns={2} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{item.unitsSold}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Avg Selling Price</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.avgSellingPrice)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Sales</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.netSales)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Total Cost</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          {item.hasCostProfile ? fmtMoney(item.totalCost) : "-"}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                        {item.hasCostProfile ? (
+                                          <Text as="span" variant="bodySm" fontWeight="bold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                            {fmtMoney(item.netProfit)}
+                                          </Text>
+                                        ) : (
+                                          <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                        )}
+                                      </BlockStack>
+                                    </InlineGrid>
+                                    <Button
+                                      size="slim"
+                                      icon={ViewIcon}
+                                      fullWidth
+                                      onClick={() => handleOpenRtProductModal(item)}
+                                    >
+                                      View
+                                    </Button>
+                                  </BlockStack>
+                                </Box>
+                              ))}
+                            </BlockStack>
+                          ) : (
+                            <IndexTable
+                              resourceName={{ singular: "sold product", plural: "sold products" }}
+                              itemCount={realTimeProfit.productBreakdown.slice(0, 10).length}
+                              selectable={false}
+                              headings={[
+                                { title: "Product" },
+                                { title: "Units Sold" },
+                                { title: "Avg Selling Price" },
+                                { title: "Net Sales" },
+                                { title: "Total Cost" },
+                                { title: "Net Profit" },
+                                { title: "Margin" },
+                                { title: "Details" },
+                              ]}
+                            >
+                              {realTimeProfit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <IndexTable.Row id={`rt-${item.productId}-${idx}`} key={`rt-${item.productId}-${idx}`} position={idx}>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Button
+                                          variant="plain"
+                                          textAlign="left"
+                                          onClick={() => handleSelectRealTimeProduct(item)}
+                                        >
+                                          <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                            {item.title}
+                                          </Text>
+                                        </Button>
+                                        {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {item.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <InlineStack gap="150">
+                                        {item.sku && <Text as="span" variant="bodySm" tone="subdued">SKU: {item.sku}</Text>}
+                                        {!item.hasCostProfile && <Badge tone="warning">Missing COGS & Costs</Badge>}
+                                      </InlineStack>
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{item.unitsSold}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.avgSellingPrice)}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.netSales)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? (
+                                      fmtMoney(item.totalCost)
+                                    ) : (
+                                      <Text as="p" alignment="center" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? (
+                                      <Text as="span" fontWeight="semibold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                        {fmtMoney(item.netProfit)}
+                                      </Text>
+                                    ) : (
+                                      <Text as="p" alignment="center" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    {item.hasCostProfile ? (
+                                      <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
+                                        {`${item.marginPercent}%`}
+                                      </Badge>
+                                    ) : (
+                                      <Text as="p" alignment="center" tone="subdued">-</Text>
+                                    )}
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Button
+                                      size="slim"
+                                      icon={ViewIcon}
+                                      onClick={() => handleOpenRtProductModal(item)}
+                                    >
+                                      View
+                                    </Button>
+                                  </IndexTable.Cell>
+                                </IndexTable.Row>
+                              ))}
+                            </IndexTable>
+                          )}
+                        </BlockStack>
+                      ) : (
+                        <Banner tone="info">
+                          No orders found in this time range. Click &quot;Sync Store Orders&quot; above to pull your store&apos;s real orders, or place a test order!
+                        </Banner>
+                      )}
+                    </BlockStack>
+                  ) : (
+                    <Banner tone="warning">
+                      Backend real-time order service unavailable. Ensure the backend server is running.
+                    </Banner>
+                  )}
+                </BlockStack>
+              </Card>
+
+              <Modal
+                open={Boolean(rtDetailProduct)}
+                onClose={() => setRtDetailProduct(null)}
+                title={rtDetailProduct ? `${rtDetailProduct.title} — Profit & Margin Breakdown` : "Product Profit Breakdown"}
+                size="large"
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: () => setRtDetailProduct(null),
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  {isLoadingRtHistory ? (
+                    <Box padding="600">
+                      <Text as="p" alignment="center" tone="subdued">
+                        Loading day-to-day, month-wise, and year-wise profit breakdown...
+                      </Text>
+                    </Box>
+                  ) : productHistoryFetcher.data?.intent === "product_order_history" && !productHistoryFetcher.data?.ok ? (
+                    <Banner tone="critical">
+                      {productHistoryFetcher.data?.error || "Unable to load product profit history."}
+                    </Banner>
+                  ) : rtHistoryData ? (
+                    <BlockStack gap="400">
+                      <InlineGrid columns={{ xs: 2, sm: 4 }} gap="300">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">Total Units Sold</Text>
+                            <Text as="p" variant="headingMd">{rtHistoryData.summary.unitsSold}</Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {rtHistoryData.summary.orders} order(s)
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time Net Sales</Text>
+                            <Text as="p" variant="headingMd">{fmtMoney(rtHistoryData.summary.netSales)}</Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Avg {fmtMoney(rtHistoryData.summary.avgSellingPrice)} / unit
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time Total Cost</Text>
+                            <Text as="p" variant="headingMd" tone={rtDetailProduct?.hasCostProfile ? "critical" : "subdued"}>
+                              {rtDetailProduct?.hasCostProfile ? fmtMoney(rtHistoryData.summary.totalCost) : "-"}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              {rtDetailProduct?.hasCostProfile
+                                ? `COGS ${fmtMoney(rtHistoryData.summary.cogs)} · Ship ${fmtMoney(rtHistoryData.summary.shipping)} · Fees ${fmtMoney(rtHistoryData.summary.gatewayFee)}`
+                                : "Missing COGS / Costs"}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="050">
+                            <Text as="p" variant="bodySm" tone="subdued">All-Time Net Profit</Text>
+                            {rtDetailProduct?.hasCostProfile ? (
+                              <>
+                                <Text
+                                  as="p"
+                                  variant="headingMd"
+                                  tone={rtHistoryData.summary.netProfit >= 0 ? "success" : "critical"}
+                                >
+                                  {fmtMoney(rtHistoryData.summary.netProfit)}
+                                </Text>
+                                <Badge tone={rtHistoryData.summary.marginPercent >= 25 ? "success" : rtHistoryData.summary.marginPercent >= 10 ? "info" : rtHistoryData.summary.marginPercent >= 0 ? "warning" : "critical"}>
+                                  {`${rtHistoryData.summary.marginPercent}% margin`}
+                                </Badge>
+                              </>
+                            ) : (
+                              <>
+                                <Text as="p" variant="headingMd" tone="subdued">-</Text>
+                                <Badge tone="warning">Missing COGS & Costs</Badge>
+                              </>
+                            )}
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {rtDetailProduct?.hasCostProfile
+                          ? `Cost Breakdown — COGS: ${fmtMoney(rtHistoryData.summary.cogs)} · Shipping: ${fmtMoney(rtHistoryData.summary.shipping)} · Gateway Fees: ${fmtMoney(rtHistoryData.summary.gatewayFee)} · Ads: ${fmtMoney(rtHistoryData.summary.ads)} · Discount: ${fmtMoney(rtHistoryData.summary.simDiscount)} · Returns: ${fmtMoney(rtHistoryData.summary.returnLoss)}`
+                          : "No COGS or unit cost profile saved for this product yet. Save it in the Interactive Unit Profit Simulator below to calculate Total Cost, Net Profit, and Margin."}
+                      </Text>
+
+                      <Divider />
+
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <Text as="h3" variant="headingSm">
+                          Profit &amp; Margin Timeline
+                        </Text>
+                        <ButtonGroup variant="segmented">
+                          <Button
+                            pressed={rtHistoryGranularity === "daily"}
+                            onClick={() => setRtHistoryGranularity("daily")}
+                          >
+                            Day-to-Day
+                          </Button>
+                          <Button
+                            pressed={rtHistoryGranularity === "monthly"}
+                            onClick={() => setRtHistoryGranularity("monthly")}
+                          >
+                            Month-wise
+                          </Button>
+                          <Button
+                            pressed={rtHistoryGranularity === "yearly"}
+                            onClick={() => setRtHistoryGranularity("yearly")}
+                          >
+                            Year-wise
+                          </Button>
+                        </ButtonGroup>
+                      </InlineStack>
+
+                      {(() => {
+                        const rows =
+                          rtHistoryGranularity === "monthly"
+                            ? rtHistoryData.monthly
+                            : rtHistoryGranularity === "yearly"
+                              ? rtHistoryData.yearly
+                              : rtHistoryData.daily;
+
+                        if (!rows || rows.length === 0) {
+                          return (
+                            <Banner tone="info">
+                              No synced order history found for this product.
+                            </Banner>
+                          );
+                        }
+
+                        const periodHeading =
+                          rtHistoryGranularity === "monthly"
+                            ? "Month"
+                            : rtHistoryGranularity === "yearly"
+                              ? "Year"
+                              : "Date";
+
+                        return !mdUp ? (
+                          <BlockStack gap="250">
+                            {rows.map((row, idx) => (
+                              <Box
+                                key={`rth-mobile-${row.key}-${idx}`}
+                                borderWidth="025"
+                                borderColor="border"
+                                borderRadius="300"
+                                padding="300"
+                                background="bg-surface"
+                              >
+                                <BlockStack gap="250">
+                                  <InlineStack align="space-between" blockAlign="center" gap="200">
+                                    <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                      {row.label}
+                                    </Text>
+                                    {rtDetailProduct?.hasCostProfile ? (
+                                      <Badge tone={row.marginPercent >= 25 ? "success" : row.marginPercent >= 10 ? "info" : row.marginPercent >= 0 ? "warning" : "critical"}>
+                                        {`${row.marginPercent}%`}
+                                      </Badge>
+                                    ) : (
+                                      <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                    )}
+                                  </InlineStack>
+                                  <InlineGrid columns={2} gap="200">
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">Orders</Text>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">{row.orders}</Text>
+                                    </BlockStack>
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">{row.unitsSold}</Text>
+                                    </BlockStack>
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">Net Sales</Text>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(row.netSales)}</Text>
+                                    </BlockStack>
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">Total Cost</Text>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">
+                                        {rtDetailProduct?.hasCostProfile ? fmtMoney(row.totalCost) : "-"}
+                                      </Text>
+                                    </BlockStack>
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                      {rtDetailProduct?.hasCostProfile ? (
+                                        <Text as="span" variant="bodySm" fontWeight="bold" tone={row.netProfit >= 0 ? "success" : "critical"}>
+                                          {fmtMoney(row.netProfit)}
+                                        </Text>
+                                      ) : (
+                                        <Text as="span" variant="bodySm" tone="subdued">-</Text>
+                                      )}
+                                    </BlockStack>
+                                  </InlineGrid>
+                                </BlockStack>
+                              </Box>
+                            ))}
+                          </BlockStack>
+                        ) : (
+                          <IndexTable
+                            resourceName={{ singular: "period", plural: "periods" }}
+                            itemCount={rows.length}
+                            selectable={false}
+                            headings={[
+                              { title: periodHeading },
+                              { title: "Orders" },
+                              { title: "Units Sold" },
+                              { title: "Net Sales" },
+                              { title: "Total Cost" },
+                              { title: "Net Profit" },
+                              { title: "Margin" },
+                            ]}
+                          >
+                            {rows.map((row, idx) => (
+                              <IndexTable.Row id={`rth-${row.key}-${idx}`} key={`rth-${row.key}-${idx}`} position={idx}>
+                                <IndexTable.Cell>
+                                  <Text as="span" fontWeight="semibold">{row.label}</Text>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>{row.orders}</IndexTable.Cell>
+                                <IndexTable.Cell>{row.unitsSold}</IndexTable.Cell>
+                                <IndexTable.Cell>{fmtMoney(row.netSales)}</IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  {rtDetailProduct?.hasCostProfile ? (
+                                    fmtMoney(row.totalCost)
+                                  ) : (
+                                    <Text as="p" alignment="center" tone="subdued">-</Text>
+                                  )}
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  {rtDetailProduct?.hasCostProfile ? (
+                                    <Text as="span" fontWeight="semibold" tone={row.netProfit >= 0 ? "success" : "critical"}>
+                                      {fmtMoney(row.netProfit)}
+                                    </Text>
+                                  ) : (
+                                    <Text as="p" alignment="center" tone="subdued">-</Text>
+                                  )}
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  {rtDetailProduct?.hasCostProfile ? (
+                                    <Badge tone={row.marginPercent >= 25 ? "success" : row.marginPercent >= 10 ? "info" : row.marginPercent >= 0 ? "warning" : "critical"}>
+                                      {`${row.marginPercent}%`}
+                                    </Badge>
+                                  ) : (
+                                    <Text as="p" alignment="center" tone="subdued">-</Text>
+                                  )}
+                                </IndexTable.Cell>
+                              </IndexTable.Row>
+                            ))}
+                          </IndexTable>
+                        );
+                      })()}
+                    </BlockStack>
+                  ) : null}
+                </Modal.Section>
+              </Modal>
 
               {/* 2. THREE-SECTION CALCULATION SUITE: MERCHANT OWN STORE vs COMPETITOR STORE vs COMPARISON */}
               <Card padding="0">
@@ -3684,41 +4663,52 @@ export default function Index() {
                             borderWidth="025"
                           >
                             <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                              <InlineStack gap="300" blockAlign="center">
-                                <Thumbnail
-                                  size="medium"
-                                  source={selectedProduct.imageUrl || ProductIcon}
-                                  alt={selectedProduct.title}
-                                />
+                              {selectedProduct?.productId ? (
+                                <InlineStack gap="300" blockAlign="center">
+                                  <Thumbnail
+                                    size="medium"
+                                    source={selectedProduct.imageUrl || ProductIcon}
+                                    alt={selectedProduct.title}
+                                  />
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="200" blockAlign="center" wrap>
+                                      <Text variant="bodyMd" fontWeight="bold" as="span">
+                                        {selectedProduct.title}
+                                      </Text>
+                                      {selectedProduct.variantTitle && (
+                                        <Badge tone="attention">Variant: {selectedProduct.variantTitle}</Badge>
+                                      )}
+                                      <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
+                                      {chosenCollection && chosenCollection.id !== "all" && (
+                                        <Badge tone="subdued">{chosenCollection.title}</Badge>
+                                      )}
+                                    </InlineStack>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Store Base Price: <strong>${Number(selectedProduct.salePrice || 0).toFixed(2)}</strong> | Saved Final Profit:{" "}
+                                      <Text
+                                        as="span"
+                                        fontWeight="bold"
+                                        tone={selectedProduct.netProfit > 0 ? "success" : "critical"}
+                                      >
+                                        ${Number(selectedProduct.netProfit || 0).toFixed(2)} ({selectedProduct.netMarginPercent}%)
+                                      </Text>
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                              ) : (
                                 <BlockStack gap="050">
-                                  <InlineStack gap="200" blockAlign="center" wrap>
-                                    <Text variant="bodyMd" fontWeight="bold" as="span">
-                                      {selectedProduct.title}
-                                    </Text>
-                                    {selectedProduct.variantTitle && (
-                                      <Badge tone="attention">Variant: {selectedProduct.variantTitle}</Badge>
-                                    )}
-                                    <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
-                                    {chosenCollection && chosenCollection.id !== "all" && (
-                                      <Badge tone="subdued">{chosenCollection.title}</Badge>
-                                    )}
-                                  </InlineStack>
+                                  <Text variant="bodyMd" fontWeight="bold" as="span">
+                                    No product selected
+                                  </Text>
                                   <Text variant="bodyXs" tone="subdued" as="p">
-                                    Store Base Price: <strong>${Number(selectedProduct.salePrice || 0).toFixed(2)}</strong> | Saved Final Profit:{" "}
-                                    <Text
-                                      as="span"
-                                      fontWeight="bold"
-                                      tone={selectedProduct.netProfit > 0 ? "success" : "critical"}
-                                    >
-                                      ${Number(selectedProduct.netProfit || 0).toFixed(2)} ({selectedProduct.netMarginPercent}%)
-                                    </Text>
+                                    Choose a collection &amp; product or select a product from your store to calculate its unit profit.
                                   </Text>
                                 </BlockStack>
-                              </InlineStack>
+                              )}
 
                               <InlineStack gap="200">
                                 <Button variant="secondary" size="slim" icon={FolderIcon} onClick={handleOpenCollectionModal}>
-                                  Change Product
+                                  {selectedProduct?.productId ? "Change Product" : "Choose Product"}
                                 </Button>
                                 <Button variant="tertiary" size="slim" icon={SearchIcon} onClick={handleOpenResourcePicker}>
                                   Select from Store
@@ -4020,7 +5010,9 @@ export default function Index() {
                             <InlineStack align="space-between" blockAlign="center" wrap gap="200">
                               <BlockStack gap="050">
                                 <Text variant="headingSm" as="h3">
-                                  Competitors Selling &ldquo;{activeCompetitorTargetProduct?.title || "Selected Product"}&rdquo; ({activeSavedCompetitors.length} saved)
+                                  {activeCompetitorTargetProduct?.productId
+                                    ? `Competitors Selling "${activeCompetitorTargetProduct.title}" (${activeSavedCompetitors.length} saved)`
+                                    : "Competitors (No product selected)"}
                                 </Text>
                                 <Text variant="bodyXs" tone="subdued" as="p">
                                   Add multiple competitor stores for the same product, each with its own selling price and cost structure.
@@ -4149,7 +5141,7 @@ export default function Index() {
                                   </InlineStack>
 
                                   {/* Chosen Own Store Product Card */}
-                                  {selectedCompetitorOwnStoreProduct && (
+                                  {selectedCompetitorOwnStoreProduct ? (
                                     <Box
                                       padding="300"
                                       background="bg-surface"
@@ -4206,6 +5198,18 @@ export default function Index() {
                                           Change Product
                                         </Button>
                                       </InlineStack>
+                                    </Box>
+                                  ) : (
+                                    <Box
+                                      padding="300"
+                                      background="bg-surface-secondary"
+                                      borderWidth="025"
+                                      borderColor="border"
+                                      borderRadius="200"
+                                    >
+                                      <Text variant="bodyXs" tone="subdued" as="p">
+                                        No product selected. Choose a product from your store above to benchmark against.
+                                      </Text>
                                     </Box>
                                   )}
 
@@ -4797,11 +5801,16 @@ export default function Index() {
                                   >
                                     <IndexTable.Row id="own-store-compare-row" position={0}>
                                       <IndexTable.Cell>
-                                        <InlineStack gap="150" blockAlign="center">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
                                           <Badge tone="info" size="small">Your Store</Badge>
                                           <Text variant="bodySm" fontWeight="bold" as="span">
                                             {ownProd?.title || "Merchant Product"}
                                           </Text>
+                                          {ownProd?.variantTitle && ownProd.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {ownProd.variantTitle}
+                                            </Badge>
+                                          )}
                                         </InlineStack>
                                       </IndexTable.Cell>
                                       <IndexTable.Cell><strong>${ownPrice.toFixed(2)}</strong></IndexTable.Cell>
@@ -5108,285 +6117,280 @@ export default function Index() {
 
                   {selectedCalculationTab === 2 && (
                     /* SECTION 3: COMPARISON PRODUCT CALCULATION */
-                    <BlockStack gap="400">
-                      {/* Header */}
-                      <InlineStack align="space-between" blockAlign="center" wrap>
-                        <BlockStack gap="100">
-                          <Text variant="headingMd" as="h2">
-                            Comparison Product Calculation
-                          </Text>
-                          <Text variant="bodySm" tone="subdued" as="p">
-                            Select a Merchant Own Store product and a Competitor Store product to perform head-to-head margin arbitrage analysis.
-                          </Text>
-                        </BlockStack>
-                        <Badge tone="info">Arbitrage Engine</Badge>
-                      </InlineStack>
+                    <div id="comparison-product-calc-section">
+                      <BlockStack gap="400">
+                        {/* Header */}
+                        <InlineStack align="space-between" blockAlign="center" wrap>
+                          <BlockStack gap="100">
+                            <Text variant="headingMd" as="h2">
+                              Comparison Product Calculation
+                            </Text>
+                            <Text variant="bodySm" tone="subdued" as="p">
+                              Select a Merchant Own Store product and a Competitor Store product to perform head-to-head margin arbitrage analysis.
+                            </Text>
+                          </BlockStack>
+                          <Badge tone="info">Arbitrage Engine</Badge>
+                        </InlineStack>
 
-                      {/* Two Product Selection Dropdowns */}
-                      <Card padding="400">
-                        <BlockStack gap="300">
-                          <Text variant="headingSm" as="h3">
-                            Select Products for Comparison
-                          </Text>
-                          <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                            {/* Dropdown 1: Merchant Own Store Product */}
-                            <BlockStack gap="150">
-                              <Select
-                                label="Select Merchant Own Store Calculation Product"
-                                options={
-                                  savedMerchantProducts.length > 0
-                                    ? savedMerchantProducts.map((p) => ({
-                                      label: `${p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} (${p.sku || "No SKU"} • $${Number(p.salePrice || 0).toFixed(2)})`,
-                                      value: getItemKey(p),
-                                    }))
-                                    : allCatalogProducts.map((p) => ({
-                                      label: `${p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} (${p.sku || "No SKU"} • $${Number(p.salePrice || 0).toFixed(2)})`,
-                                      value: getItemKey(p),
-                                    }))
-                                }
-                                value={comparisonMerchantProductId}
-                                onChange={(val) => setComparisonMerchantProductId(val)}
-                              />
-                              <Text variant="bodyXs" tone="subdued" as="p">
-                                Source: Merchant Store Profit profiles
-                              </Text>
-                            </BlockStack>
-
-                            {/* Dropdown 2: Competitor Store Product */}
-                            <BlockStack gap="150">
-                              <Select
-                                label="Select Competitor Store Calculation Product"
-                                options={
-                                  savedCompetitorEntries.length > 0
-                                    ? savedCompetitorEntries.map((p) => {
-                                      const comp = p.competitor || {};
-                                      return {
-                                        label: `${comp.storeName || "Competitor"} - ${comp.title || p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} ($${Number(comp.salePrice || 0).toFixed(2)})`,
-                                        value: p.entryKey,
-                                      };
-                                    })
-                                    : [
-                                      {
-                                        label: competitorInputs.title
-                                          ? `${competitorInputs.title} (${competitorInputs.storeName || "Competitor"} • $${Number(competitorInputs.salePrice || 0).toFixed(2)})`
-                                          : "Active Competitor Form Inputs",
-                                        value: selectedProduct.productId || "active_competitor",
-                                      },
-                                    ]
-                                }
-                                value={comparisonCompetitorProductId}
-                                onChange={(val) => setComparisonCompetitorProductId(val)}
-                              />
-                              <Text variant="bodyXs" tone="subdued" as="p">
-                                Source: Saved Competitor profiles
-                              </Text>
-                            </BlockStack>
-                          </InlineGrid>
-                        </BlockStack>
-                      </Card>
-
-                      {/* Side-by-Side Product Cards & Head-to-Head Comparison */}
-                      <InlineGrid columns={{ xs: 1, md: "1fr 1fr" }} gap="400">
-                        {/* Left Column: Side-by-Side Product Cards */}
-                        <BlockStack gap="300">
-                          {/* Merchant Product Summary Card */}
-                          <Card>
-                            <BlockStack gap="200">
-                              <InlineStack align="space-between" blockAlign="center">
-                                <Text variant="headingSm" as="h4">
-                                  Merchant Store Product
-                                </Text>
-                                <Badge tone="info">Your Store</Badge>
-                              </InlineStack>
-                              <InlineStack gap="300" blockAlign="center">
-                                <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
-                                  <Thumbnail
-                                    size="medium"
-                                    source={selectedComparisonMerchant?.imageUrl || ProductIcon}
-                                    alt={selectedComparisonMerchant?.title || "Merchant Product"}
-                                  />
-                                </Box>
-                                <BlockStack gap="050">
-                                  <Text variant="bodyMd" fontWeight="bold" as="p">
-                                    {selectedComparisonMerchant?.title || "No Merchant Product Selected"}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    SKU: {selectedComparisonMerchant?.sku || "N/A"}
-                                  </Text>
-                                  <Text variant="bodySm" as="p">
-                                    Price: <strong>${Number(selectedComparisonMerchant?.salePrice || 0).toFixed(2)}</strong> | Profit:{" "}
-                                    <Text
-                                      as="span"
-                                      fontWeight="bold"
-                                      tone={Number(selectedComparisonMerchant?.netProfit || 0) >= 0 ? "success" : "critical"}
-                                    >
-                                      ${Number(selectedComparisonMerchant?.netProfit || 0).toFixed(2)}
-                                    </Text>{" "}
-                                    ({Number(selectedComparisonMerchant?.netMarginPercent || 0).toFixed(1)}%)
-                                  </Text>
-                                </BlockStack>
-                              </InlineStack>
-                            </BlockStack>
-                          </Card>
-
-                          {/* Competitor Product Summary Card */}
-                          <Card>
-                            <BlockStack gap="200">
-                              <InlineStack align="space-between" blockAlign="center">
-                                <Text variant="headingSm" as="h4">
-                                  Competitor Target Product
-                                </Text>
-                                <Badge tone="magic">Competitor Store</Badge>
-                              </InlineStack>
-                              <InlineStack gap="300" blockAlign="center">
-                                <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
-                                  <Thumbnail
-                                    size="medium"
-                                    source={
-                                      selectedComparisonCompetitor?.competitor?.imageUrl ||
-                                      competitorInputs.imageUrl ||
-                                      ProductIcon
-                                    }
-                                    alt={selectedComparisonCompetitor?.competitor?.title || "Competitor Product"}
-                                  />
-                                </Box>
-                                <BlockStack gap="050">
-                                  <Text variant="bodyMd" fontWeight="bold" as="p">
-                                    {selectedComparisonCompetitor?.competitor?.title || competitorInputs.title || "No Competitor Profile Selected"}
-                                  </Text>
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    Store: {selectedComparisonCompetitor?.competitor?.storeName || competitorInputs.storeName || "Competitor Store"}
-                                  </Text>
-                                  <Text variant="bodySm" as="p">
-                                    Price:{" "}
-                                    <strong>
-                                      $
-                                      {Number(
-                                        selectedComparisonCompetitor?.competitor?.salePrice ?? competitorInputs.salePrice ?? 0
-                                      ).toFixed(2)}
-                                    </strong>{" "}
-                                    | Profit:{" "}
-                                    <Text
-                                      as="span"
-                                      fontWeight="bold"
-                                      tone={
-                                        Number(
-                                          selectedComparisonCompetitor?.competitor?.netProfit ?? calcCompetitor.netProfit
-                                        ) >= 0
-                                          ? "success"
-                                          : "critical"
-                                      }
-                                    >
-                                      $
-                                      {Number(
-                                        selectedComparisonCompetitor?.competitor?.netProfit ?? calcCompetitor.netProfit
-                                      ).toFixed(2)}
-                                    </Text>{" "}
-                                    (
-                                    {Number(
-                                      selectedComparisonCompetitor?.competitor?.netMarginPercent ?? calcCompetitor.netMarginPercent
-                                    ).toFixed(1)}
-                                    %)
-                                  </Text>
-                                </BlockStack>
-                              </InlineStack>
-                            </BlockStack>
-                          </Card>
-                        </BlockStack>
-
-                        {/* Right Column: Head-to-Head Margin Arbitrage Breakdown */}
-                        <Card>
+                        {/* Two Product Selection Dropdowns */}
+                        <Card padding="400">
                           <BlockStack gap="300">
-                            <InlineStack align="space-between" blockAlign="center" wrap>
-                              <Text variant="headingSm" as="h4">
-                                Head-to-Head Margin Arbitrage
-                              </Text>
-                              <Badge tone="magic">Store vs Competitor</Badge>
-                            </InlineStack>
-
-                            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                                <BlockStack gap="050">
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    Price Difference
-                                  </Text>
-                                  <Text
-                                    variant="bodyMd"
-                                    fontWeight="bold"
-                                    tone={calcComparisonArbitrage.priceDiff <= 0 ? "success" : "caution"}
-                                    as="p"
-                                  >
-                                    {calcComparisonArbitrage.priceDiff < 0
-                                      ? `-$${Math.abs(calcComparisonArbitrage.priceDiff).toFixed(2)} (Cheaper)`
-                                      : calcComparisonArbitrage.priceDiff > 0
-                                        ? `+$${calcComparisonArbitrage.priceDiff.toFixed(2)} (Higher)`
-                                        : "$0.00 (Same)"}
-                                  </Text>
-                                </BlockStack>
-                              </Box>
-
-                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                                <BlockStack gap="050">
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    Profit Edge / Unit
-                                  </Text>
-                                  <Text
-                                    variant="bodyMd"
-                                    fontWeight="bold"
-                                    tone={calcComparisonArbitrage.profitDiff >= 0 ? "success" : "critical"}
-                                    as="p"
-                                  >
-                                    {calcComparisonArbitrage.profitDiff >= 0
-                                      ? `+$${calcComparisonArbitrage.profitDiff.toFixed(2)}`
-                                      : `-$${Math.abs(calcComparisonArbitrage.profitDiff).toFixed(2)}`}
-                                  </Text>
-                                </BlockStack>
-                              </Box>
-
-                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                                <BlockStack gap="050">
-                                  <Text variant="bodyXs" tone="subdued" as="p">
-                                    Margin Difference
-                                  </Text>
-                                  <Text
-                                    variant="bodyMd"
-                                    fontWeight="bold"
-                                    tone={calcComparisonArbitrage.marginDiff >= 0 ? "success" : "critical"}
-                                    as="p"
-                                  >
-                                    {calcComparisonArbitrage.marginDiff >= 0
-                                      ? `+${calcComparisonArbitrage.marginDiff.toFixed(1)}%`
-                                      : `${calcComparisonArbitrage.marginDiff.toFixed(1)}%`}
-                                  </Text>
-                                </BlockStack>
-                              </Box>
-                            </InlineGrid>
-
-                            {/* AI Verdict */}
-                            <Box
-                              background="bg-surface-magic"
-                              padding="300"
-                              borderRadius="200"
-                              borderColor="border-magic"
-                              borderWidth="025"
-                            >
-                              <BlockStack gap="100">
-                                <Text variant="bodyXs" fontWeight="bold" as="p">
-                                  AI Strategic Verdict:
-                                </Text>
-                                <Text variant="bodyXs" as="p">
-                                  {calcComparisonArbitrage.verdict}
+                            <Text variant="headingSm" as="h3">
+                              Select Products for Comparison
+                            </Text>
+                            <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                              {/* Dropdown 1: Merchant Own Store Product */}
+                              <BlockStack gap="150">
+                                <Select
+                                  label="Select Merchant Own Store Calculation Product"
+                                  options={
+                                    merchantComparisonOptions.length > 0
+                                      ? merchantComparisonOptions
+                                      : [{ label: "No saved merchant products yet", value: "" }]
+                                  }
+                                  disabled={merchantComparisonOptions.length === 0}
+                                  value={effectiveComparisonMerchantId}
+                                  onChange={(val) => setComparisonMerchantProductId(val)}
+                                />
+                                <Text variant="bodyXs" tone="subdued" as="p">
+                                  Source: Merchant Store Profit profiles
                                 </Text>
                               </BlockStack>
-                            </Box>
 
-                            <Button variant="primary" icon={SaveIcon} onClick={handleSaveComparisonBenchmark} fullWidth>
-                              Save Comparison Benchmark
-                            </Button>
+                              {/* Dropdown 2: Competitor Store Product */}
+                              <BlockStack gap="150">
+                                <Select
+                                  label="Select Competitor Store Calculation Product"
+                                  options={competitorComparisonOptions}
+                                  value={effectiveComparisonCompetitorId}
+                                  onChange={(val) => setComparisonCompetitorProductId(val)}
+                                />
+                                <Text variant="bodyXs" tone="subdued" as="p">
+                                  Source: Saved Competitor profiles
+                                </Text>
+                              </BlockStack>
+                            </InlineGrid>
                           </BlockStack>
                         </Card>
-                      </InlineGrid>
-                    </BlockStack>
+
+                        {/* Side-by-Side Product Cards & Head-to-Head Comparison */}
+                        <InlineGrid columns={{ xs: 1, md: "1fr 1fr" }} gap="400">
+                          {/* Left Column: Side-by-Side Product Cards */}
+                          <BlockStack gap="300">
+                            {/* Merchant Product Summary Card */}
+                            <Card>
+                              <BlockStack gap="200">
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <Text variant="headingSm" as="h4">
+                                    Merchant Store Product
+                                  </Text>
+                                  <Badge tone="info">Your Store</Badge>
+                                </InlineStack>
+                                <InlineStack gap="300" blockAlign="center">
+                                  <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                    <Thumbnail
+                                      size="medium"
+                                      source={selectedComparisonMerchant?.imageUrl || ProductIcon}
+                                      alt={selectedComparisonMerchant?.title || "Merchant Product"}
+                                    />
+                                  </Box>
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="150" blockAlign="center" wrap>
+                                      <Text variant="bodyMd" fontWeight="bold" as="p">
+                                        {selectedComparisonMerchant?.title || "No Merchant Product Selected"}
+                                      </Text>
+                                      {selectedComparisonMerchant?.variantTitle && selectedComparisonMerchant.variantTitle !== "Default Title" && (
+                                        <Badge tone="attention" size="small">
+                                          {selectedComparisonMerchant.variantTitle}
+                                        </Badge>
+                                      )}
+                                    </InlineStack>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      SKU: {selectedComparisonMerchant?.sku || "N/A"}
+                                    </Text>
+                                    <Text variant="bodySm" as="p">
+                                      Price: <strong>${Number(selectedComparisonMerchant?.salePrice || 0).toFixed(2)}</strong> | Profit:{" "}
+                                      <Text
+                                        as="span"
+                                        fontWeight="bold"
+                                        tone={Number(selectedComparisonMerchant?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                      >
+                                        ${Number(selectedComparisonMerchant?.netProfit || 0).toFixed(2)}
+                                      </Text>{" "}
+                                      ({Number(selectedComparisonMerchant?.netMarginPercent || 0).toFixed(1)}%)
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                              </BlockStack>
+                            </Card>
+
+                            {/* Competitor Product Summary Card */}
+                            <Card>
+                              <BlockStack gap="200">
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <Text variant="headingSm" as="h4">
+                                    Competitor Target Product
+                                  </Text>
+                                  <Badge tone="magic">Competitor Store</Badge>
+                                </InlineStack>
+                                <InlineStack gap="300" blockAlign="center">
+                                  <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                    <Thumbnail
+                                      size="medium"
+                                      source={
+                                        selectedComparisonCompetitor?.competitor?.imageUrl ||
+                                        competitorInputs.imageUrl ||
+                                        ProductIcon
+                                      }
+                                      alt={selectedComparisonCompetitor?.competitor?.title || "Competitor Product"}
+                                    />
+                                  </Box>
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="150" blockAlign="center" wrap>
+                                      <Text variant="bodyMd" fontWeight="bold" as="p">
+                                        {selectedComparisonCompetitor?.competitor?.title || competitorInputs.title || "No Competitor Profile Selected"}
+                                      </Text>
+                                      {(selectedComparisonCompetitor?.competitor?.variantTitle || selectedComparisonCompetitor?.variantTitle) &&
+                                        (selectedComparisonCompetitor?.competitor?.variantTitle || selectedComparisonCompetitor?.variantTitle) !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {selectedComparisonCompetitor?.competitor?.variantTitle || selectedComparisonCompetitor?.variantTitle}
+                                          </Badge>
+                                        )}
+                                    </InlineStack>
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Store: {selectedComparisonCompetitor?.competitor?.storeName || competitorInputs.storeName || "Competitor Store"}
+                                    </Text>
+                                    <Text variant="bodySm" as="p">
+                                      Price:{" "}
+                                      <strong>
+                                        $
+                                        {Number(
+                                          selectedComparisonCompetitor?.competitor?.salePrice ?? competitorInputs.salePrice ?? 0
+                                        ).toFixed(2)}
+                                      </strong>{" "}
+                                      | Profit:{" "}
+                                      <Text
+                                        as="span"
+                                        fontWeight="bold"
+                                        tone={
+                                          Number(
+                                            selectedComparisonCompetitor?.competitor?.netProfit ?? calcCompetitor.netProfit
+                                          ) >= 0
+                                            ? "success"
+                                            : "critical"
+                                        }
+                                      >
+                                        $
+                                        {Number(
+                                          selectedComparisonCompetitor?.competitor?.netProfit ?? calcCompetitor.netProfit
+                                        ).toFixed(2)}
+                                      </Text>{" "}
+                                      (
+                                      {Number(
+                                        selectedComparisonCompetitor?.competitor?.netMarginPercent ?? calcCompetitor.netMarginPercent
+                                      ).toFixed(1)}
+                                      %)
+                                    </Text>
+                                  </BlockStack>
+                                </InlineStack>
+                              </BlockStack>
+                            </Card>
+                          </BlockStack>
+
+                          {/* Right Column: Head-to-Head Margin Arbitrage Breakdown */}
+                          <Card>
+                            <BlockStack gap="300">
+                              <InlineStack align="space-between" blockAlign="center" wrap>
+                                <Text variant="headingSm" as="h4">
+                                  Head-to-Head Margin Arbitrage
+                                </Text>
+                                <Badge tone="magic">Store vs Competitor</Badge>
+                              </InlineStack>
+
+                              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                                <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                  <BlockStack gap="050">
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Price Difference
+                                    </Text>
+                                    <Text
+                                      variant="bodyMd"
+                                      fontWeight="bold"
+                                      tone={calcComparisonArbitrage.priceDiff <= 0 ? "success" : "caution"}
+                                      as="p"
+                                    >
+                                      {calcComparisonArbitrage.priceDiff < 0
+                                        ? `-$${Math.abs(calcComparisonArbitrage.priceDiff).toFixed(2)} (Cheaper)`
+                                        : calcComparisonArbitrage.priceDiff > 0
+                                          ? `+$${calcComparisonArbitrage.priceDiff.toFixed(2)} (Higher)`
+                                          : "$0.00 (Same)"}
+                                    </Text>
+                                  </BlockStack>
+                                </Box>
+
+                                <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                  <BlockStack gap="050">
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Profit Edge / Unit
+                                    </Text>
+                                    <Text
+                                      variant="bodyMd"
+                                      fontWeight="bold"
+                                      tone={calcComparisonArbitrage.profitDiff >= 0 ? "success" : "critical"}
+                                      as="p"
+                                    >
+                                      {calcComparisonArbitrage.profitDiff >= 0
+                                        ? `+$${calcComparisonArbitrage.profitDiff.toFixed(2)}`
+                                        : `-$${Math.abs(calcComparisonArbitrage.profitDiff).toFixed(2)}`}
+                                    </Text>
+                                  </BlockStack>
+                                </Box>
+
+                                <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                  <BlockStack gap="050">
+                                    <Text variant="bodyXs" tone="subdued" as="p">
+                                      Margin Difference
+                                    </Text>
+                                    <Text
+                                      variant="bodyMd"
+                                      fontWeight="bold"
+                                      tone={calcComparisonArbitrage.marginDiff >= 0 ? "success" : "critical"}
+                                      as="p"
+                                    >
+                                      {calcComparisonArbitrage.marginDiff >= 0
+                                        ? `+${calcComparisonArbitrage.marginDiff.toFixed(1)}%`
+                                        : `${calcComparisonArbitrage.marginDiff.toFixed(1)}%`}
+                                    </Text>
+                                  </BlockStack>
+                                </Box>
+                              </InlineGrid>
+
+                              {/* AI Verdict */}
+                              <Box
+                                background="bg-surface-magic"
+                                padding="300"
+                                borderRadius="200"
+                                borderColor="border-magic"
+                                borderWidth="025"
+                              >
+                                <BlockStack gap="100">
+                                  <Text variant="bodyXs" fontWeight="bold" as="p">
+                                    AI Strategic Verdict:
+                                  </Text>
+                                  <Text variant="bodyXs" as="p">
+                                    {calcComparisonArbitrage.verdict}
+                                  </Text>
+                                </BlockStack>
+                              </Box>
+
+                              <Button variant="primary" icon={SaveIcon} onClick={handleSaveComparisonBenchmark} fullWidth>
+                                Save Comparison Benchmark
+                              </Button>
+                            </BlockStack>
+                          </Card>
+                        </InlineGrid>
+                      </BlockStack>
+                    </div>
                   )}
                 </Box>
               </Card>
@@ -5936,109 +6940,123 @@ export default function Index() {
               ]}
             >
               <Modal.Section>
-                <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <TextField
-                      label="Search products"
-                      labelHidden
-                      placeholder="Search products"
-                      value={storePickerSearch}
-                      onChange={(val) => {
-                        setStorePickerSearch(val);
-                        setStorePickerPage(1);
-                      }}
-                      prefix={<Icon source={SearchIcon} />}
-                      clearButton
-                      onClearButtonClick={() => {
-                        setStorePickerSearch("");
-                        setStorePickerPage(1);
-                      }}
-                      autoComplete="off"
-                    />
+                <BlockStack gap="400">
+                  <TextField
+                    label="Search products"
+                    labelHidden
+                    placeholder="Search products by title, variant, or SKU"
+                    value={storePickerSearch}
+                    onChange={(val) => {
+                      setStorePickerSearch(val);
+                      setStorePickerPage(1);
+                    }}
+                    prefix={<Icon source={SearchIcon} />}
+                    clearButton
+                    onClearButtonClick={() => {
+                      setStorePickerSearch("");
+                      setStorePickerPage(1);
+                    }}
+                    autoComplete="off"
+                  />
 
-                    <BlockStack gap="200">
-                      {paginatedStorePickerProducts.length > 0 ? (
-                        paginatedStorePickerProducts.map((prod) => {
-                          const prodKey = getItemKey(prod);
-                          const isSelected =
-                            selectedStorePickerProduct &&
-                            getItemKey(selectedStorePickerProduct) === prodKey;
-                          return (
-                            <Box
-                              key={prodKey}
-                              padding="250"
-                              borderRadius="200"
-                              borderWidth="025"
-                              borderColor={isSelected ? "border-emphasis" : "border"}
-                              background={isSelected ? "bg-surface-selected" : "bg-surface"}
+                  <Card padding="0">
+                    <ResourceList
+                      resourceName={{ singular: "product", plural: "products" }}
+                      items={paginatedStorePickerProducts}
+                      emptyState={
+                        <EmptySearchResult
+                          title="No products found"
+                          description="Try adjusting your search query."
+                          withIllustration
+                        />
+                      }
+                      renderItem={(prod) => {
+                        const prodKey = getItemKey(prod);
+                        const isSelected =
+                          Boolean(selectedStorePickerProduct) &&
+                          getItemKey(selectedStorePickerProduct) === prodKey;
+                        const subtitle = [
+                          prod.variantTitle || null,
+                          prod.sku ? `SKU: ${prod.sku}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ");
+
+                        return (
+                          <ResourceItem
+                            id={prodKey}
+                            accessibilityLabel={`Select ${prod.title}`}
+                            onClick={() =>
+                              setSelectedStorePickerProduct(isSelected ? null : prod)
+                            }
+                          >
+                            <InlineStack
+                              align="space-between"
+                              blockAlign="center"
+                              gap="300"
+                              wrap={false}
                             >
-                              <InlineStack align="space-between" blockAlign="center" gap="300" wrap={false}>
-                                <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                  <Checkbox
-                                    label=""
-                                    labelHidden
-                                    checked={Boolean(isSelected)}
-                                    onChange={() =>
-                                      setSelectedStorePickerProduct(isSelected ? null : prod)
-                                    }
-                                  />
-                                  <Thumbnail
-                                    source={prod.imageUrl || ImageIcon}
-                                    alt={prod.title}
-                                    size="small"
-                                  />
-                                  <BlockStack gap="050">
-                                    <Button
-                                      variant="plain"
-                                      textAlign="left"
-                                      onClick={() =>
-                                        setSelectedStorePickerProduct(isSelected ? null : prod)
-                                      }
-                                    >
-                                      {prod.title}
-                                    </Button>
-                                    {prod.variantTitle && (
-                                      <Text variant="bodyXs" tone="subdued" as="span">
-                                        {prod.variantTitle}
-                                      </Text>
-                                    )}
-                                  </BlockStack>
-                                </InlineStack>
-                                <Text variant="bodyMd" fontWeight="medium" as="span">
+                              <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                <RadioButton
+                                  label={prod.title}
+                                  labelHidden
+                                  name="store-picker-product"
+                                  checked={isSelected}
+                                  onChange={() =>
+                                    setSelectedStorePickerProduct(isSelected ? null : prod)
+                                  }
+                                />
+                                <Thumbnail
+                                  source={prod.imageUrl || ImageIcon}
+                                  alt={prod.title}
+                                  size="small"
+                                />
+                                <BlockStack gap="050">
+                                  <Text variant="bodyMd" fontWeight="semibold" as="span">
+                                    {prod.title}
+                                  </Text>
+                                  {subtitle && (
+                                    <Text variant="bodyXs" tone="subdued" as="span">
+                                      {subtitle}
+                                    </Text>
+                                  )}
+                                </BlockStack>
+                              </InlineStack>
+                              <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                {isSelected && <Badge tone="info">Selected</Badge>}
+                                <Text variant="bodyMd" fontWeight="semibold" as="span" numeric>
                                   ${Number(prod.salePrice || 0).toFixed(2)}
                                 </Text>
                               </InlineStack>
-                            </Box>
-                          );
-                        })
-                      ) : (
-                        <Box padding="400">
-                          <Text variant="bodyMd" tone="subdued" alignment="center" as="p">
-                            No products found.
-                          </Text>
-                        </Box>
-                      )}
-                    </BlockStack>
+                            </InlineStack>
+                          </ResourceItem>
+                        );
+                      }}
+                    />
+                  </Card>
 
-                    <InlineStack align="space-between" blockAlign="center">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <InlineStack gap="200" blockAlign="center">
+                      <Badge tone={selectedStorePickerProduct ? "info" : undefined}>
+                        {selectedStorePickerProduct ? "1/1 selected" : "0/1 selected"}
+                      </Badge>
                       <Text variant="bodyXs" tone="subdued" as="span">
-                        {selectedStorePickerProduct ? "1/1" : "0/1"} products selected • Page{" "}
-                        {storePickerPage} of {totalStorePickerPages} ({filteredStorePickerProducts.length}{" "}
-                        total)
+                        Page {storePickerPage} of {totalStorePickerPages} (
+                        {filteredStorePickerProducts.length} total)
                       </Text>
-                      {totalStorePickerPages > 1 && (
-                        <Pagination
-                          hasPrevious={storePickerPage > 1}
-                          onPrevious={() => setStorePickerPage((p) => Math.max(1, p - 1))}
-                          hasNext={storePickerPage < totalStorePickerPages}
-                          onNext={() =>
-                            setStorePickerPage((p) => Math.min(totalStorePickerPages, p + 1))
-                          }
-                        />
-                      )}
                     </InlineStack>
-                  </BlockStack>
-                </Box>
+                    {totalStorePickerPages > 1 && (
+                      <Pagination
+                        hasPrevious={storePickerPage > 1}
+                        onPrevious={() => setStorePickerPage((p) => Math.max(1, p - 1))}
+                        hasNext={storePickerPage < totalStorePickerPages}
+                        onNext={() =>
+                          setStorePickerPage((p) => Math.min(totalStorePickerPages, p + 1))
+                        }
+                      />
+                    )}
+                  </InlineStack>
+                </BlockStack>
               </Modal.Section>
             </Modal>
 

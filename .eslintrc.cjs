@@ -17,7 +17,7 @@ module.exports = {
   env: {
     browser: true,
     commonjs: true,
-    es6: true,
+    es2022: true,
   },
   ignorePatterns: ["!**/.server", "!**/.client", "build/**", ".react-router/**"],
 

@@ -20,6 +20,8 @@ const businessRecommendationsRoutes = require("./routes/businessRecommendationsR
 const profitReportsRoutes = require("./routes/profitReportsRoutes");
 const analyticsRoutes = require("./routes/analyticsRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
+const orderProfitRoutes = require("./routes/orderProfitRoutes");
+const saleCampaignRoutes = require("./routes/saleCampaignRoutes");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -63,6 +65,8 @@ app.use("/api/business-recommendations", businessRecommendationsRoutes);
 app.use("/api/profit-reports", profitReportsRoutes);
 app.use("/api/analytics", analyticsRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/orders", orderProfitRoutes);
+app.use("/api/sales-campaigns", saleCampaignRoutes);
 
 // 404 & centralized error handling
 app.use(notFoundHandler);

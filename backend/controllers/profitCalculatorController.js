@@ -1,5 +1,6 @@
 const ProductCostProfile = require("../models/ProductCostProfile");
 const { calculateProfit } = require("../services/profitCalculatorService");
+const { recalculateOrdersForShop } = require("../services/orderProfitService");
 const asyncHandler = require("../middleware/asyncHandler");
 const AppError = require("../utils/AppError");
 const { sendSuccess } = require("../utils/apiResponse");
@@ -157,7 +158,7 @@ exports.saveProductCost = asyncHandler(async (req, res) => {
     const existingCompetitors = Array.isArray(existingProfile?.competitors) && existingProfile.competitors.length > 0
       ? existingProfile.competitors
       : existingProfile?.competitor &&
-          (existingProfile.competitor.storeName || existingProfile.competitor.salePrice > 0 || existingProfile.competitor.title)
+        (existingProfile.competitor.storeName || existingProfile.competitor.salePrice > 0 || existingProfile.competitor.title)
         ? [{ ...existingProfile.competitor, competitorId: existingProfile.competitor.competitorId || "comp-primary" }]
         : [];
 
@@ -238,6 +239,10 @@ exports.saveProductCost = asyncHandler(async (req, res) => {
     { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
   );
 
+  if (saveTarget !== "competitor") {
+    await recalculateOrdersForShop(shop);
+  }
+
   return sendSuccess(res, profile, { calculation: calc });
 });
 
@@ -249,10 +254,10 @@ exports.seedSampleProducts = asyncHandler(async (req, res) => {
 // 6. Delete a product cost profile or competitor benchmark
 exports.deleteProductCost = asyncHandler(async (req, res) => {
   const shop = req.shop;
-  const productId = req.query.productId || req.body.productId;
-  const variantId = req.query.variantId ?? req.body.variantId;
-  const target = req.query.target || req.body.target || "all";
-  const competitorId = req.query.competitorId || req.body.competitorId || "";
+  const productId = req.query?.productId || req.body?.productId;
+  const variantId = req.query?.variantId ?? req.body?.variantId;
+  const target = req.query?.target || req.body?.target || "all";
+  const competitorId = req.query?.competitorId || req.body?.competitorId || "";
 
   if (!productId) {
     throw new AppError("shop and productId are required", 400);
@@ -291,5 +296,6 @@ exports.deleteProductCost = asyncHandler(async (req, res) => {
   }
 
   await ProductCostProfile.findOneAndDelete(filter);
+  await recalculateOrdersForShop(shop);
   return sendSuccess(res, undefined, { message: "Product profile deleted successfully" });
 });

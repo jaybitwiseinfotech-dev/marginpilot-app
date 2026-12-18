@@ -1599,7 +1599,7 @@ export default function AnalyticsPage() {
                                       <Text as="span" variant="bodyMd" fontWeight="semibold">
                                         {p.title}
                                       </Text>
-                                      {hasVariant && <Badge tone="info">Variant: {p.variantTitle}</Badge>}
+                                      {hasVariant && <Badge tone="attention" size="small">{p.variantTitle}</Badge>}
                                     </InlineStack>
                                     <Text as="span" variant="bodySm" tone="subdued">
                                       {p.sku} · {p.vendor}
@@ -1683,7 +1683,7 @@ export default function AnalyticsPage() {
                                   </InlineStack>
                                   {tierBadge(p.marginTier)}
                                 </InlineStack>
-                                {hasVariant && <Badge tone="info">Variant: {p.variantTitle}</Badge>}
+                                {hasVariant && <Badge tone="attention" size="small">{p.variantTitle}</Badge>}
                                 <Divider />
                                 <InlineGrid columns={2} gap="300">
                                   <BlockStack gap="050">
@@ -1839,7 +1839,7 @@ export default function AnalyticsPage() {
                                         {c.productTitle}
                                       </Text>
                                       {c.variantTitle && c.variantTitle !== "Default Title" && (
-                                        <Badge tone="info">Variant: {c.variantTitle}</Badge>
+                                        <Badge tone="attention" size="small">{c.variantTitle}</Badge>
                                       )}
                                     </InlineStack>
                                     <Text as="span" variant="bodySm" tone="subdued">
@@ -1969,7 +1969,7 @@ export default function AnalyticsPage() {
                                   <Badge tone={positionTone}>{positionLabel}</Badge>
                                 </InlineStack>
                                 {c.variantTitle && c.variantTitle !== "Default Title" && (
-                                  <Badge tone="info">Variant: {c.variantTitle}</Badge>
+                                  <Badge tone="attention" size="small">{c.variantTitle}</Badge>
                                 )}
                                 <BlockStack gap="050">
                                   <Text as="span" variant="bodySm" tone="subdued">Competitor Store</Text>

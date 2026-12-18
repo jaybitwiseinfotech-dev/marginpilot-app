@@ -751,143 +751,143 @@ export default function DiscountImpactAnalyzer({ onNavigate }) {
               {activeModalProduct && (
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <InlineStack gap="200" blockAlign="center" wrap>
-                      <Badge tone="success">Cost Waterfall Breakdown</Badge>
-                      <Text as="span" variant="bodySm" tone="subdued">
-                        SKU: {activeModalProduct.sku} • Simulated Discount: {activeModalProduct.discPercent}% (-${activeModalProduct.discAmount.toFixed(2)})
+                    <BlockStack gap="400">
+                      <InlineStack gap="200" blockAlign="center" wrap>
+                        <Badge tone="success">Cost Waterfall Breakdown</Badge>
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          SKU: {activeModalProduct.sku} • Simulated Discount: {activeModalProduct.discPercent}% (-${activeModalProduct.discAmount.toFixed(2)})
+                        </Text>
+                      </InlineStack>
+
+                      <Text as="h3" variant="headingSm">
+                        Where the Profit Actually Goes (Doc Section 3 Waterfall):
                       </Text>
-                    </InlineStack>
 
-                    <Text as="h3" variant="headingSm">
-                      Where the Profit Actually Goes (Doc Section 3 Waterfall):
-                    </Text>
+                      <Card padding="0">
+                        <IndexTable
+                          resourceName={{ singular: "component", plural: "components" }}
+                          itemCount={7}
+                          selectable={false}
+                          headings={[
+                            { title: "Cost Component" },
+                            { title: "Regular Retail", alignment: "end" },
+                            { title: `Discounted (${activeModalProduct.discPercent}%)`, alignment: "end" },
+                            { title: "Impact Note", alignment: "end" },
+                          ]}
+                        >
+                          <IndexTable.Row id="wf-price" position={0}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd" fontWeight="semibold">1. Selling Price</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd" fontWeight="semibold" tone="critical">${activeModalProduct.discountedPrice.toFixed(2)}</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="critical">-${activeModalProduct.discAmount.toFixed(2)} markdown</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
 
-                    <Card padding="0">
-                      <IndexTable
-                        resourceName={{ singular: "component", plural: "components" }}
-                        itemCount={7}
-                        selectable={false}
-                        headings={[
-                          { title: "Cost Component" },
-                          { title: "Regular Retail", alignment: "end" },
-                          { title: `Discounted (${activeModalProduct.discPercent}%)`, alignment: "end" },
-                          { title: "Impact Note", alignment: "end" },
-                        ]}
+                          <IndexTable.Row id="wf-cogs" position={1}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd">2. Unit COGS (Wholesale/Mfg)</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.cogs.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.cogs.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="subdued">Fixed (0% discount)</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+
+                          <IndexTable.Row id="wf-ship" position={2}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd">3. Shipping & Packaging</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.shippingCost.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.shippingCost.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="subdued">Fixed carrier fee</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+
+                          <IndexTable.Row id="wf-gw" position={3}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd">4. Payment Gateway (2.9% + $0.30)</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>${((activeModalProduct.regularPrice * 0.029) + 0.3).toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.discountedGatewayFee.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="success">Slight fee reduction</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+
+                          <IndexTable.Row id="wf-ads" position={4}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd">5. Ad Spend / CAC Allocation</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.adSpendPerUnit.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.adSpendPerUnit.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="subdued">Fixed ad acquisition</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+
+                          <IndexTable.Row id="wf-ret" position={5}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd">6. Amortized Return Loss</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.returnLoss.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>${activeModalProduct.returnLoss.toFixed(2)}</IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" tone="subdued">Return rate allowance</Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+
+                          <IndexTable.Row id="wf-net" position={6}>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Profit Take-Home</Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                                ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
+                              </Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text
+                                as="span"
+                                variant="bodyMd"
+                                fontWeight="bold"
+                                tone={
+                                  activeModalProduct.discountedNetProfit > 0
+                                    ? activeModalProduct.discountedNetMargin > 15
+                                      ? "success"
+                                      : "caution"
+                                    : "critical"
+                                }
+                              >
+                                ${activeModalProduct.discountedNetProfit.toFixed(2)} ({activeModalProduct.discountedNetMargin}%)
+                              </Text>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">
+                                -{activeModalProduct.profitErosionPercent}% profit erased
+                              </Text>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+                        </IndexTable>
+                      </Card>
+
+                      <Banner
+                        tone={activeModalProduct.badgeTone}
+                        title={`${activeModalProduct.safetyLabel}: ${activeModalProduct.recommendation}`}
                       >
-                        <IndexTable.Row id="wf-price" position={0}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd" fontWeight="semibold">1. Selling Price</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd" fontWeight="semibold">${activeModalProduct.regularPrice.toFixed(2)}</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd" fontWeight="semibold" tone="critical">${activeModalProduct.discountedPrice.toFixed(2)}</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="critical">-${activeModalProduct.discAmount.toFixed(2)} markdown</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-cogs" position={1}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd">2. Unit COGS (Wholesale/Mfg)</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.cogs.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.cogs.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="subdued">Fixed (0% discount)</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-ship" position={2}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd">3. Shipping & Packaging</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.shippingCost.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.shippingCost.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="subdued">Fixed carrier fee</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-gw" position={3}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd">4. Payment Gateway (2.9% + $0.30)</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>${((activeModalProduct.regularPrice * 0.029) + 0.3).toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.discountedGatewayFee.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="success">Slight fee reduction</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-ads" position={4}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd">5. Ad Spend / CAC Allocation</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.adSpendPerUnit.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.adSpendPerUnit.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="subdued">Fixed ad acquisition</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-ret" position={5}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd">6. Amortized Return Loss</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.returnLoss.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>${activeModalProduct.returnLoss.toFixed(2)}</IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" tone="subdued">Return rate allowance</Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-
-                        <IndexTable.Row id="wf-net" position={6}>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Profit Take-Home</Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                              ${activeModalProduct.regularNetProfit.toFixed(2)} ({activeModalProduct.regularNetMargin}%)
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text
-                              as="span"
-                              variant="bodyMd"
-                              fontWeight="bold"
-                              tone={
-                                activeModalProduct.discountedNetProfit > 0
-                                  ? activeModalProduct.discountedNetMargin > 15
-                                    ? "success"
-                                    : "caution"
-                                  : "critical"
-                              }
-                            >
-                              ${activeModalProduct.discountedNetProfit.toFixed(2)} ({activeModalProduct.discountedNetMargin}%)
-                            </Text>
-                          </IndexTable.Cell>
-                          <IndexTable.Cell>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">
-                              -{activeModalProduct.profitErosionPercent}% profit erased
-                            </Text>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-                      </IndexTable>
-                    </Card>
-
-                    <Banner
-                      tone={activeModalProduct.badgeTone}
-                      title={`${activeModalProduct.safetyLabel}: ${activeModalProduct.recommendation}`}
-                    >
-                      <Text as="p" variant="bodySm">
-                        <Text as="span" fontWeight="bold">Discount Safety Floor:</Text> Do not exceed {activeModalProduct.maxSafeDiscountPercent}% discount (${activeModalProduct.maxSafeDiscountAmount.toFixed(2)} off). Any discount above this will cause the SKU to sell below loaded cost (${activeModalProduct.breakEvenPrice.toFixed(2)} break-even).
-                      </Text>
-                    </Banner>
-                  </BlockStack>
+                        <Text as="p" variant="bodySm">
+                          <Text as="span" fontWeight="bold">Discount Safety Floor:</Text> Do not exceed {activeModalProduct.maxSafeDiscountPercent}% discount (${activeModalProduct.maxSafeDiscountAmount.toFixed(2)} off). Any discount above this will cause the SKU to sell below loaded cost (${activeModalProduct.breakEvenPrice.toFixed(2)} break-even).
+                        </Text>
+                      </Banner>
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               )}

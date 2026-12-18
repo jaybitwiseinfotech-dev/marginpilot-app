@@ -1,6 +1,7 @@
 const HiddenCostSettings = require("../models/HiddenCostSettings");
 const ProductCostProfile = require("../models/ProductCostProfile");
 const { auditHiddenCost } = require("../services/hiddenCostService");
+const { recalculateOrdersForShop } = require("../services/orderProfitService");
 
 // 1. Get store-wide hidden cost audit summary & settings
 exports.getHiddenCostSummary = async (req, res) => {
@@ -162,6 +163,8 @@ exports.saveSettings = async (req, res) => {
       { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
 
+    await recalculateOrdersForShop(shop);
+
     return res.status(200).json({ success: true, data: settings });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
@@ -189,6 +192,7 @@ exports.saveSkuOverride = async (req, res) => {
     }
 
     await settings.save();
+    await recalculateOrdersForShop(shop);
 
     return res.status(200).json({ success: true, data: settings });
   } catch (error) {
@@ -199,8 +203,8 @@ exports.saveSkuOverride = async (req, res) => {
 // 5. Delete SKU-level hidden cost override
 exports.deleteSkuOverride = async (req, res) => {
   try {
-    const shop = req.query.shop || req.body.shop;
-    const productId = req.query.productId || req.body.productId;
+    const shop = req.query?.shop || req.body?.shop;
+    const productId = req.query?.productId || req.body?.productId;
     if (!shop || !productId) {
       return res.status(400).json({ success: false, error: "Shop and productId are required" });
     }
@@ -211,6 +215,7 @@ exports.deleteSkuOverride = async (req, res) => {
         (o) => o.productId !== productId && o.productId !== `comp-${productId}`
       );
       await settings.save();
+      await recalculateOrdersForShop(shop);
     }
 
     return res.status(200).json({ success: true, message: "Override deleted successfully", data: settings });

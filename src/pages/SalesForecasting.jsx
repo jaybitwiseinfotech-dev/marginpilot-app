@@ -447,665 +447,665 @@ export default function SalesForecasting({ onNavigate }) {
     >
       <Box paddingInline={{ xs: "400", sm: "0" }}>
         {loading ? (
-        <PageLoadingState
-          title="Loading AI Sales Forecasting..."
-          description="Synthesizing historical trends, sales velocity, and profit projections."
-        />
-      ) : (
-        <BlockStack gap="500">
-          {/* Top 4 KPI Summary Cards */}
-          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-            <Card>
-              <BlockStack gap="100">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="success">
-                  PROJECTED NET PROFIT ({horizonDays}D)
-                </Text>
-                <Text as="p" variant="headingXl" fontWeight="bold" tone="success">
-                  ${summary.totalProfit.toLocaleString()}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  {selectedTab === 0 ? "Merchant store real cash return" : "Competitor benchmark profit"}
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  PROJECTED GROSS REVENUE ({horizonDays}D)
-                </Text>
-                <Text as="p" variant="headingXl" fontWeight="bold">
-                  ${summary.totalRevenue.toLocaleString()}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Average net margin: {summary.overallMargin}%
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
-                  FORECASTED UNIT DEMAND
-                </Text>
-                <Text as="p" variant="headingXl" fontWeight="bold">
-                  {summary.totalUnits.toLocaleString()}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Across {summary.totalProducts} {selectedTab === 0 ? "store" : "competitor"} products
-                </Text>
-              </BlockStack>
-            </Card>
-
-            <Card>
-              <BlockStack gap="100">
-                <Text as="p" variant="bodySm" fontWeight="semibold" tone="critical">
-                  HIGH-MARGIN STOCKOUT RISK
-                </Text>
-                <Text as="p" variant="headingXl" fontWeight="bold" tone="critical">
-                  {summary.highMarginStockoutAlerts}
-                </Text>
-                <Text as="p" variant="bodySm" tone="subdued">
-                  Champions depleting in ≤ 30 days
-                </Text>
-              </BlockStack>
-            </Card>
-          </InlineGrid>
-
-          {/* Time Horizon & Growth Scenario Toggle Bar */}
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="400">
-                {/* Horizon Selection */}
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  <Text as="span" variant="bodySm" fontWeight="bold">
-                    Forecast Horizon:
+          <PageLoadingState
+            title="Loading AI Sales Forecasting..."
+            description="Synthesizing historical trends, sales velocity, and profit projections."
+          />
+        ) : (
+          <BlockStack gap="500">
+            {/* Top 4 KPI Summary Cards */}
+            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="success">
+                    PROJECTED NET PROFIT ({horizonDays}D)
                   </Text>
-                  <ButtonGroup variant="segmented">
-                    {[
-                      { id: "30", label: "30 Days" },
-                      { id: "60", label: "60 Days" },
-                      { id: "90", label: "90 Days (Quarter)" },
-                    ].map((item) => (
-                      <Button
-                        key={item.id}
-                        icon={CalendarIcon}
-                        pressed={horizonDays === item.id}
-                        onClick={() => setHorizonDays(item.id)}
-                      >
-                        {item.label}
-                      </Button>
-                    ))}
-                  </ButtonGroup>
-                </InlineStack>
-
-                {/* Scenario Selection */}
-                <InlineStack gap="200" blockAlign="center" wrap>
-                  <Text as="span" variant="bodySm" fontWeight="bold">
-                    Growth Scenario:
+                  <Text as="p" variant="headingXl" fontWeight="bold" tone="success">
+                    ${summary.totalProfit.toLocaleString()}
                   </Text>
-                  <ButtonGroup variant="segmented">
-                    {[
-                      { id: "conservative", label: "Conservative (-10%)" },
-                      { id: "expected", label: "Expected (Baseline)" },
-                      { id: "optimistic", label: "Optimistic (+15%)" },
-                    ].map((item) => (
-                      <Button
-                        key={item.id}
-                        pressed={scenario === item.id}
-                        onClick={() => setScenario(item.id)}
-                      >
-                        {item.label}
-                      </Button>
-                    ))}
-                  </ButtonGroup>
-                </InlineStack>
-              </InlineStack>
-
-              <Divider />
-
-              {/* Visual Revenue vs Net Profit Gap Bar */}
-              <BlockStack gap="200">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <Text as="span" variant="bodySm" fontWeight="semibold">
-                    Projected Gross Revenue vs. Retained True Profit ({summary.overallMargin}% Retention)
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {selectedTab === 0 ? "Merchant store real cash return" : "Competitor benchmark profit"}
                   </Text>
-                  <Text as="span" variant="bodySm" tone="subdued">
-                    ${summary.totalProfit.toLocaleString()} Net Cash / ${summary.totalRevenue.toLocaleString()} Revenue
-                  </Text>
-                </InlineStack>
-                <ProgressBar
-                  progress={Math.min(100, Math.max(5, summary.overallMargin))}
-                  tone="success"
-                  size="small"
-                />
-              </BlockStack>
-            </BlockStack>
-          </Card>
+                </BlockStack>
+              </Card>
 
-          {/* Main 2-Column Section: Table on Left + Inspector on Right */}
-          <Layout>
-            <Layout.Section>
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    PROJECTED GROSS REVENUE ({horizonDays}D)
+                  </Text>
+                  <Text as="p" variant="headingXl" fontWeight="bold">
+                    ${summary.totalRevenue.toLocaleString()}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Average net margin: {summary.overallMargin}%
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="subdued">
+                    FORECASTED UNIT DEMAND
+                  </Text>
+                  <Text as="p" variant="headingXl" fontWeight="bold">
+                    {summary.totalUnits.toLocaleString()}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Across {summary.totalProducts} {selectedTab === 0 ? "store" : "competitor"} products
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodySm" fontWeight="semibold" tone="critical">
+                    HIGH-MARGIN STOCKOUT RISK
+                  </Text>
+                  <Text as="p" variant="headingXl" fontWeight="bold" tone="critical">
+                    {summary.highMarginStockoutAlerts}
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Champions depleting in ≤ 30 days
+                  </Text>
+                </BlockStack>
+              </Card>
+            </InlineGrid>
+
+            {/* Time Horizon & Growth Scenario Toggle Bar */}
+            <Card>
               <BlockStack gap="400">
-                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
-
-                {/* Table Toolbar */}
-                <Card>
-                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                    <InlineStack gap="300" blockAlign="center" wrap>
-                      <Box minWidth="220px">
-                        <TextField
-                          label="Search products"
-                          labelHidden
-                          placeholder="Search product or SKU..."
-                          value={searchTerm}
-                          onChange={setSearchTerm}
-                          prefix={<Icon source={SearchIcon} />}
-                          autoComplete="off"
-                          clearButton
-                          onClearButtonClick={() => setSearchTerm("")}
-                        />
-                      </Box>
-
-                      <ButtonGroup variant="segmented">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="400">
+                  {/* Horizon Selection */}
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    <Text as="span" variant="bodySm" fontWeight="bold">
+                      Forecast Horizon:
+                    </Text>
+                    <ButtonGroup variant="segmented">
+                      {[
+                        { id: "30", label: "30 Days" },
+                        { id: "60", label: "60 Days" },
+                        { id: "90", label: "90 Days (Quarter)" },
+                      ].map((item) => (
                         <Button
-                          pressed={stockoutFilter === "all"}
-                          onClick={() => setStockoutFilter("all")}
+                          key={item.id}
+                          icon={CalendarIcon}
+                          pressed={horizonDays === item.id}
+                          onClick={() => setHorizonDays(item.id)}
                         >
-                          All
+                          {item.label}
                         </Button>
-                        <Button
-                          icon={AlertTriangleIcon}
-                          pressed={stockoutFilter === "stockout_soon"}
-                          onClick={() => setStockoutFilter("stockout_soon")}
-                        >
-                          Stockout Soon
-                        </Button>
-                        <Button
-                          icon={StarIcon}
-                          pressed={stockoutFilter === "high_margin"}
-                          onClick={() => setStockoutFilter("high_margin")}
-                        >
-                          Champions
-                        </Button>
-                      </ButtonGroup>
-                    </InlineStack>
-
-                    <InlineStack gap="200" blockAlign="center">
-                      <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
-                        Sort:
-                      </Text>
-                      <Select
-                        label="Sort by"
-                        labelHidden
-                        options={sortOptions}
-                        value={sortBy}
-                        onChange={setSortBy}
-                      />
-                    </InlineStack>
+                      ))}
+                    </ButtonGroup>
                   </InlineStack>
-                </Card>
 
-                {/* Forecast Table */}
-                <Card padding="0">
-                  <Box padding="400" background="bg-surface-secondary">
-                    <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                      <InlineStack gap="200" blockAlign="center">
-                        <Text as="h3" variant="headingSm">
-                          {selectedTab === 0 ? "Merchant Own Store Sales & Profit Forecast" : "Competitor Store Benchmark Forecast"}
-                        </Text>
-                        <Badge tone="success">{filteredCatalog.length} Products</Badge>
-                      </InlineStack>
-                      <Text as="span" variant="bodySm" tone="subdued">
-                        Forward {horizonDays}-Day Projection ({scenario.toUpperCase()})
-                      </Text>
-                    </InlineStack>
-                  </Box>
-
-                  <IndexTable
-                    resourceName={{ singular: "product", plural: "products" }}
-                    itemCount={filteredCatalog.length}
-                    selectable={false}
-                    emptyState={
-                      <EmptyState heading="No forecasted products found" image="">
-                        <p>Try adjusting your search or filter selection.</p>
-                      </EmptyState>
-                    }
-                    headings={[
-                      { title: "Product" },
-                      { title: "Stock / Runway" },
-                      { title: `Forecast (${horizonDays}d)` },
-                      { title: "Revenue" },
-                      { title: "Net Profit" },
-                      { title: "Margin" },
-                    ]}
-                  >
-                    {filteredCatalog.map((p, index) => {
-                      const isSelected = p.productId === activeForecast.productId;
-                      const velocityDelta = (p.trendVelocity * 100 - 100).toFixed(0);
-                      return (
-                        <IndexTable.Row
-                          id={p.productId}
-                          key={p.productId}
-                          position={index}
-                          selected={isSelected}
-                          onClick={() => setSelectedProductId(p.productId)}
+                  {/* Scenario Selection */}
+                  <InlineStack gap="200" blockAlign="center" wrap>
+                    <Text as="span" variant="bodySm" fontWeight="bold">
+                      Growth Scenario:
+                    </Text>
+                    <ButtonGroup variant="segmented">
+                      {[
+                        { id: "conservative", label: "Conservative (-10%)" },
+                        { id: "expected", label: "Expected (Baseline)" },
+                        { id: "optimistic", label: "Optimistic (+15%)" },
+                      ].map((item) => (
+                        <Button
+                          key={item.id}
+                          pressed={scenario === item.id}
+                          onClick={() => setScenario(item.id)}
                         >
-                          <IndexTable.Cell>
-                            <InlineStack gap="300" blockAlign="center" wrap={false}>
-                              {p.imageUrl ? (
-                                <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-                              ) : (
-                                <Box padding="200" background="bg-surface-secondary" borderRadius="100">
-                                  <Icon
-                                    source={selectedTab === 1 ? OrganizationIcon : PackageIcon}
-                                    tone="subdued"
-                                  />
-                                </Box>
-                              )}
-                              <BlockStack gap="050">
+                          {item.label}
+                        </Button>
+                      ))}
+                    </ButtonGroup>
+                  </InlineStack>
+                </InlineStack>
+
+                <Divider />
+
+                {/* Visual Revenue vs Net Profit Gap Bar */}
+                <BlockStack gap="200">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                      Projected Gross Revenue vs. Retained True Profit ({summary.overallMargin}% Retention)
+                    </Text>
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      ${summary.totalProfit.toLocaleString()} Net Cash / ${summary.totalRevenue.toLocaleString()} Revenue
+                    </Text>
+                  </InlineStack>
+                  <ProgressBar
+                    progress={Math.min(100, Math.max(5, summary.overallMargin))}
+                    tone="success"
+                    size="small"
+                  />
+                </BlockStack>
+              </BlockStack>
+            </Card>
+
+            {/* Main 2-Column Section: Table on Left + Inspector on Right */}
+            <Layout>
+              <Layout.Section>
+                <BlockStack gap="400">
+                  <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+
+                  {/* Table Toolbar */}
+                  <Card>
+                    <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                      <InlineStack gap="300" blockAlign="center" wrap>
+                        <Box minWidth="220px">
+                          <TextField
+                            label="Search products"
+                            labelHidden
+                            placeholder="Search product or SKU..."
+                            value={searchTerm}
+                            onChange={setSearchTerm}
+                            prefix={<Icon source={SearchIcon} />}
+                            autoComplete="off"
+                            clearButton
+                            onClearButtonClick={() => setSearchTerm("")}
+                          />
+                        </Box>
+
+                        <ButtonGroup variant="segmented">
+                          <Button
+                            pressed={stockoutFilter === "all"}
+                            onClick={() => setStockoutFilter("all")}
+                          >
+                            All
+                          </Button>
+                          <Button
+                            icon={AlertTriangleIcon}
+                            pressed={stockoutFilter === "stockout_soon"}
+                            onClick={() => setStockoutFilter("stockout_soon")}
+                          >
+                            Stockout Soon
+                          </Button>
+                          <Button
+                            icon={StarIcon}
+                            pressed={stockoutFilter === "high_margin"}
+                            onClick={() => setStockoutFilter("high_margin")}
+                          >
+                            Champions
+                          </Button>
+                        </ButtonGroup>
+                      </InlineStack>
+
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
+                          Sort:
+                        </Text>
+                        <Select
+                          label="Sort by"
+                          labelHidden
+                          options={sortOptions}
+                          value={sortBy}
+                          onChange={setSortBy}
+                        />
+                      </InlineStack>
+                    </InlineStack>
+                  </Card>
+
+                  {/* Forecast Table */}
+                  <Card padding="0">
+                    <Box padding="400" background="bg-surface-secondary">
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                        <InlineStack gap="200" blockAlign="center">
+                          <Text as="h3" variant="headingSm">
+                            {selectedTab === 0 ? "Merchant Own Store Sales & Profit Forecast" : "Competitor Store Benchmark Forecast"}
+                          </Text>
+                          <Badge tone="success">{filteredCatalog.length} Products</Badge>
+                        </InlineStack>
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          Forward {horizonDays}-Day Projection ({scenario.toUpperCase()})
+                        </Text>
+                      </InlineStack>
+                    </Box>
+
+                    <IndexTable
+                      resourceName={{ singular: "product", plural: "products" }}
+                      itemCount={filteredCatalog.length}
+                      selectable={false}
+                      emptyState={
+                        <EmptyState heading="No forecasted products found" image="">
+                          <p>Try adjusting your search or filter selection.</p>
+                        </EmptyState>
+                      }
+                      headings={[
+                        { title: "Product" },
+                        { title: "Stock / Runway" },
+                        { title: `Forecast (${horizonDays}d)` },
+                        { title: "Revenue" },
+                        { title: "Net Profit" },
+                        { title: "Margin" },
+                      ]}
+                    >
+                      {filteredCatalog.map((p, index) => {
+                        const isSelected = p.productId === activeForecast.productId;
+                        const velocityDelta = (p.trendVelocity * 100 - 100).toFixed(0);
+                        return (
+                          <IndexTable.Row
+                            id={p.productId}
+                            key={p.productId}
+                            position={index}
+                            selected={isSelected}
+                            onClick={() => setSelectedProductId(p.productId)}
+                          >
+                            <IndexTable.Cell>
+                              <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                {p.imageUrl ? (
+                                  <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
+                                ) : (
+                                  <Box padding="200" background="bg-surface-secondary" borderRadius="100">
+                                    <Icon
+                                      source={selectedTab === 1 ? OrganizationIcon : PackageIcon}
+                                      tone="subdued"
+                                    />
+                                  </Box>
+                                )}
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                    {p.title}
+                                  </Text>
+                                  <Text as="span" variant="bodySm" tone="subdued">
+                                    {p.storeName ? `${p.storeName} • ` : ""}SKU: {p.sku} • ${p.salePrice.toFixed(2)}
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </IndexTable.Cell>
+
+                            <IndexTable.Cell>
+                              <BlockStack gap="100">
                                 <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                  {p.title}
+                                  {p.inventoryCount > 500 ? "Market Stock" : `${p.inventoryCount} units`}
+                                </Text>
+                                <Badge
+                                  tone={p.stockoutBadgeTone}
+                                  icon={p.stockoutRisk === "safe" ? CheckCircleIcon : AlertTriangleIcon}
+                                >
+                                  {p.stockoutBadge}
+                                </Badge>
+                              </BlockStack>
+                            </IndexTable.Cell>
+
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodyMd" fontWeight="bold">
+                                  {p.projectedUnits.toLocaleString()} units
                                 </Text>
                                 <Text as="span" variant="bodySm" tone="subdued">
-                                  {p.storeName ? `${p.storeName} • ` : ""}SKU: {p.sku} • ${p.salePrice.toFixed(2)}
+                                  Velocity: {Number(velocityDelta) >= 0 ? `+${velocityDelta}%` : `${velocityDelta}%`}
                                 </Text>
                               </BlockStack>
-                            </InlineStack>
-                          </IndexTable.Cell>
+                            </IndexTable.Cell>
 
-                          <IndexTable.Cell>
-                            <BlockStack gap="100">
-                              <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                {p.inventoryCount > 500 ? "Market Stock" : `${p.inventoryCount} units`}
-                              </Text>
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                  ${Math.round(p.projectedRevenue).toLocaleString()}
+                                </Text>
+                                <Text as="span" variant="bodySm" tone="subdued">
+                                  ${p.salePrice.toFixed(2)}/ea
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text
+                                  as="span"
+                                  variant="bodyMd"
+                                  fontWeight="bold"
+                                  tone={p.projectedNetProfit > 0 ? "success" : "critical"}
+                                >
+                                  ${Math.round(p.projectedNetProfit).toLocaleString()}
+                                </Text>
+                                <Text as="span" variant="bodySm" tone="subdued">
+                                  ${p.trueNetProfitPerUnit.toFixed(2)}/unit
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+
+                            <IndexTable.Cell>
                               <Badge
-                                tone={p.stockoutBadgeTone}
-                                icon={p.stockoutRisk === "safe" ? CheckCircleIcon : AlertTriangleIcon}
+                                tone={
+                                  p.netMargin >= 25
+                                    ? "success"
+                                    : p.netMargin >= 10
+                                      ? "warning"
+                                      : "critical"
+                                }
                               >
-                                {p.stockoutBadge}
+                                {p.netMargin}%
                               </Badge>
-                            </BlockStack>
-                          </IndexTable.Cell>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+                        );
+                      })}
+                    </IndexTable>
+                  </Card>
+                </BlockStack>
+              </Layout.Section>
 
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyMd" fontWeight="bold">
-                                {p.projectedUnits.toLocaleString()} units
-                              </Text>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                Velocity: {Number(velocityDelta) >= 0 ? `+${velocityDelta}%` : `${velocityDelta}%`}
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
+              {/* Right Column: Active Forecast & Reorder Inspector */}
+              <Layout.Section variant="oneThird">
+                <Card>
+                  <BlockStack gap="400">
+                    <BlockStack gap="050">
+                      <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
+                        ACTIVE FORECAST INSPECTOR ({selectedTab === 0 ? "MERCHANT" : "COMPETITOR"})
+                      </Text>
+                      <Text as="h3" variant="headingMd">
+                        {activeForecast.title}
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        {activeForecast.storeName ? `${activeForecast.storeName} • ` : ""}SKU: {activeForecast.sku} • Retail: ${activeForecast.salePrice?.toFixed(2)}
+                      </Text>
+                    </BlockStack>
 
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyMd" fontWeight="semibold">
-                                ${Math.round(p.projectedRevenue).toLocaleString()}
-                              </Text>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                ${p.salePrice.toFixed(2)}/ea
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
+                    {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
+                    <Box
+                      padding="300"
+                      background="bg-surface-secondary"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor="border"
+                    >
+                      <BlockStack gap="150">
+                        <InlineStack align="space-between" blockAlign="center">
+                          <Text as="span" variant="bodySm" fontWeight="bold">
+                            WHERE THE PROFIT ACTUALLY GOES
+                          </Text>
+                          <Badge tone="success">Doc Section 3</Badge>
+                        </InlineStack>
 
-                          <IndexTable.Cell>
-                            <BlockStack gap="050">
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="subdued">Sale price:</Text>
+                          <Text as="span" variant="bodySm" fontWeight="semibold">
+                            ${activeForecast.salePrice?.toFixed(2)}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: product cost (COGS)</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${activeForecast.cogs?.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: shipping</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${activeForecast.shippingCost?.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: payment / transaction fees</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${(activeForecast.gatewayFee || 0).toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: advertising expense</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${activeForecast.adSpendPerUnit?.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: discounts</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${activeForecast.discountPerUnit?.toFixed(2)}</Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="critical">less: returns (amortized)</Text>
+                          <Text as="span" variant="bodySm" tone="critical">-${activeForecast.returnLoss?.toFixed(2)}</Text>
+                        </InlineStack>
+
+                        <Divider />
+
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
+                            Actual Unit Profit:
+                          </Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
+                            ${activeForecast.trueNetProfitPerUnit?.toFixed(2)} ({activeForecast.netMargin}%)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
+
+                    {/* Forward Projection Summary */}
+                    <Box
+                      padding="300"
+                      background="bg-surface-secondary"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor="border"
+                    >
+                      <BlockStack gap="150">
+                        <Text as="p" variant="bodySm" fontWeight="bold">
+                          FORWARD {horizonDays}-DAY FORECAST ({scenario.toUpperCase()})
+                        </Text>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="subdued">Projected Demand:</Text>
+                          <Text as="span" variant="bodySm" fontWeight="bold">
+                            {activeForecast.projectedUnits?.toLocaleString()} units
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="subdued">Projected Revenue:</Text>
+                          <Text as="span" variant="bodySm" fontWeight="semibold">
+                            ${Math.round(activeForecast.projectedRevenue || 0).toLocaleString()}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodySm" tone="subdued">Total Loaded Costs:</Text>
+                          <Text as="span" variant="bodySm" fontWeight="semibold" tone="caution">
+                            -${Math.round(activeForecast.projectedCost || 0).toLocaleString()}
+                          </Text>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between">
+                          <Text as="span" variant="bodyMd" fontWeight="bold">Projected Net Profit:</Text>
+                          <Text
+                            as="span"
+                            variant="bodyMd"
+                            fontWeight="bold"
+                            tone={activeForecast.projectedNetProfit > 0 ? "success" : "critical"}
+                          >
+                            ${Math.round(activeForecast.projectedNetProfit || 0).toLocaleString()} ({activeForecast.netMargin}%)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
+
+                    {/* Reorder Recommendation Box */}
+                    {activeForecast.recommendedReorder > 0 ? (
+                      <Banner
+                        tone="warning"
+                        title={`Reorder Trigger Recommended (+${activeForecast.recommendedReorder} units)`}
+                        icon={AlertTriangleIcon}
+                      >
+                        <Text as="p" variant="bodySm">
+                          Current stock ({activeForecast.inventoryCount} units) will deplete in{" "}
+                          <Text as="span" fontWeight="bold">{activeForecast.daysOfInventory} days</Text>. Ordering{" "}
+                          <Text as="span" fontWeight="bold">{activeForecast.recommendedReorder} units</Text> prevents lost sales and unlocks ~${Math.round(activeForecast.reorderProfitPotential).toLocaleString()} in profit.
+                        </Text>
+                      </Banner>
+                    ) : (
+                      <Banner tone="success" icon={CheckCircleIcon}>
+                        <Text as="p" variant="bodySm">
+                          Adequate stock buffer ({activeForecast.daysOfInventory} days of supply on hand).
+                        </Text>
+                      </Banner>
+                    )}
+
+                    {/* Price Uplift Simulator */}
+                    <Box
+                      padding="300"
+                      background="bg-surface-success"
+                      borderRadius="200"
+                      borderWidth="025"
+                      borderColor="border-success"
+                    >
+                      <BlockStack gap="300">
+                        <InlineStack gap="150" blockAlign="center">
+                          <Icon source={MagicIcon} tone="success" />
+                          <Text as="h4" variant="headingSm" tone="success">
+                            Price Uplift Simulator
+                          </Text>
+                        </InlineStack>
+
+                        <DollarField
+                          label="Adjust Selling Price ($)"
+                          step="1"
+                          prefix="$"
+                          value={activeSimPriceChange}
+                          onChange={(value) =>
+                            setSimPriceChangeByProductId((prev) => ({
+                              ...prev,
+                              [activeProduct.productId]: value,
+                            }))
+                          }
+                          autoComplete="off"
+                        />
+
+                        <Box
+                          padding="250"
+                          background="bg-surface"
+                          borderRadius="150"
+                          borderWidth="025"
+                          borderColor="border-success"
+                        >
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" fontWeight="semibold" tone="success">
+                                Simulated Margin:
+                              </Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
+                                {simCalc.newMargin}%
+                              </Text>
+                            </InlineStack>
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" fontWeight="semibold" tone="success">
+                                Forecasted Profit Delta:
+                              </Text>
                               <Text
                                 as="span"
-                                variant="bodyMd"
+                                variant="bodySm"
                                 fontWeight="bold"
-                                tone={p.projectedNetProfit > 0 ? "success" : "critical"}
+                                tone={simCalc.profitDelta >= 0 ? "success" : "critical"}
                               >
-                                ${Math.round(p.projectedNetProfit).toLocaleString()}
+                                {simCalc.profitDelta >= 0
+                                  ? `+$${simCalc.profitDelta.toLocaleString()}`
+                                  : `-$${Math.abs(simCalc.profitDelta).toLocaleString()}`}
                               </Text>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                ${p.trueNetProfitPerUnit.toFixed(2)}/unit
-                              </Text>
-                            </BlockStack>
-                          </IndexTable.Cell>
+                            </InlineStack>
+                          </BlockStack>
+                        </Box>
+                      </BlockStack>
+                    </Box>
 
-                          <IndexTable.Cell>
-                            <Badge
-                              tone={
-                                p.netMargin >= 25
-                                  ? "success"
-                                  : p.netMargin >= 10
-                                  ? "warning"
-                                  : "critical"
-                              }
-                            >
-                              {p.netMargin}%
-                            </Badge>
-                          </IndexTable.Cell>
-                        </IndexTable.Row>
-                      );
-                    })}
-                  </IndexTable>
+                    {/* Navigation Action Buttons */}
+                    <BlockStack gap="200">
+                      <Button
+                        variant="primary"
+                        fullWidth
+                        icon={LightbulbIcon}
+                        onClick={() => onNavigate && onNavigate("smart-pricing-advisor")}
+                      >
+                        Optimize Price in Pricing Advisor
+                      </Button>
+                      <Button
+                        fullWidth
+                        icon={ChartVerticalIcon}
+                        onClick={() => onNavigate && onNavigate("profitability-ranking")}
+                      >
+                        View in Profitability Ranking
+                      </Button>
+                    </BlockStack>
+                  </BlockStack>
                 </Card>
-              </BlockStack>
-            </Layout.Section>
+              </Layout.Section>
+            </Layout>
 
-            {/* Right Column: Active Forecast & Reorder Inspector */}
-            <Layout.Section variant="oneThird">
-              <Card>
-                <BlockStack gap="400">
+            {/* Forecasting & Capital Playbook: The 3 Principles of Profit-First Forecasting */}
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack gap="300" blockAlign="center">
+                  <Box padding="200" background="bg-surface-success" borderRadius="200">
+                    <Icon source={ShieldCheckMarkIcon} tone="success" />
+                  </Box>
                   <BlockStack gap="050">
-                    <Text as="p" variant="bodySm" fontWeight="bold" tone="subdued">
-                      ACTIVE FORECAST INSPECTOR ({selectedTab === 0 ? "MERCHANT" : "COMPETITOR"})
-                    </Text>
-                    <Text as="h3" variant="headingMd">
-                      {activeForecast.title}
-                    </Text>
+                    <InlineStack gap="200" blockAlign="center">
+                      <Text as="h3" variant="headingMd">
+                        The 3 Principles of Profit-First Forecasting
+                      </Text>
+                      <Badge tone="success">Forecasting Playbook</Badge>
+                    </InlineStack>
                     <Text as="p" variant="bodySm" tone="subdued">
-                      {activeForecast.storeName ? `${activeForecast.storeName} • ` : ""}SKU: {activeForecast.sku} • Retail: ${activeForecast.salePrice?.toFixed(2)}
+                      Core demand-planning rules to preserve working capital and prevent expensive stockouts
                     </Text>
                   </BlockStack>
+                </InlineStack>
 
-                  {/* Doc Section 3: Where the Profit Actually Goes Breakdown */}
+                <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
                   <Box
-                    padding="300"
-                    background="bg-surface-secondary"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor="border"
-                  >
-                    <BlockStack gap="150">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text as="span" variant="bodySm" fontWeight="bold">
-                          WHERE THE PROFIT ACTUALLY GOES
-                        </Text>
-                        <Badge tone="success">Doc Section 3</Badge>
-                      </InlineStack>
-
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="subdued">Sale price:</Text>
-                        <Text as="span" variant="bodySm" fontWeight="semibold">
-                          ${activeForecast.salePrice?.toFixed(2)}
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: product cost (COGS)</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${activeForecast.cogs?.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: shipping</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${activeForecast.shippingCost?.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: payment / transaction fees</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${(activeForecast.gatewayFee || 0).toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: advertising expense</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${activeForecast.adSpendPerUnit?.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: discounts</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${activeForecast.discountPerUnit?.toFixed(2)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="critical">less: returns (amortized)</Text>
-                        <Text as="span" variant="bodySm" tone="critical">-${activeForecast.returnLoss?.toFixed(2)}</Text>
-                      </InlineStack>
-
-                      <Divider />
-
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
-                          Actual Unit Profit:
-                        </Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
-                          ${activeForecast.trueNetProfitPerUnit?.toFixed(2)} ({activeForecast.netMargin}%)
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
-                  </Box>
-
-                  {/* Forward Projection Summary */}
-                  <Box
-                    padding="300"
-                    background="bg-surface-secondary"
-                    borderRadius="200"
-                    borderWidth="025"
-                    borderColor="border"
-                  >
-                    <BlockStack gap="150">
-                      <Text as="p" variant="bodySm" fontWeight="bold">
-                        FORWARD {horizonDays}-DAY FORECAST ({scenario.toUpperCase()})
-                      </Text>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="subdued">Projected Demand:</Text>
-                        <Text as="span" variant="bodySm" fontWeight="bold">
-                          {activeForecast.projectedUnits?.toLocaleString()} units
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="subdued">Projected Revenue:</Text>
-                        <Text as="span" variant="bodySm" fontWeight="semibold">
-                          ${Math.round(activeForecast.projectedRevenue || 0).toLocaleString()}
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodySm" tone="subdued">Total Loaded Costs:</Text>
-                        <Text as="span" variant="bodySm" fontWeight="semibold" tone="caution">
-                          -${Math.round(activeForecast.projectedCost || 0).toLocaleString()}
-                        </Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text as="span" variant="bodyMd" fontWeight="bold">Projected Net Profit:</Text>
-                        <Text
-                          as="span"
-                          variant="bodyMd"
-                          fontWeight="bold"
-                          tone={activeForecast.projectedNetProfit > 0 ? "success" : "critical"}
-                        >
-                          ${Math.round(activeForecast.projectedNetProfit || 0).toLocaleString()} ({activeForecast.netMargin}%)
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
-                  </Box>
-
-                  {/* Reorder Recommendation Box */}
-                  {activeForecast.recommendedReorder > 0 ? (
-                    <Banner
-                      tone="warning"
-                      title={`Reorder Trigger Recommended (+${activeForecast.recommendedReorder} units)`}
-                      icon={AlertTriangleIcon}
-                    >
-                      <Text as="p" variant="bodySm">
-                        Current stock ({activeForecast.inventoryCount} units) will deplete in{" "}
-                        <Text as="span" fontWeight="bold">{activeForecast.daysOfInventory} days</Text>. Ordering{" "}
-                        <Text as="span" fontWeight="bold">{activeForecast.recommendedReorder} units</Text> prevents lost sales and unlocks ~${Math.round(activeForecast.reorderProfitPotential).toLocaleString()} in profit.
-                      </Text>
-                    </Banner>
-                  ) : (
-                    <Banner tone="success" icon={CheckCircleIcon}>
-                      <Text as="p" variant="bodySm">
-                        Adequate stock buffer ({activeForecast.daysOfInventory} days of supply on hand).
-                      </Text>
-                    </Banner>
-                  )}
-
-                  {/* Price Uplift Simulator */}
-                  <Box
-                    padding="300"
+                    padding="400"
                     background="bg-surface-success"
                     borderRadius="200"
                     borderWidth="025"
                     borderColor="border-success"
                   >
-                    <BlockStack gap="300">
-                      <InlineStack gap="150" blockAlign="center">
-                        <Icon source={MagicIcon} tone="success" />
-                        <Text as="h4" variant="headingSm" tone="success">
-                          Price Uplift Simulator
-                        </Text>
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Icon source={PackageIcon} tone="success" />
+                        <Badge tone="success">Principle 1</Badge>
                       </InlineStack>
-
-                      <DollarField
-                        label="Adjust Selling Price ($)"
-                        step="1"
-                        prefix="$"
-                        value={activeSimPriceChange}
-                        onChange={(value) =>
-                          setSimPriceChangeByProductId((prev) => ({
-                            ...prev,
-                            [activeProduct.productId]: value,
-                          }))
-                        }
-                        autoComplete="off"
-                      />
-
-                      <Box
-                        padding="250"
-                        background="bg-surface"
-                        borderRadius="150"
-                        borderWidth="025"
-                        borderColor="border-success"
-                      >
-                        <BlockStack gap="100">
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="semibold" tone="success">
-                              Simulated Margin:
-                            </Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone="success">
-                              {simCalc.newMargin}%
-                            </Text>
-                          </InlineStack>
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="semibold" tone="success">
-                              Forecasted Profit Delta:
-                            </Text>
-                            <Text
-                              as="span"
-                              variant="bodySm"
-                              fontWeight="bold"
-                              tone={simCalc.profitDelta >= 0 ? "success" : "critical"}
-                            >
-                              {simCalc.profitDelta >= 0
-                                ? `+$${simCalc.profitDelta.toLocaleString()}`
-                                : `-$${Math.abs(simCalc.profitDelta).toLocaleString()}`}
-                            </Text>
-                          </InlineStack>
-                        </BlockStack>
-                      </Box>
+                      <Text as="h4" variant="headingSm" tone="success">
+                        Protect High-Margin Inventory Runways
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Stocking out on a 35% margin Champion costs real cash. Always trigger purchase orders when runway drops below supplier lead time + 14 days.
+                      </Text>
                     </BlockStack>
                   </Box>
 
-                  {/* Navigation Action Buttons */}
-                  <BlockStack gap="200">
-                    <Button
-                      variant="primary"
-                      fullWidth
-                      icon={LightbulbIcon}
-                      onClick={() => onNavigate && onNavigate("smart-pricing-advisor")}
-                    >
-                      Optimize Price in Pricing Advisor
-                    </Button>
-                    <Button
-                      fullWidth
-                      icon={ChartVerticalIcon}
-                      onClick={() => onNavigate && onNavigate("profitability-ranking")}
-                    >
-                      View in Profitability Ranking
-                    </Button>
-                  </BlockStack>
-                </BlockStack>
-              </Card>
-            </Layout.Section>
-          </Layout>
+                  <Box
+                    padding="400"
+                    background="bg-surface-warning"
+                    borderRadius="200"
+                    borderWidth="025"
+                    borderColor="border-warning"
+                  >
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Icon source={AlertTriangleIcon} tone="caution" />
+                        <Badge tone="warning">Principle 2</Badge>
+                      </InlineStack>
+                      <Text as="h4" variant="headingSm" tone="caution">
+                        Beware the Volume Illusion
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        High projected unit sales on a 5% margin product ties up working capital with minimal return. Prioritize cash into higher-margin SKUs.
+                      </Text>
+                    </BlockStack>
+                  </Box>
 
-          {/* Forecasting & Capital Playbook: The 3 Principles of Profit-First Forecasting */}
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack gap="300" blockAlign="center">
-                <Box padding="200" background="bg-surface-success" borderRadius="200">
-                  <Icon source={ShieldCheckMarkIcon} tone="success" />
-                </Box>
-                <BlockStack gap="050">
-                  <InlineStack gap="200" blockAlign="center">
-                    <Text as="h3" variant="headingMd">
-                      The 3 Principles of Profit-First Forecasting
-                    </Text>
-                    <Badge tone="success">Forecasting Playbook</Badge>
-                  </InlineStack>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    Core demand-planning rules to preserve working capital and prevent expensive stockouts
-                  </Text>
-                </BlockStack>
-              </InlineStack>
-
-              <InlineGrid columns={{ xs: 1, md: 3 }} gap="400">
-                <Box
-                  padding="400"
-                  background="bg-surface-success"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border-success"
-                >
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Icon source={PackageIcon} tone="success" />
-                      <Badge tone="success">Principle 1</Badge>
-                    </InlineStack>
-                    <Text as="h4" variant="headingSm" tone="success">
-                      Protect High-Margin Inventory Runways
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Stocking out on a 35% margin Champion costs real cash. Always trigger purchase orders when runway drops below supplier lead time + 14 days.
-                    </Text>
-                  </BlockStack>
-                </Box>
-
-                <Box
-                  padding="400"
-                  background="bg-surface-warning"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border-warning"
-                >
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Icon source={AlertTriangleIcon} tone="caution" />
-                      <Badge tone="warning">Principle 2</Badge>
-                    </InlineStack>
-                    <Text as="h4" variant="headingSm" tone="caution">
-                      Beware the Volume Illusion
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      High projected unit sales on a 5% margin product ties up working capital with minimal return. Prioritize cash into higher-margin SKUs.
-                    </Text>
-                  </BlockStack>
-                </Box>
-
-                <Box
-                  padding="400"
-                  background="bg-surface-info"
-                  borderRadius="200"
-                  borderWidth="025"
-                  borderColor="border-info"
-                >
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center">
-                      <Icon source={LightbulbIcon} tone="info" />
-                      <Badge tone="info">Principle 3</Badge>
-                    </InlineStack>
-                    <Text as="h4" variant="headingSm" tone="info">
-                      Align Prices with Surging Demand
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      When velocity trends upward (+10%), test a modest price increase (+3% to +5%) in Smart Pricing Advisor to boost net profit without hurting conversion.
-                    </Text>
-                  </BlockStack>
-                </Box>
-              </InlineGrid>
-            </BlockStack>
-          </Card>
-        </BlockStack>
-      )}
+                  <Box
+                    padding="400"
+                    background="bg-surface-info"
+                    borderRadius="200"
+                    borderWidth="025"
+                    borderColor="border-info"
+                  >
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between" blockAlign="center">
+                        <Icon source={LightbulbIcon} tone="info" />
+                        <Badge tone="info">Principle 3</Badge>
+                      </InlineStack>
+                      <Text as="h4" variant="headingSm" tone="info">
+                        Align Prices with Surging Demand
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        When velocity trends upward (+10%), test a modest price increase (+3% to +5%) in Smart Pricing Advisor to boost net profit without hurting conversion.
+                      </Text>
+                    </BlockStack>
+                  </Box>
+                </InlineGrid>
+              </BlockStack>
+            </Card>
+          </BlockStack>
+        )}
       </Box>
     </Page>
   );

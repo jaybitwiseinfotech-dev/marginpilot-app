@@ -784,203 +784,203 @@ export default function ProfitLeakageDetector({ onNavigate }) {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Banner
-                      title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
-                      tone={activeModalProduct.severityTone}
-                    >
-                      <p>{activeModalProduct.recommendedFix}</p>
-                    </Banner>
+                    <BlockStack gap="400">
+                      <Banner
+                        title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
+                        tone={activeModalProduct.severityTone}
+                      >
+                        <p>{activeModalProduct.recommendedFix}</p>
+                      </Banner>
 
-                    <InlineGrid columns={2} gap="300">
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued" as="p">
-                          Retail Selling Price
-                        </Text>
-                        <Text variant="headingMd" as="p">
-                          ${activeModalProduct.salePrice.toFixed(2)}
-                        </Text>
-                      </Box>
-                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued" as="p">
-                          COGS + Freight
-                        </Text>
-                        <Text variant="headingMd" as="p">
-                          ${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}
-                        </Text>
-                      </Box>
-                      <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="caution" as="p">
-                          Discount Per Unit
-                        </Text>
-                        <Text variant="headingMd" tone="caution" as="p">
-                          -${activeModalProduct.discountPerUnit.toFixed(2)}
-                        </Text>
-                      </Box>
-                      <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="critical" as="p">
-                          Return Loss Per Unit
-                        </Text>
-                        <Text variant="headingMd" tone="critical" as="p">
-                          -${activeModalProduct.returnLoss.toFixed(2)}
-                        </Text>
-                      </Box>
-                    </InlineGrid>
-
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="150">
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold" as="span">
-                            Where the Profit Actually Goes:
+                      <InlineGrid columns={2} gap="300">
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            Retail Selling Price
                           </Text>
-                          <Badge tone="info">Per Unit Breakdown</Badge>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            Sale price
-                          </Text>
-                          <Text variant="bodyXs" fontWeight="semibold" as="span">
+                          <Text variant="headingMd" as="p">
                             ${activeModalProduct.salePrice.toFixed(2)}
                           </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: product cost (COGS)
+                        </Box>
+                        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            COGS + Freight
                           </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
-                            -${activeModalProduct.cogs.toFixed(2)}
+                          <Text variant="headingMd" as="p">
+                            ${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}
                           </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: shipping
+                        </Box>
+                        <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="caution" as="p">
+                            Discount Per Unit
                           </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
-                            -${activeModalProduct.shippingCost.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: payment / transaction fees
-                          </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
-                            -${activeModalProduct.gatewayFee.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: advertising expense
-                          </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
-                            -${activeModalProduct.adSpendPerUnit.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: discounts
-                          </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
+                          <Text variant="headingMd" tone="caution" as="p">
                             -${activeModalProduct.discountPerUnit.toFixed(2)}
                           </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued" as="span">
-                            less: returns (amortized)
+                        </Box>
+                        <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="critical" as="p">
+                            Return Loss Per Unit
                           </Text>
-                          <Text variant="bodyXs" tone="critical" as="span">
+                          <Text variant="headingMd" tone="critical" as="p">
                             -${activeModalProduct.returnLoss.toFixed(2)}
                           </Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text
-                            variant="bodySm"
-                            fontWeight="bold"
-                            tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}
-                            as="span"
-                          >
-                            Actual Unit Profit
-                          </Text>
-                          <Text
-                            variant="bodySm"
-                            fontWeight="bold"
-                            tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}
-                            as="span"
-                          >
-                            ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
-                          </Text>
-                        </InlineStack>
-                      </BlockStack>
-                    </Box>
-
-                    <Divider />
-
-                    <Text variant="headingSm" as="h4">
-                      Simulate Margin Recovery
-                    </Text>
-                    <InlineGrid columns={2} gap="300">
-                      <DollarField
-                        label="Simulated Discount ($)"
-                        value={plugSimulationDiscount}
-                        onChange={setPlugSimulationDiscount}
-                        autoComplete="off"
-                        helpText="Lowering discount directly recovers bottom line profit."
-                      />
-                      <PercentageField
-                        label="Simulated Return Rate (%)"
-                        min={0}
-                        max={100}
-                        value={plugSimulationReturnRate}
-                        onChange={setPlugSimulationReturnRate}
-                        autoComplete="off"
-                        helpText="Reducing returns from sizing accuracy recovers lost shipping."
-                      />
-                    </InlineGrid>
-
-                    {(() => {
-                      const simDisc = parseFloat(plugSimulationDiscount) || 0;
-                      const simRetRate = (parseFloat(plugSimulationReturnRate) || 0) / 100;
-                      const simRetLoss = simRetRate * activeModalProduct.returnCostPerUnit;
-                      const simTotalDeductions =
-                        activeModalProduct.cogs +
-                        activeModalProduct.shippingCost +
-                        activeModalProduct.gatewayFee +
-                        simDisc +
-                        simRetLoss +
-                        activeModalProduct.adSpendPerUnit;
-                      const simNetProfit = activeModalProduct.salePrice - simTotalDeductions;
-                      const simMargin =
-                        activeModalProduct.salePrice > 0
-                          ? (simNetProfit / activeModalProduct.salePrice) * 100
-                          : 0;
-                      const recoveredPerMonth =
-                        (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
-
-                      return (
-                        <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <BlockStack gap="050">
-                              <Text variant="bodyMd" fontWeight="semibold" tone="success" as="span">
-                                Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued" as="span">
-                                Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050" align="end">
-                              <Text variant="headingSm" tone="success" as="span">
-                                +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued" as="span">
-                                Recovered Profit
-                              </Text>
-                            </BlockStack>
-                          </InlineStack>
                         </Box>
-                      );
-                    })()}
-                  </BlockStack>
+                      </InlineGrid>
+
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <BlockStack gap="150">
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold" as="span">
+                              Where the Profit Actually Goes:
+                            </Text>
+                            <Badge tone="info">Per Unit Breakdown</Badge>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              Sale price
+                            </Text>
+                            <Text variant="bodyXs" fontWeight="semibold" as="span">
+                              ${activeModalProduct.salePrice.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: product cost (COGS)
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.cogs.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: shipping
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.shippingCost.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: payment / transaction fees
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.gatewayFee.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: advertising expense
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.adSpendPerUnit.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: discounts
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.discountPerUnit.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued" as="span">
+                              less: returns (amortized)
+                            </Text>
+                            <Text variant="bodyXs" tone="critical" as="span">
+                              -${activeModalProduct.returnLoss.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text
+                              variant="bodySm"
+                              fontWeight="bold"
+                              tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}
+                              as="span"
+                            >
+                              Actual Unit Profit
+                            </Text>
+                            <Text
+                              variant="bodySm"
+                              fontWeight="bold"
+                              tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}
+                              as="span"
+                            >
+                              ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
+                            </Text>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+
+                      <Divider />
+
+                      <Text variant="headingSm" as="h4">
+                        Simulate Margin Recovery
+                      </Text>
+                      <InlineGrid columns={2} gap="300">
+                        <DollarField
+                          label="Simulated Discount ($)"
+                          value={plugSimulationDiscount}
+                          onChange={setPlugSimulationDiscount}
+                          autoComplete="off"
+                          helpText="Lowering discount directly recovers bottom line profit."
+                        />
+                        <PercentageField
+                          label="Simulated Return Rate (%)"
+                          min={0}
+                          max={100}
+                          value={plugSimulationReturnRate}
+                          onChange={setPlugSimulationReturnRate}
+                          autoComplete="off"
+                          helpText="Reducing returns from sizing accuracy recovers lost shipping."
+                        />
+                      </InlineGrid>
+
+                      {(() => {
+                        const simDisc = parseFloat(plugSimulationDiscount) || 0;
+                        const simRetRate = (parseFloat(plugSimulationReturnRate) || 0) / 100;
+                        const simRetLoss = simRetRate * activeModalProduct.returnCostPerUnit;
+                        const simTotalDeductions =
+                          activeModalProduct.cogs +
+                          activeModalProduct.shippingCost +
+                          activeModalProduct.gatewayFee +
+                          simDisc +
+                          simRetLoss +
+                          activeModalProduct.adSpendPerUnit;
+                        const simNetProfit = activeModalProduct.salePrice - simTotalDeductions;
+                        const simMargin =
+                          activeModalProduct.salePrice > 0
+                            ? (simNetProfit / activeModalProduct.salePrice) * 100
+                            : 0;
+                        const recoveredPerMonth =
+                          (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
+
+                        return (
+                          <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <BlockStack gap="050">
+                                <Text variant="bodyMd" fontWeight="semibold" tone="success" as="span">
+                                  Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued" as="span">
+                                  Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
+                                </Text>
+                              </BlockStack>
+                              <BlockStack gap="050" align="end">
+                                <Text variant="headingSm" tone="success" as="span">
+                                  +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued" as="span">
+                                  Recovered Profit
+                                </Text>
+                              </BlockStack>
+                            </InlineStack>
+                          </Box>
+                        );
+                      })()}
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

@@ -384,15 +384,7 @@ export default function SupplierCostTrackerPage() {
   );
 
   const { merchantTabCount, competitorTabCount } = useMemo(() => {
-    const merchCount =
-      savedProfiles.length > 0
-        ? savedProfiles.length
-        : shopifyProducts.length > 0
-          ? shopifyProducts.reduce(
-            (sum, p) => sum + (p.variants?.nodes?.length > 0 ? p.variants.nodes.length : 1),
-            0
-          )
-          : 0;
+    const merchCount = savedProfiles.length;
 
     const compCount = competitorEntriesCount;
 
@@ -544,46 +536,6 @@ export default function SupplierCostTrackerPage() {
             { date: "2026-09-15", cost: currentCost, note: "Updated Unit COGS" },
           ],
         };
-      });
-    } else if (shopifyProducts.length > 0) {
-      baseList = shopifyProducts.flatMap((p, idx) => {
-        const variants = p.variants?.nodes?.length > 0 ? p.variants.nodes : [null];
-        return variants.map((variant) => {
-          const rawVariantTitle = variant?.title || "";
-          const variantTitle =
-            rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
-          const price = parseFloat(variant?.price || "50");
-          const currentCost = parseFloat(variant?.inventoryItem?.unitCost?.amount || "18");
-          const previousCost = Number((currentCost * 0.88).toFixed(2));
-          const gateway = Number(((price * 0.029) + 0.3).toFixed(2));
-          const volume = Math.max(40, 180 - idx * 20);
-
-          return {
-            productId: p.id,
-            variantId: variant?.id || "",
-            variantTitle,
-            title: p.title,
-            sku: variant?.sku || "N/A",
-            category: "Shopify Catalog",
-            supplierName: p.vendor || "Primary Supplier",
-            supplierLeadTimeDays: 15,
-            minimumOrderQty: 50,
-            imageUrl: variant?.image?.url || p.featuredImage?.url || "",
-            salePrice: price,
-            previousCost,
-            currentCost,
-            shippingCost: 6.5,
-            gatewayFee: gateway,
-            adSpendPerUnit: Number((price * 0.20).toFixed(2)),
-            returnLoss: 0.75,
-            monthlyVolume: volume,
-            competitorBenchmarkCost: Number((currentCost * 1.08).toFixed(2)),
-            history: [
-              { date: "2026-03-01", cost: previousCost, note: "Initial Contract" },
-              { date: "2026-09-01", cost: currentCost, note: "Shopify Unit Cost Sync" },
-            ],
-          };
-        });
       });
     }
 
@@ -1257,7 +1209,11 @@ export default function SupplierCostTrackerPage() {
                         </InlineStack>
                         <Box paddingBlockStart="100">
                           <ProgressBar
-                            progress={Math.round((portfolioSummary.stableCount / portfolioSummary.totalCount) * 100)}
+                            progress={
+                              portfolioSummary.totalCount > 0
+                                ? Math.round((portfolioSummary.stableCount / portfolioSummary.totalCount) * 100)
+                                : 0
+                            }
                             tone={portfolioSummary.criticalCount > 0 ? "critical" : "primary"}
                             size="small"
                           />
@@ -1839,108 +1795,108 @@ export default function SupplierCostTrackerPage() {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Banner status={activeModalProduct.statusTone}>
-                      <p>
-                        <strong>{activeModalProduct.statusLabel}:</strong> {activeModalProduct.recommendation}
-                      </p>
-                    </Banner>
+                    <BlockStack gap="400">
+                      <Banner status={activeModalProduct.statusTone}>
+                        <p>
+                          <strong>{activeModalProduct.statusLabel}:</strong> {activeModalProduct.recommendation}
+                        </p>
+                      </Banner>
 
-                    {/* Waterfall Table */}
-                    <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                      {/* Waterfall Table */}
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="200">
+                          <Text as="h4" variant="headingSm" fontWeight="bold">
+                            Where the Profit Actually Goes (Cost Waterfall Breakdown):
+                          </Text>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm" fontWeight="bold">Component</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold">Prior Baseline</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold">After Supplier Hike</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold">Impact</Text>
+                          </InlineGrid>
+                          <Divider />
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm">1. Sale Price</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Unchanged</Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm" fontWeight="bold">2. Supplier COGS</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.previousCost.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">${activeModalProduct.currentCost.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="critical">+{activeModalProduct.costChangePercent}% (+$${activeModalProduct.costDiff.toFixed(2)})</Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm">3. Freight & Shipping</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Fixed Carrier Fee</Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm">4. Payment Processing Fee</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">2.9% + $0.30</Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm">5. Advertising (CAC)</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Fixed Acquisition</Text>
+                          </InlineGrid>
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodySm">6. Return Allowance</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                            <Text as="span" variant="bodySm" tone="subdued">Amortized Loss</Text>
+                          </InlineGrid>
+                          <Divider />
+
+                          <InlineGrid columns={4} gap="200">
+                            <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Take-Home</Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                              ${activeModalProduct.prevNetProfit.toFixed(2)} ({activeModalProduct.prevNetMargin}%)
+                            </Text>
+                            <Text as="span" variant="bodyMd" fontWeight="bold" tone={activeModalProduct.currentNetProfit > 0 ? "caution" : "critical"}>
+                              ${activeModalProduct.currentNetProfit.toFixed(2)} ({activeModalProduct.currentNetMargin}%)
+                            </Text>
+                            <Text as="span" variant="bodySm" tone="critical" fontWeight="bold">
+                              -{activeModalProduct.profitErosionPercent}% profit erased
+                            </Text>
+                          </InlineGrid>
+                        </BlockStack>
+                      </Box>
+
+                      {/* Historical Cost Revision Log */}
                       <BlockStack gap="200">
                         <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Where the Profit Actually Goes (Cost Waterfall Breakdown):
+                          Historical Supplier Price Revision Log:
                         </Text>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm" fontWeight="bold">Component</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold">Prior Baseline</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold">After Supplier Hike</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold">Impact</Text>
-                        </InlineGrid>
-                        <Divider />
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm">1. Sale Price</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="subdued">Unchanged</Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm" fontWeight="bold">2. Supplier COGS</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.previousCost.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" fontWeight="bold" tone="critical">${activeModalProduct.currentCost.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="critical">+{activeModalProduct.costChangePercent}% (+$${activeModalProduct.costDiff.toFixed(2)})</Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm">3. Freight & Shipping</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.shippingCost.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="subdued">Fixed Carrier Fee</Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm">4. Payment Processing Fee</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.gatewayFee.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="subdued">2.9% + $0.30</Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm">5. Advertising (CAC)</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.adSpendPerUnit.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="subdued">Fixed Acquisition</Text>
-                        </InlineGrid>
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodySm">6. Return Allowance</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm">${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                          <Text as="span" variant="bodySm" tone="subdued">Amortized Loss</Text>
-                        </InlineGrid>
-                        <Divider />
-
-                        <InlineGrid columns={4} gap="200">
-                          <Text as="span" variant="bodyMd" fontWeight="bold">Net Unit Take-Home</Text>
-                          <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                            ${activeModalProduct.prevNetProfit.toFixed(2)} ({activeModalProduct.prevNetMargin}%)
-                          </Text>
-                          <Text as="span" variant="bodyMd" fontWeight="bold" tone={activeModalProduct.currentNetProfit > 0 ? "caution" : "critical"}>
-                            ${activeModalProduct.currentNetProfit.toFixed(2)} ({activeModalProduct.currentNetMargin}%)
-                          </Text>
-                          <Text as="span" variant="bodySm" tone="critical" fontWeight="bold">
-                            -{activeModalProduct.profitErosionPercent}% profit erased
-                          </Text>
-                        </InlineGrid>
-                      </BlockStack>
-                    </Box>
-
-                    {/* Historical Cost Revision Log */}
-                    <BlockStack gap="200">
-                      <Text as="h4" variant="headingSm" fontWeight="bold">
-                        Historical Supplier Price Revision Log:
-                      </Text>
-                      {activeModalProduct.history && activeModalProduct.history.length > 0 ? (
-                        activeModalProduct.history.map((h, i) => (
-                          <Box key={i} padding="200" background="bg-surface-secondary" borderRadius="100">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <InlineStack gap="200">
-                                <Text as="span" variant="bodySm" fontWeight="bold">{h.date}:</Text>
-                                <Text as="span" variant="bodySm">{h.note}</Text>
+                        {activeModalProduct.history && activeModalProduct.history.length > 0 ? (
+                          activeModalProduct.history.map((h, i) => (
+                            <Box key={i} padding="200" background="bg-surface-secondary" borderRadius="100">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="200">
+                                  <Text as="span" variant="bodySm" fontWeight="bold">{h.date}:</Text>
+                                  <Text as="span" variant="bodySm">{h.note}</Text>
+                                </InlineStack>
+                                <Text as="span" variant="bodySm" fontWeight="bold">${h.cost.toFixed(2)}</Text>
                               </InlineStack>
-                              <Text as="span" variant="bodySm" fontWeight="bold">${h.cost.toFixed(2)}</Text>
-                            </InlineStack>
-                          </Box>
-                        ))
-                      ) : (
-                        <Text as="p" variant="bodySm" tone="subdued">No prior revisions logged.</Text>
-                      )}
+                            </Box>
+                          ))
+                        ) : (
+                          <Text as="p" variant="bodySm" tone="subdued">No prior revisions logged.</Text>
+                        )}
+                      </BlockStack>
                     </BlockStack>
-                  </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

@@ -192,8 +192,8 @@ export default function App() {
           <s-link href="/app/smart-pricing-advisor">Smart Pricing Advisor</s-link>
           <s-link href="/app/competitor-price-intelligence">Competitor Price Intelligence</s-link>
           <s-link href="/app/product-profitability-ranking">Product Profitability Ranking</s-link>
-          <s-link href="/app/sales-forecasting">AI Sales Forecasting</s-link>
           <s-link href="/app/discount-impact-analyzer">Discount Impact Analyzer</s-link>
+          <s-link href="/app/sales-forecasting">AI Sales Forecasting</s-link>
           <s-link href="/app/supplier-cost-tracker">Supplier Cost Tracker</s-link>
           <s-link href="/app/inventory-profit-intelligence">Inventory Profit Intelligence</s-link>
           <s-link href="/app/business-improve-recommend">AI Business Recommendations</s-link>
@@ -210,8 +210,8 @@ export default function App() {
           <a href="/app/smart-pricing-advisor">Smart Pricing Advisor</a>
           <a href="/app/competitor-price-intelligence">Competitor Price Intelligence</a>
           <a href="/app/product-profitability-ranking">Product Profitability Ranking</a>
-          <a href="/app/sales-forecasting">AI Sales Forecasting</a>
           <a href="/app/discount-impact-analyzer">Discount Impact Analyzer</a>
+          <a href="/app/sales-forecasting">AI Sales Forecasting</a>
           <a href="/app/supplier-cost-tracker">Supplier Cost Tracker</a>
           <a href="/app/inventory-profit-intelligence">Inventory Profit Intelligence</a>
           <a href="/app/business-improve-recommend">AI Business Recommendations</a>

@@ -177,7 +177,10 @@ const ProductCostProfileSchema = new mongoose.Schema(
       title: { type: String, default: "" },
       imageUrl: { type: String, default: "" },
       salePrice: { type: Number, default: 0 },
+      dailyUnits: { type: Number, default: 3 },
+      weeklyUnits: { type: Number, default: 25 },
       monthlyUnits: { type: Number, default: 100 },
+      yearlyUnits: { type: Number, default: 1200 },
       previousSalePrice: { type: Number, default: 0 },
       lastPriceChangeAt: { type: String, default: "" },
       priceHistory: [
@@ -215,7 +218,10 @@ const ProductCostProfileSchema = new mongoose.Schema(
         title: { type: String, default: "" },
         imageUrl: { type: String, default: "" },
         salePrice: { type: Number, default: 0 },
+        dailyUnits: { type: Number, default: 3 },
+        weeklyUnits: { type: Number, default: 25 },
         monthlyUnits: { type: Number, default: 100 },
+        yearlyUnits: { type: Number, default: 1200 },
         previousSalePrice: { type: Number, default: 0 },
         lastPriceChangeAt: { type: String, default: "" },
         priceHistory: [

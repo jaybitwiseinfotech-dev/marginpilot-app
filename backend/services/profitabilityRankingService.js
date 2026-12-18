@@ -235,21 +235,21 @@ function rankProducts(productList = [], options = {}) {
       marginDraggersCount: bleederCount + lowMarginCount,
       topProfitDriver: topProfitDriver
         ? {
-            title: topProfitDriver.title,
-            sku: topProfitDriver.sku,
-            netProfit: topProfitDriver.netProfit,
-            netMarginPercent: topProfitDriver.netMarginPercent,
-            imageUrl: topProfitDriver.imageUrl,
-          }
+          title: topProfitDriver.title,
+          sku: topProfitDriver.sku,
+          netProfit: topProfitDriver.netProfit,
+          netMarginPercent: topProfitDriver.netMarginPercent,
+          imageUrl: topProfitDriver.imageUrl,
+        }
         : null,
       biggestDragger: biggestDragger
         ? {
-            title: biggestDragger.title,
-            sku: biggestDragger.sku,
-            netProfit: biggestDragger.netProfit,
-            netMarginPercent: biggestDragger.netMarginPercent,
-            imageUrl: biggestDragger.imageUrl,
-          }
+          title: biggestDragger.title,
+          sku: biggestDragger.sku,
+          netProfit: biggestDragger.netProfit,
+          netMarginPercent: biggestDragger.netMarginPercent,
+          imageUrl: biggestDragger.imageUrl,
+        }
         : null,
     },
     rankings: rankedItems,

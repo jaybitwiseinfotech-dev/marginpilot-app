@@ -986,78 +986,78 @@ export default function AIBusinessRecommendations({ onNavigate }) {
             {inspectRec && (
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="400">
-                  <InlineStack gap="200" wrap>
-                    <Badge tone={inspectRec.urgencyTone || "info"}>
-                      {inspectRec.urgencyLabel}
-                    </Badge>
-                    <Badge>{`SKU: ${inspectRec.sku}`}</Badge>
-                    <Badge tone="success">
-                      {`+${formatCurrency(inspectRec.projectedMonthlyProfitLift, 0)}/mo`}
-                    </Badge>
-                  </InlineStack>
+                  <BlockStack gap="400">
+                    <InlineStack gap="200" wrap>
+                      <Badge tone={inspectRec.urgencyTone || "info"}>
+                        {inspectRec.urgencyLabel}
+                      </Badge>
+                      <Badge>{`SKU: ${inspectRec.sku}`}</Badge>
+                      <Badge tone="success">
+                        {`+${formatCurrency(inspectRec.projectedMonthlyProfitLift, 0)}/mo`}
+                      </Badge>
+                    </InlineStack>
 
-                  <Text as="p" variant="bodyMd">
-                    {inspectRec.summary}
-                  </Text>
+                    <Text as="p" variant="bodyMd">
+                      {inspectRec.summary}
+                    </Text>
 
-                  <PillarSignalsRow
-                    signals5Pillar={inspectRec.signals5Pillar}
-                    crossSignals={inspectRec.crossSignals}
-                  />
+                    <PillarSignalsRow
+                      signals5Pillar={inspectRec.signals5Pillar}
+                      crossSignals={inspectRec.crossSignals}
+                    />
 
-                  <WaterfallComparison
-                    before={inspectRec.waterfallBefore}
-                    after={inspectRec.waterfallAfter}
-                  />
+                    <WaterfallComparison
+                      before={inspectRec.waterfallBefore}
+                      after={inspectRec.waterfallAfter}
+                    />
 
-                  {inspectRec.salesComparison && (
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="200">
-                        <InlineStack gap="150" blockAlign="center">
-                          <Icon source={AlertTriangleIcon} tone="warning" />
-                          <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
-                            COMPETITOR REVENUE & PROFIT BENCHMARK
-                          </Text>
-                        </InlineStack>
-                        <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                          <Box background="bg-surface" padding="250" borderRadius="150">
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                YOUR STORE
-                              </Text>
-                              <Text as="p" variant="bodySm" fontWeight="semibold">
-                                {inspectRec.salesComparison.ourUnits} units/mo ·{" "}
-                                {formatCurrency(inspectRec.salesComparison.ourRevenue, 0)} rev
-                              </Text>
-                              <Text as="p" variant="bodyXs">
-                                Net Profit: {formatCurrency(inspectRec.salesComparison.ourProfit, 0)}
-                                /mo ({inspectRec.salesComparison.ourMargin}%)
-                              </Text>
-                            </BlockStack>
-                          </Box>
-                          <Box background="bg-surface" padding="250" borderRadius="150">
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                {inspectRec.salesComparison.compName?.toUpperCase()} (EST.)
-                              </Text>
-                              <Text as="p" variant="bodySm" fontWeight="semibold">
-                                {inspectRec.salesComparison.compUnits} units/mo @{" "}
-                                {formatCurrency(inspectRec.salesComparison.compPrice)} ·{" "}
-                                {formatCurrency(inspectRec.salesComparison.compRevenue, 0)} rev
-                              </Text>
-                              <Text as="p" variant="bodyXs">
-                                Net Profit:{" "}
-                                {formatCurrency(inspectRec.salesComparison.compProfit, 0)}/mo (
-                                {inspectRec.salesComparison.compMargin}%)
-                              </Text>
-                            </BlockStack>
-                          </Box>
-                        </InlineGrid>
-                      </BlockStack>
-                    </Box>
-                  )}
-                </BlockStack>
+                    {inspectRec.salesComparison && (
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <BlockStack gap="200">
+                          <InlineStack gap="150" blockAlign="center">
+                            <Icon source={AlertTriangleIcon} tone="warning" />
+                            <Text as="span" variant="bodyXs" fontWeight="semibold" tone="subdued">
+                              COMPETITOR REVENUE & PROFIT BENCHMARK
+                            </Text>
+                          </InlineStack>
+                          <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                            <Box background="bg-surface" padding="250" borderRadius="150">
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  YOUR STORE
+                                </Text>
+                                <Text as="p" variant="bodySm" fontWeight="semibold">
+                                  {inspectRec.salesComparison.ourUnits} units/mo ·{" "}
+                                  {formatCurrency(inspectRec.salesComparison.ourRevenue, 0)} rev
+                                </Text>
+                                <Text as="p" variant="bodyXs">
+                                  Net Profit: {formatCurrency(inspectRec.salesComparison.ourProfit, 0)}
+                                  /mo ({inspectRec.salesComparison.ourMargin}%)
+                                </Text>
+                              </BlockStack>
+                            </Box>
+                            <Box background="bg-surface" padding="250" borderRadius="150">
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  {inspectRec.salesComparison.compName?.toUpperCase()} (EST.)
+                                </Text>
+                                <Text as="p" variant="bodySm" fontWeight="semibold">
+                                  {inspectRec.salesComparison.compUnits} units/mo @{" "}
+                                  {formatCurrency(inspectRec.salesComparison.compPrice)} ·{" "}
+                                  {formatCurrency(inspectRec.salesComparison.compRevenue, 0)} rev
+                                </Text>
+                                <Text as="p" variant="bodyXs">
+                                  Net Profit:{" "}
+                                  {formatCurrency(inspectRec.salesComparison.compProfit, 0)}/mo (
+                                  {inspectRec.salesComparison.compMargin}%)
+                                </Text>
+                              </BlockStack>
+                            </Box>
+                          </InlineGrid>
+                        </BlockStack>
+                      </Box>
+                    )}
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             )}

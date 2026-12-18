@@ -83,24 +83,61 @@ export const loader = async ({ request }) => {
     console.warn("[GraphQL] Could not query Shopify catalog for profit reports:", err.message);
   }
 
-  // 2. Fetch stored product cost profiles from backend MongoDB
+  // 2. Fetch stored product cost profiles & real storefront order profit summaries in parallel
   let mongoProfiles = [];
+  const orderReports = {
+    today: null,
+    yesterday: null,
+    d7: null,
+    d30: null,
+    d90: null,
+  };
+
+  const fetchOrderSummary = async (period) => {
+    try {
+      const res = await fetch(
+        `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${period}`
+      );
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (json?.ok) return json;
+      if (json?.success && json?.data) return json.data;
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   try {
-    const res = await fetch(`${BACKEND_URL}/api/profit/products?shop=${shop}`);
-    if (res.ok) {
-      const data = await res.json();
+    const [profilesRes, todayRes, yesterdayRes, d7Res, d30Res, d90Res] = await Promise.all([
+      fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`),
+      fetchOrderSummary("today"),
+      fetchOrderSummary("yesterday"),
+      fetchOrderSummary("7d"),
+      fetchOrderSummary("30d"),
+      fetchOrderSummary("90d"),
+    ]);
+
+    if (profilesRes.ok) {
+      const data = await profilesRes.json();
       if (data && data.success && Array.isArray(data.data)) {
         mongoProfiles = data.data;
       }
     }
+    orderReports.today = todayRes;
+    orderReports.yesterday = yesterdayRes;
+    orderReports.d7 = d7Res;
+    orderReports.d30 = d30Res;
+    orderReports.d90 = d90Res;
   } catch (err) {
-    console.warn("[Backend] Could not query MongoDB profiles for profit reports:", err.message);
+    console.warn("[Backend] Could not query MongoDB profiles/orders for profit reports:", err.message);
   }
 
   return {
     shop,
     shopifyProducts,
     mongoProfiles,
+    orderReports,
   };
 };
 
@@ -124,7 +161,7 @@ export const action = async ({ request }) => {
 };
 
 export default function AutomatedProfitReportsPage() {
-  const { shopifyProducts = [], mongoProfiles = [] } = useLoaderData();
+  const { shopifyProducts = [], mongoProfiles = [], orderReports = {} } = useLoaderData();
   const navigate = useNavigate();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Profit reports synced & refreshed",
@@ -210,12 +247,36 @@ export default function AutomatedProfitReportsPage() {
           competitors: compsList,
         };
       });
+    } else if (shopifyProducts.length > 0) {
+      list = shopifyProducts.map((p, idx) => {
+        const firstVariant = p.variants?.nodes?.[0];
+        const salePrice = Number(firstVariant?.price || 50);
+        const unitCost = Number(firstVariant?.inventoryItem?.unitCost?.amount || 0);
+        const cogs = unitCost > 0 ? unitCost : Number((salePrice * 0.35).toFixed(2));
+        const rawVariantTitle = firstVariant?.title || "";
+        return {
+          productId: p.id || `prod-${idx}`,
+          variantId: firstVariant?.id || "",
+          variantTitle: rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "",
+          title: p.title || "Product",
+          sku: firstVariant?.sku || "N/A",
+          vendor: p.vendor || "My Store",
+          imageUrl: firstVariant?.image?.url || p.featuredImage?.url || "",
+          salePrice,
+          cogs,
+          shippingCost: 6.5,
+          adSpendPerUnit: 0,
+          returnLoss: 0,
+          monthlyVolume: Math.max(10, Number(firstVariant?.inventoryQuantity || 30)),
+          competitors: [],
+        };
+      });
     }
 
     return list;
   }, [mongoProfiles, shopifyProducts]);
 
-  // Compile Period Report Math (Doc Section 3 Waterfall)
+  // Compile Period Report Math (Real Storefront Orders for Store Tab; Benchmarks for Tab 2)
   const reportData = useMemo(() => {
     const isBenchmark = selectedTab === 1;
     const multiplier = cadence === "daily" ? 1 : cadence === "weekly" ? 7 : 30;
@@ -228,13 +289,201 @@ export default function AutomatedProfitReportsPage() {
     let totalAdSpend = 0;
     let totalReturnLoss = 0;
     let totalUnitsSold = 0;
+    let orderCount = 0;
+    let totalLoadedCosts = 0;
+    let netRevenue = 0;
+    let netProfitTakeHome = 0;
+    let netProfitMargin = 0;
+    let prevNetProfit = 0;
+    let profitChangePercent = 0;
+    let comparisonLabel = cadence === "daily" ? "vs Yesterday" : cadence === "weekly" ? "vs Prior Week" : "vs Prior Month";
+    let productBreakdown = [];
+    let trendBuckets = [];
+    let isCatalogFallback = false;
 
-    const hasSavedCompetitors = rawProducts.some(
-      (p) => Array.isArray(p.competitors) && p.competitors.length > 0
-    );
+    if (!isBenchmark) {
+      const activeReport =
+        cadence === "daily"
+          ? orderReports.today
+          : cadence === "weekly"
+            ? orderReports.d7
+            : orderReports.d30;
 
-    const reportItems =
-      isBenchmark && hasSavedCompetitors
+      const s = activeReport?.summary || {};
+      const hasRealOrders = Number(s.orderCount || 0) > 0;
+
+      if (hasRealOrders) {
+        orderCount = Number(s.orderCount || 0);
+        totalUnitsSold = Number(s.unitsSold || 0);
+        totalGrossRevenue = Number(Number(s.grossSales || 0).toFixed(2));
+        totalDiscounts = Number((Number(s.totalDiscounts || 0) + Number(s.refundedAmount || 0)).toFixed(2));
+        netRevenue = Number(Number(s.netSales || 0).toFixed(2));
+        totalCogs = Number(Number(s.totalCogs || 0).toFixed(2));
+        totalShipping = Number(
+          (
+            Number(s.totalShippingCost || 0) +
+            Number(s.totalPackagingCost || 0) +
+            Number(s.totalHandlingCost || 0) +
+            Number(s.totalCarrierDeficit || 0)
+          ).toFixed(2)
+        );
+        totalGateway = Number(Number(s.totalGatewayFee || 0).toFixed(2));
+        totalAdSpend = Number(Number(s.totalAdSpendAllocated || 0).toFixed(2));
+        totalReturnLoss = Number(Number(s.totalReturnCost || 0).toFixed(2));
+        totalLoadedCosts = Number(
+          (s.totalAllCosts !== undefined
+            ? Number(s.totalAllCosts)
+            : totalCogs + totalShipping + totalGateway + totalAdSpend + totalReturnLoss
+          ).toFixed(2)
+        );
+        netProfitTakeHome = Number(
+          (s.netProfit !== undefined ? Number(s.netProfit) : netRevenue - totalLoadedCosts).toFixed(2)
+        );
+        netProfitMargin =
+          s.marginPercent !== undefined
+            ? Number(Number(s.marginPercent).toFixed(1))
+            : netRevenue > 0
+              ? Number(((netProfitTakeHome / netRevenue) * 100).toFixed(1))
+              : 0;
+
+        // Standing historical trend buckets from 90d order history
+        const breakdowns = orderReports.d90?.breakdowns || activeReport?.breakdowns || {};
+        trendBuckets = Array.isArray(breakdowns[cadence]) ? breakdowns[cadence].slice(0, 12) : [];
+
+        if (cadence === "daily") {
+          prevNetProfit = Number(Number(orderReports.yesterday?.summary?.netProfit || 0).toFixed(2));
+        } else {
+          const priorBucket = trendBuckets[1];
+          prevNetProfit = Number(Number(priorBucket?.netProfit || 0).toFixed(2));
+        }
+
+        profitChangePercent =
+          prevNetProfit !== 0
+            ? Number((((netProfitTakeHome - prevNetProfit) / Math.abs(prevNetProfit)) * 100).toFixed(1))
+            : netProfitTakeHome > 0
+              ? 100
+              : 0;
+
+        const realProducts = Array.isArray(activeReport?.productBreakdown) ? activeReport.productBreakdown : [];
+        productBreakdown = realProducts.map((p) => {
+          const pNet = Number(Number(p.netSales || 0).toFixed(2));
+          const pTotalCost = Number(Number(p.totalCost || 0).toFixed(2));
+          const pGateway = Number(Number(p.gatewayFee || 0).toFixed(2));
+          const pAd = Number(Number(p.adSpend || 0).toFixed(2));
+          const pReturn = Number(Number(p.returnLoss || 0).toFixed(2));
+          const pProfit = Number(Number(p.netProfit || 0).toFixed(2));
+          // Attribute remaining COGS+shipping proportionally from line totalCost
+          const nonProdCost = pGateway + pAd + pReturn;
+          const cogsPlusShip = Math.max(0, Number((pTotalCost - nonProdCost).toFixed(2)));
+          const pUnits = Number(p.unitsSold || 0);
+          const matchedRaw = rawProducts.find(
+            (rp) => (rp.sku && p.sku && rp.sku === p.sku) || rp.productId === p.productId
+          );
+          const estCogsRatio =
+            matchedRaw && matchedRaw.cogs + matchedRaw.shippingCost > 0
+              ? matchedRaw.cogs / (matchedRaw.cogs + matchedRaw.shippingCost)
+              : 0.75;
+          const pCogs = Number((cogsPlusShip * estCogsRatio).toFixed(2));
+          const pShip = Number((cogsPlusShip - pCogs).toFixed(2));
+
+          const rawVar = p.variantTitle || matchedRaw?.variantTitle || "";
+          return {
+            productId: p.productId || p.sku || p.title,
+            title: p.title || "Store Product",
+            variantTitle: rawVar && rawVar !== "Default Title" ? rawVar : "",
+            sku: p.sku || "N/A",
+            vendor: matchedRaw?.vendor || "My Store",
+            imageUrl: matchedRaw?.imageUrl || null,
+            unitsSold: pUnits,
+            grossSales: Number(Number(p.grossSales || 0).toFixed(2)),
+            discountsSurrendered: Number(Number(p.discounts || 0).toFixed(2)),
+            netSales: pNet,
+            cogs: pCogs,
+            shipping: pShip,
+            gateway: pGateway,
+            adSpend: pAd,
+            returnLoss: pReturn,
+            totalLoadedCost: pTotalCost,
+            netProfitTakeHome: pProfit,
+            netMarginPercent:
+              p.marginPercent !== undefined
+                ? Number(Number(p.marginPercent).toFixed(1))
+                : pNet > 0
+                  ? Number(((pProfit / pNet) * 100).toFixed(1))
+                  : 0,
+          };
+        });
+      } else if (rawProducts.length > 0) {
+        // Fallback to merchant's own store catalog & saved cost profiles when no orders exist in this window
+        isCatalogFallback = true;
+        const breakdowns = orderReports.d90?.breakdowns || activeReport?.breakdowns || {};
+        trendBuckets = Array.isArray(breakdowns[cadence]) ? breakdowns[cadence].slice(0, 12) : [];
+
+        productBreakdown = rawProducts.map((p) => {
+          const unitsSold = Math.max(1, Math.round((p.monthlyVolume / 30) * multiplier));
+          const grossSales = Number((p.salePrice * unitsSold).toFixed(2));
+          const discountsSurrendered = 0;
+          const netSales = grossSales;
+
+          const totalProductCogs = Number((p.cogs * unitsSold).toFixed(2));
+          const totalProductShipping = Number((p.shippingCost * unitsSold).toFixed(2));
+          const gatewayFee = Number((netSales * 0.029 + unitsSold * 0.3).toFixed(2));
+          const totalProductAdSpend = Number((p.adSpendPerUnit * unitsSold).toFixed(2));
+          const totalProductReturnLoss = Number((p.returnLoss * unitsSold).toFixed(2));
+
+          const totalProductLoadedCost = Number(
+            (totalProductCogs + totalProductShipping + gatewayFee + totalProductAdSpend + totalProductReturnLoss).toFixed(2)
+          );
+          const prodNetProfit = Number((netSales - totalProductLoadedCost).toFixed(2));
+          const prodNetMargin = netSales > 0 ? Number(((prodNetProfit / netSales) * 100).toFixed(1)) : 0;
+
+          totalGrossRevenue += grossSales;
+          totalDiscounts += discountsSurrendered;
+          totalCogs += totalProductCogs;
+          totalShipping += totalProductShipping;
+          totalGateway += gatewayFee;
+          totalAdSpend += totalProductAdSpend;
+          totalReturnLoss += totalProductReturnLoss;
+          totalUnitsSold += unitsSold;
+
+          return {
+            productId: p.productId,
+            title: p.title,
+            variantTitle: p.variantTitle && p.variantTitle !== "Default Title" ? p.variantTitle : "",
+            sku: p.sku,
+            vendor: p.vendor || "My Store",
+            imageUrl: p.imageUrl,
+            unitsSold,
+            grossSales,
+            discountsSurrendered,
+            netSales,
+            cogs: totalProductCogs,
+            shipping: totalProductShipping,
+            gateway: gatewayFee,
+            adSpend: totalProductAdSpend,
+            returnLoss: totalProductReturnLoss,
+            totalLoadedCost: totalProductLoadedCost,
+            netProfitTakeHome: prodNetProfit,
+            netMarginPercent: prodNetMargin,
+          };
+        });
+
+        netRevenue = Number((totalGrossRevenue - totalDiscounts).toFixed(2));
+        totalLoadedCosts = Number(
+          (totalCogs + totalShipping + totalGateway + totalAdSpend + totalReturnLoss).toFixed(2)
+        );
+        netProfitTakeHome = Number((netRevenue - totalLoadedCosts).toFixed(2));
+        netProfitMargin = netRevenue > 0 ? Number(((netProfitTakeHome / netRevenue) * 100).toFixed(1)) : 0;
+        prevNetProfit = 0;
+        profitChangePercent = 0;
+        comparisonLabel = "Catalog Run-Rate";
+      }
+    } else {
+      const hasSavedCompetitors = rawProducts.some(
+        (p) => Array.isArray(p.competitors) && p.competitors.length > 0
+      );
+
+      const reportItems = hasSavedCompetitors
         ? rawProducts.flatMap((p) => {
           const comps = Array.isArray(p.competitors) ? p.competitors : [];
           return comps.map((comp, cIdx) => {
@@ -259,71 +508,73 @@ export default function AutomatedProfitReportsPage() {
         })
         : rawProducts;
 
-    const productBreakdown = reportItems.map((p) => {
-      const salePrice = p.salePrice;
-      const cogs = isBenchmark && !p.isActualCompetitor ? Number((p.cogs * 1.05).toFixed(2)) : p.cogs;
-      const shipping = p.shippingCost;
-      const adSpend = p.adSpendPerUnit;
-      const returnLoss = p.returnLoss;
-      const monthlyVolume = p.monthlyVolume;
+      productBreakdown = reportItems.map((p) => {
+        const salePrice = p.salePrice;
+        const cogs = !p.isActualCompetitor ? Number((p.cogs * 1.05).toFixed(2)) : p.cogs;
+        const shipping = p.shippingCost;
+        const adSpend = p.adSpendPerUnit;
+        const returnLoss = p.returnLoss;
+        const monthlyVolume = p.monthlyVolume;
 
-      const unitsSold = Math.max(1, Math.round((monthlyVolume / 30) * multiplier));
-      const discountRate = isBenchmark && !p.isActualCompetitor ? 0.12 : 0.08;
-      const grossSales = Number((salePrice * unitsSold).toFixed(2));
-      const discountsSurrendered = p.isActualCompetitor
-        ? Number((Number(p.discountPerUnit || 0) * unitsSold).toFixed(2))
-        : Number((grossSales * discountRate).toFixed(2));
-      const netSales = Number((grossSales - discountsSurrendered).toFixed(2));
+        const unitsSold = Math.max(1, Math.round((monthlyVolume / 30) * multiplier));
+        const discountRate = !p.isActualCompetitor ? 0.12 : 0.08;
+        const grossSales = Number((salePrice * unitsSold).toFixed(2));
+        const discountsSurrendered = p.isActualCompetitor
+          ? Number((Number(p.discountPerUnit || 0) * unitsSold).toFixed(2))
+          : Number((grossSales * discountRate).toFixed(2));
+        const netSales = Number((grossSales - discountsSurrendered).toFixed(2));
 
-      const totalProductCogs = Number((cogs * unitsSold).toFixed(2));
-      const totalProductShipping = Number((shipping * unitsSold).toFixed(2));
-      const gatewayFee = Number(((netSales * 0.029) + (unitsSold * 0.30)).toFixed(2));
-      const totalProductAdSpend = Number((adSpend * unitsSold).toFixed(2));
-      const totalProductReturnLoss = Number((returnLoss * unitsSold).toFixed(2));
+        const totalProductCogs = Number((cogs * unitsSold).toFixed(2));
+        const totalProductShipping = Number((shipping * unitsSold).toFixed(2));
+        const gatewayFee = Number(((netSales * 0.029) + (unitsSold * 0.30)).toFixed(2));
+        const totalProductAdSpend = Number((adSpend * unitsSold).toFixed(2));
+        const totalProductReturnLoss = Number((returnLoss * unitsSold).toFixed(2));
 
-      const totalProductLoadedCost = Number((totalProductCogs + totalProductShipping + gatewayFee + totalProductAdSpend + totalProductReturnLoss).toFixed(2));
-      const netProfitTakeHome = Number((netSales - totalProductLoadedCost).toFixed(2));
-      const netMarginPercent = netSales > 0 ? Number(((netProfitTakeHome / netSales) * 100).toFixed(1)) : 0;
+        const totalProductLoadedCost = Number((totalProductCogs + totalProductShipping + gatewayFee + totalProductAdSpend + totalProductReturnLoss).toFixed(2));
+        const prodNetProfit = Number((netSales - totalProductLoadedCost).toFixed(2));
+        const prodNetMargin = netSales > 0 ? Number(((prodNetProfit / netSales) * 100).toFixed(1)) : 0;
 
-      totalGrossRevenue += grossSales;
-      totalDiscounts += discountsSurrendered;
-      totalCogs += totalProductCogs;
-      totalShipping += totalProductShipping;
-      totalGateway += gatewayFee;
-      totalAdSpend += totalProductAdSpend;
-      totalReturnLoss += totalProductReturnLoss;
-      totalUnitsSold += unitsSold;
+        totalGrossRevenue += grossSales;
+        totalDiscounts += discountsSurrendered;
+        totalCogs += totalProductCogs;
+        totalShipping += totalProductShipping;
+        totalGateway += gatewayFee;
+        totalAdSpend += totalProductAdSpend;
+        totalReturnLoss += totalProductReturnLoss;
+        totalUnitsSold += unitsSold;
 
-      return {
-        productId: p.productId,
-        title: p.title,
-        sku: p.sku,
-        vendor: p.vendor,
-        imageUrl: p.imageUrl,
-        unitsSold,
-        grossSales,
-        discountsSurrendered,
-        netSales,
-        cogs: totalProductCogs,
-        shipping: totalProductShipping,
-        gateway: gatewayFee,
-        adSpend: totalProductAdSpend,
-        returnLoss: totalProductReturnLoss,
-        totalLoadedCost: totalProductLoadedCost,
-        netProfitTakeHome,
-        netMarginPercent,
-      };
-    });
+        return {
+          productId: p.productId,
+          title: p.title,
+          variantTitle: p.variantTitle && p.variantTitle !== "Default Title" ? p.variantTitle : "",
+          sku: p.sku,
+          vendor: p.vendor,
+          imageUrl: p.imageUrl,
+          unitsSold,
+          grossSales,
+          discountsSurrendered,
+          netSales,
+          cogs: totalProductCogs,
+          shipping: totalProductShipping,
+          gateway: gatewayFee,
+          adSpend: totalProductAdSpend,
+          returnLoss: totalProductReturnLoss,
+          totalLoadedCost: totalProductLoadedCost,
+          netProfitTakeHome: prodNetProfit,
+          netMarginPercent: prodNetMargin,
+        };
+      });
 
-    const netRevenue = Number((totalGrossRevenue - totalDiscounts).toFixed(2));
-    const totalLoadedCosts = Number((totalCogs + totalShipping + totalGateway + totalAdSpend + totalReturnLoss).toFixed(2));
-    const netProfitTakeHome = Number((netRevenue - totalLoadedCosts).toFixed(2));
-    const netProfitMargin = netRevenue > 0 ? Number(((netProfitTakeHome / netRevenue) * 100).toFixed(1)) : 0;
-
-    const prevNetProfit = Number((netProfitTakeHome * 0.88).toFixed(2));
-    const profitChangePercent = prevNetProfit > 0
-      ? Number((((netProfitTakeHome - prevNetProfit) / prevNetProfit) * 100).toFixed(1))
-      : 12.5;
+      netRevenue = Number((totalGrossRevenue - totalDiscounts).toFixed(2));
+      totalLoadedCosts = Number((totalCogs + totalShipping + totalGateway + totalAdSpend + totalReturnLoss).toFixed(2));
+      netProfitTakeHome = Number((netRevenue - totalLoadedCosts).toFixed(2));
+      netProfitMargin = netRevenue > 0 ? Number(((netProfitTakeHome / netRevenue) * 100).toFixed(1)) : 0;
+      prevNetProfit = Number((netProfitTakeHome * 0.88).toFixed(2));
+      profitChangePercent = prevNetProfit !== 0
+        ? Number((((netProfitTakeHome - prevNetProfit) / Math.abs(prevNetProfit)) * 100).toFixed(1))
+        : 0;
+      comparisonLabel = "vs Benchmark Baseline";
+    }
 
     const sortedByProfit = [...productBreakdown].sort((a, b) => b.netProfitTakeHome - a.netProfitTakeHome);
     const topProfitDrivers = sortedByProfit.slice(0, 3);
@@ -402,6 +653,7 @@ export default function AutomatedProfitReportsPage() {
         return {
           productId: p.productId,
           title: p.title,
+          variantTitle: p.variantTitle && p.variantTitle !== "Default Title" ? p.variantTitle : "",
           sku: p.sku,
           ownPrice,
           ownUnitProfit,
@@ -419,9 +671,12 @@ export default function AutomatedProfitReportsPage() {
 
     return {
       cadence,
-      periodTitle: cadence === "daily" ? "Daily Profit Flash (Last 24 Hours)" : cadence === "weekly" ? "Weekly Profit Intelligence Brief (Last 7 Days)" : "Monthly Financial P&L Statement (Last 30 Days)",
+      isBenchmark,
+      isCatalogFallback,
+      periodTitle: cadence === "daily" ? "Daily Profit Flash (Today's Orders)" : cadence === "weekly" ? "Weekly Profit Intelligence Brief (Last 7 Days)" : "Monthly Financial P&L Statement (Last 30 Days)",
       dateStr: new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }),
       summary: {
+        orderCount,
         totalUnitsSold,
         totalGrossRevenue: Number(totalGrossRevenue.toFixed(2)),
         totalDiscounts: Number(totalDiscounts.toFixed(2)),
@@ -436,13 +691,15 @@ export default function AutomatedProfitReportsPage() {
         netProfitMargin,
         profitChangePercent,
         prevNetProfit,
+        comparisonLabel,
       },
       topProfitDrivers,
       marginBleeders,
       productBreakdown,
+      trendBuckets,
       competitorRecommendations,
     };
-  }, [rawProducts, cadence, selectedTab]);
+  }, [rawProducts, cadence, selectedTab, orderReports]);
 
   return (
     <Page
@@ -508,6 +765,11 @@ export default function AutomatedProfitReportsPage() {
                       {reportData.periodTitle}
                     </Text>
                     <Badge tone="info">{reportData.dateStr}</Badge>
+                    {!reportData.isBenchmark && (
+                      <Badge tone={reportData.isCatalogFallback ? "attention" : "success"}>
+                        {reportData.isCatalogFallback ? "Store Catalog Run-Rate" : "Synced Store Orders"}
+                      </Badge>
+                    )}
                   </InlineStack>
 
                   <InlineStack gap="150" blockAlign="center" wrap>
@@ -546,15 +808,15 @@ export default function AutomatedProfitReportsPage() {
                     <Text as="h3" variant="headingSm" tone="subdued">
                       Net Take-Home Cash Profit
                     </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold" tone="success">
-                      ${reportData.summary.netProfitTakeHome.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone={reportData.summary.netProfitTakeHome >= 0 ? "success" : "critical"}>
+                      {reportData.summary.netProfitTakeHome < 0 ? "-" : ""}${Math.abs(reportData.summary.netProfitTakeHome).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </Text>
                     <InlineStack gap="100" align="start">
-                      <Text as="span" variant="bodySm" tone="success" fontWeight="semibold">
+                      <Text as="span" variant="bodySm" tone={reportData.summary.netProfitMargin >= 0 ? "success" : "critical"} fontWeight="semibold">
                         {reportData.summary.netProfitMargin}% Net Margin
                       </Text>
                       <Text as="span" variant="bodySm" tone="subdued">
-                        (+{reportData.summary.profitChangePercent}% growth)
+                        ({reportData.summary.profitChangePercent >= 0 ? "+" : ""}{reportData.summary.profitChangePercent}% {reportData.summary.comparisonLabel})
                       </Text>
                     </InlineStack>
                   </BlockStack>
@@ -566,7 +828,7 @@ export default function AutomatedProfitReportsPage() {
                       Net Sales Revenue
                     </Text>
                     <Text as="p" variant="headingLg" fontWeight="bold">
-                      ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                      ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </Text>
                     <Text as="span" variant="bodySm" tone="subdued">
                       Gross: ${reportData.summary.totalGrossRevenue.toLocaleString()} (-${reportData.summary.totalDiscounts.toLocaleString()} discounts)
@@ -580,7 +842,7 @@ export default function AutomatedProfitReportsPage() {
                       Total Operating Deductions
                     </Text>
                     <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
-                      -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                      -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </Text>
                     <Text as="span" variant="bodySm" tone="subdued">
                       COGS, freight, gateway, ads & returns
@@ -591,12 +853,13 @@ export default function AutomatedProfitReportsPage() {
                 <Card>
                   <BlockStack gap="100">
                     <Text as="h3" variant="headingSm" tone="subdued">
-                      Period Unit Velocity
+                      {reportData.isBenchmark ? "Period Unit Velocity" : "Orders & Units Sold"}
                     </Text>
                     <Text as="p" variant="headingLg" fontWeight="bold">
                       {reportData.summary.totalUnitsSold.toLocaleString()} Units
                     </Text>
                     <Text as="span" variant="bodySm" tone="subdued">
+                      {!reportData.isBenchmark ? `${reportData.summary.orderCount} orders • ` : ""}
                       ~${(reportData.summary.netProfitTakeHome / Math.max(1, reportData.summary.totalUnitsSold)).toFixed(2)} profit / unit
                     </Text>
                   </BlockStack>
@@ -607,6 +870,59 @@ export default function AutomatedProfitReportsPage() {
               <Card padding="0">
                 <Tabs tabs={tabs} selected={selectedTab} onSelect={(index) => setSelectedTab(index)} fitted />
               </Card>
+
+              {/* Standing Profit Trend Over Time (Real Storefront History) */}
+              {!reportData.isBenchmark && (
+                <Card>
+                  <BlockStack gap="300">
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <InlineStack gap="200" blockAlign="center" wrap={false}>
+                        <Icon source={ChartVerticalIcon} tone="primary" />
+                        <Text as="h3" variant="headingMd" fontWeight="bold">
+                          Standing {cadence === "daily" ? "Daily" : cadence === "weekly" ? "Weekly" : "Monthly"} Profit Trend Over Time
+                        </Text>
+                      </InlineStack>
+                      <Badge tone="info">
+                        {reportData.trendBuckets.length} {cadence === "daily" ? "day" : cadence === "weekly" ? "week" : "month"} period{reportData.trendBuckets.length === 1 ? "" : "s"}
+                      </Badge>
+                    </InlineStack>
+
+                    {reportData.trendBuckets.length === 0 ? (
+                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          No synced storefront orders found yet for this {cadence} cadence. Click &quot;Sync Data&quot; in the top bar once orders arrive in your store.
+                        </Text>
+                      </Box>
+                    ) : (
+                      <Box padding="200" background="bg-surface-secondary" borderRadius="200">
+                        <BlockStack gap="150">
+                          <InlineGrid columns={6} gap="200">
+                            <Text as="span" variant="bodySm" fontWeight="bold">Period</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Orders</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Units</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Sales</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">All Costs</Text>
+                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Profit</Text>
+                          </InlineGrid>
+                          <Divider />
+                          {reportData.trendBuckets.map((b) => (
+                            <InlineGrid key={b.key} columns={6} gap="200">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">{b.label || b.key}</Text>
+                              <Text as="span" variant="bodySm" alignment="end">{Number(b.orders || 0).toLocaleString()}</Text>
+                              <Text as="span" variant="bodySm" alignment="end">{Number(b.unitsSold || 0).toLocaleString()}</Text>
+                              <Text as="span" variant="bodySm" alignment="end">${Number(b.netSales || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                              <Text as="span" variant="bodySm" alignment="end" tone="critical">-${Number(b.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                              <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone={Number(b.netProfit || 0) >= 0 ? "success" : "critical"}>
+                                {Number(b.netProfit || 0) < 0 ? "-" : ""}${Math.abs(Number(b.netProfit || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({Number(b.marginPercent || 0)}%)
+                              </Text>
+                            </InlineGrid>
+                          ))}
+                        </BlockStack>
+                      </Box>
+                    )}
+                  </BlockStack>
+                </Card>
+              )}
 
               {/* Section 3 Reconciliation Table (Where the Profit Actually Goes) */}
               <Card>
@@ -646,14 +962,14 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">2. Surrendered Discounts & Promotions</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalDiscounts.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">
-                          {((reportData.summary.totalDiscounts / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalDiscounts / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
 
                       <InlineGrid columns={3} gap="200">
                         <Text as="span" variant="bodySm" fontWeight="bold">3. Net Sales Revenue</Text>
                         <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">${reportData.summary.netRevenue.toLocaleString()}</Text>
-                        <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">100.0%</Text>
+                        <Text as="span" variant="bodySm" alignment="end" fontWeight="bold">{reportData.summary.netRevenue > 0 ? "100.0%" : "0.0%"}</Text>
                       </InlineGrid>
                       <Divider />
 
@@ -661,7 +977,7 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">4. Wholesale COGS (Product Cost)</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalCogs.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                          {((reportData.summary.totalCogs / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalCogs / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
 
@@ -669,7 +985,7 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">5. Carrier Shipping & Packaging</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalShipping.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                          {((reportData.summary.totalShipping / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalShipping / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
 
@@ -677,7 +993,7 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">6. Payment Processing Fees (2.9% + $0.30)</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalGateway.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                          {((reportData.summary.totalGateway / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalGateway / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
 
@@ -685,7 +1001,7 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">7. Advertising Spend (Blended CAC)</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalAdSpend.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                          {((reportData.summary.totalAdSpend / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalAdSpend / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
 
@@ -693,7 +1009,7 @@ export default function AutomatedProfitReportsPage() {
                         <Text as="span" variant="bodySm">8. Amortized Return & Damage Allowance (5%)</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="critical">-${reportData.summary.totalReturnLoss.toLocaleString()}</Text>
                         <Text as="span" variant="bodySm" alignment="end" tone="subdued">
-                          {((reportData.summary.totalReturnLoss / reportData.summary.netRevenue) * 100).toFixed(1)}%
+                          {reportData.summary.netRevenue > 0 ? ((reportData.summary.totalReturnLoss / reportData.summary.netRevenue) * 100).toFixed(1) : "0.0"}%
                         </Text>
                       </InlineGrid>
                       <Divider />
@@ -730,13 +1046,24 @@ export default function AutomatedProfitReportsPage() {
                     </Text>
 
                     <BlockStack gap="150">
-                      {reportData.topProfitDrivers.map((p, idx) => (
+                      {reportData.topProfitDrivers.length === 0 ? (
+                        <Box padding="200" background="bg-surface-secondary" borderRadius="100">
+                          <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
+                        </Box>
+                      ) : reportData.topProfitDrivers.map((p, idx) => (
                         <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
                           <InlineStack align="space-between" blockAlign="center">
                             <BlockStack gap="050">
-                              <Text as="span" variant="bodySm" fontWeight="bold">
-                                {p.title}
-                              </Text>
+                              <InlineStack gap="150" blockAlign="center" wrap>
+                                <Text as="span" variant="bodySm" fontWeight="bold">
+                                  {p.title}
+                                </Text>
+                                {p.variantTitle && p.variantTitle !== "Default Title" && (
+                                  <Badge tone="attention" size="small">
+                                    {p.variantTitle}
+                                  </Badge>
+                                )}
+                              </InlineStack>
                               <Text as="span" variant="bodySm" tone="subdued">
                                 {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
                               </Text>
@@ -767,13 +1094,24 @@ export default function AutomatedProfitReportsPage() {
                     </Text>
 
                     <BlockStack gap="150">
-                      {reportData.marginBleeders.map((p, idx) => (
+                      {reportData.marginBleeders.length === 0 ? (
+                        <Box padding="200" background="bg-surface-secondary" borderRadius="100">
+                          <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
+                        </Box>
+                      ) : reportData.marginBleeders.map((p, idx) => (
                         <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
                           <InlineStack align="space-between" blockAlign="center">
                             <BlockStack gap="050">
-                              <Text as="span" variant="bodySm" fontWeight="bold">
-                                {p.title}
-                              </Text>
+                              <InlineStack gap="150" blockAlign="center" wrap>
+                                <Text as="span" variant="bodySm" fontWeight="bold">
+                                  {p.title}
+                                </Text>
+                                {p.variantTitle && p.variantTitle !== "Default Title" && (
+                                  <Badge tone="attention" size="small">
+                                    {p.variantTitle}
+                                  </Badge>
+                                )}
+                              </InlineStack>
                               <Text as="span" variant="bodySm" tone="subdued">
                                 {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
                               </Text>

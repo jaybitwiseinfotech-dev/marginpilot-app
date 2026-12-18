@@ -42,8 +42,8 @@ exports.saveCompetitor = asyncHandler(async (req, res) => {
  * Query or Body: { shop, productId, competitorId }
  */
 exports.deleteCompetitor = asyncHandler(async (req, res) => {
-  const productId = req.body.productId || req.query.productId;
-  const competitorId = req.body.competitorId || req.query.competitorId;
+  const productId = req.body?.productId || req.query?.productId;
+  const competitorId = req.body?.competitorId || req.query?.competitorId;
 
   if (!productId || !competitorId) {
     throw new AppError("productId and competitorId are required.", 400);

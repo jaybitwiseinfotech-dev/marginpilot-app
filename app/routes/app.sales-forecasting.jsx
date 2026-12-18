@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { useLoaderData, useNavigate } from "react-router";
+import { useLoaderData, useNavigate, useFetcher } from "react-router";
 import {
   Page,
   Card,
@@ -12,7 +12,6 @@ import {
   Banner,
   Box,
   Divider,
-  ProgressBar,
   TextField,
   Select,
   IndexTable,
@@ -20,23 +19,38 @@ import {
   Icon,
   Modal,
   Checkbox,
-  Form,
+  Tabs,
+  Scrollable,
   useBreakpoints,
 } from "@shopify/polaris";
 import {
-  SearchIcon,
   ProductIcon,
   CalendarIcon,
   LightbulbIcon,
+  RefreshIcon,
+  DeleteIcon,
   ExportIcon,
   StarIcon,
   CashDollarIcon,
   AdjustIcon,
-  EditIcon,
+  ViewIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
+import {
+  deleteShopifyAutomaticSaleDiscount,
+} from "../utils/shopifyDiscount.server";
+import {
+  snapshotVariantsForProducts,
+  applyCampaignPricesToStore,
+  restoreCampaignPricesInStore,
+  syncScheduledSalePrices,
+  startSalePriceScheduler,
+  scheduleExactTimersForShop,
+  clearCampaignTimers,
+} from "../utils/shopifySalePriceSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
@@ -133,12 +147,30 @@ export const loader = async ({ request }) => {
     console.warn("[Backend] Hidden Cost summary API call error:", err.message);
   }
 
+  // 4. Sync scheduled storefront sale prices & fetch Sale Campaigns
+  startSalePriceScheduler();
+  await syncScheduledSalePrices(admin, shop);
+
+  let saleCampaigns = [];
+  try {
+    const scRes = await fetch(`${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}`);
+    if (scRes.ok) {
+      const scData = await scRes.json();
+      if (scData?.ok && Array.isArray(scData.data)) {
+        saleCampaigns = scData.data;
+      }
+    }
+  } catch (err) {
+    console.warn("[Backend] Sale Campaigns API call error:", err.message);
+  }
+
   return {
     shop,
     shopifyCollections,
     shopifyProducts,
     mongoProfiles,
     hiddenCostSummary,
+    saleCampaigns,
   };
 };
 
@@ -170,12 +202,262 @@ function addDaysToIsoDate(isoDate, days) {
   return date.toISOString().slice(0, 10);
 }
 
+function getLocalTodayStr(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getCurrentLocalMinutes(dateObj = new Date()) {
+  return dateObj.getHours() * 60 + dateObj.getMinutes();
+}
+
+function minutesToHHMM(totalMinutes) {
+  const clamped = Math.max(0, Math.min(1439, totalMinutes));
+  const h = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const m = String(clamped % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function hhmmToMinutes(hhmm) {
+  const [hStr, mStr] = String(hhmm || "00:00").split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+function summarizeCampaignList(list = []) {
+  let unitsSold = 0;
+  let revenue = 0;
+  let allCosts = 0;
+  let netProfit = 0;
+  let cogs = 0;
+  let shipping = 0;
+  let fee = 0;
+  let activeCount = 0;
+  let scheduledCount = 0;
+  let endedCount = 0;
+  let discountSum = 0;
+
+  for (const c of list) {
+    const m = c.metrics || {};
+    unitsSold += Number(m.unitsSold || 0);
+    revenue += Number(m.netSales || 0);
+    allCosts += Number(m.totalAllCosts || 0);
+    netProfit += Number(m.netProfit || 0);
+    cogs += Number(m.totalCogs || 0);
+    shipping += Number(m.totalShippingCost || 0);
+    fee += Number(m.totalGatewayFee || 0);
+    discountSum += Number(c.discountPercent || 0);
+    if (c.status === "active") activeCount += 1;
+    else if (c.status === "scheduled") scheduledCount += 1;
+    else endedCount += 1;
+  }
+
+  const marginPercent = revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0;
+  const avgDiscount = list.length > 0 ? Math.round((discountSum / list.length) * 10) / 10 : 0;
+
+  return {
+    totalCount: list.length,
+    activeCount,
+    scheduledCount,
+    endedCount,
+    unitsSold,
+    revenue,
+    allCosts,
+    netProfit,
+    cogs,
+    shipping,
+    fee,
+    marginPercent,
+    avgDiscount,
+  };
+}
+
+function formatMinutes12h(totalMinutes) {
+  const h24 = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
 export const action = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop;
   const formData = await request.formData();
+  const intent = formData.get("intent");
 
-  if (formData.get("intent") === "log_sync") {
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      return { ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
+
+  if (intent === "create_merchant_sale") {
+    try {
+      const saleName = String(formData.get("saleName") || "").trim();
+      const discountPercent = Number(formData.get("discountPercent") || 0);
+      const startDate = String(formData.get("startDate") || "");
+      const startTime = String(formData.get("startTime") || "00:00");
+      const endDate = String(formData.get("endDate") || "");
+      const endTime = String(formData.get("endTime") || "23:59");
+      const selectedProducts = JSON.parse(String(formData.get("selectedProducts") || "[]"));
+
+      if (!saleName || !startDate || !endDate || selectedProducts.length === 0) {
+        return {
+          ok: false,
+          intent,
+          error: "Please enter a Sale Name, Start/End Date & Time, and select at least one product.",
+        };
+      }
+
+      const startsAtIso = new Date(`${startDate}T${startTime}:00`).toISOString();
+      const endsAtIso = new Date(`${endDate}T${endTime}:00`).toISOString();
+
+      // Snapshot original variant prices & compute sale prices for the selected product/variant(s)
+      const variantSnapshots = await snapshotVariantsForProducts(
+        admin,
+        selectedProducts,
+        discountPercent
+      );
+
+      // Apply immediately to storefront product variants if the sale window is already active;
+      // otherwise the exact-time scheduler applies it automatically at startsAt.
+      // (Skip Shopify Automatic Discount to avoid double-discounting at checkout.)
+      const nowMs = Date.now();
+      const startsMs = new Date(startsAtIso).getTime();
+      const endsMs = new Date(endsAtIso).getTime();
+      let priceApplied = false;
+      if (variantSnapshots.length > 0 && nowMs >= startsMs && nowMs < endsMs) {
+        priceApplied = await applyCampaignPricesToStore(admin, { variantSnapshots });
+      }
+
+      const res = await fetch(`${BACKEND_URL}/api/sales-campaigns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shop,
+          type: "merchant",
+          saleName,
+          discountPercent,
+          startDate,
+          startTime,
+          endDate,
+          endTime,
+          startsAt: startsAtIso,
+          endsAt: endsAtIso,
+          shopifyDiscountId: "",
+          selectedProducts,
+          variantSnapshots,
+          priceApplied,
+          priceRestored: false,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        return { ok: false, intent, error: json.error || "Failed to save sale campaign" };
+      }
+
+      startSalePriceScheduler();
+      if (json.data) {
+        scheduleExactTimersForShop(shop, [json.data]);
+      }
+
+      return { ok: true, intent, data: json.data };
+    } catch (err) {
+      return { ok: false, intent, error: err?.message || "Failed to create real store sale" };
+    }
+  }
+
+  if (intent === "create_competitor_sale") {
+    try {
+      const competitorStoreName = String(formData.get("competitorStoreName") || "Competitor Store").trim();
+      const saleName = String(formData.get("saleName") || "").trim();
+      const discountPercent = Number(formData.get("discountPercent") || 0);
+      const startDate = String(formData.get("startDate") || "");
+      const startTime = String(formData.get("startTime") || "00:00");
+      const endDate = String(formData.get("endDate") || "");
+      const endTime = String(formData.get("endTime") || "23:59");
+      const manualUnitsSold = Math.max(0, parseInt(formData.get("manualUnitsSold"), 10) || 0);
+      const selectedProducts = JSON.parse(String(formData.get("selectedProducts") || "[]"));
+
+      if (!saleName || !startDate || !endDate || selectedProducts.length === 0) {
+        return {
+          ok: false,
+          intent,
+          error: "Please enter Competitor Sale Name, Start/End Date & Time, and select at least one product.",
+        };
+      }
+
+      const startsAtIso = new Date(`${startDate}T${startTime}:00`).toISOString();
+      const endsAtIso = new Date(`${endDate}T${endTime}:59`).toISOString();
+
+      const res = await fetch(`${BACKEND_URL}/api/sales-campaigns`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          shop,
+          type: "competitor",
+          competitorStoreName,
+          saleName,
+          discountPercent,
+          startDate,
+          startTime,
+          endDate,
+          endTime,
+          startsAt: startsAtIso,
+          endsAt: endsAtIso,
+          selectedProducts,
+          manualUnitsSold,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        return { ok: false, intent, error: json.error || "Failed to create competitor sale" };
+      }
+      return { ok: true, intent, data: json.data };
+    } catch (err) {
+      return { ok: false, intent, error: err?.message || "Failed to create competitor sale" };
+    }
+  }
+
+  if (intent === "delete_sale_campaign") {
+    try {
+      const id = String(formData.get("id") || "");
+      const shopifyDiscountId = String(formData.get("shopifyDiscountId") || "");
+      clearCampaignTimers(id);
+      // Restore original storefront prices if this campaign's sale prices are currently live
+      try {
+        const listRes = await fetch(`${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}`);
+        if (listRes.ok) {
+          const listJson = await listRes.json();
+          const camp = (listJson?.data || []).find((c) => String(c._id) === id);
+          if (camp && camp.priceApplied && !camp.priceRestored && camp.variantSnapshots?.length) {
+            await restoreCampaignPricesInStore(admin, camp);
+          }
+        }
+      } catch (restoreErr) {
+        console.error("Failed to restore prices on delete:", restoreErr);
+      }
+      if (shopifyDiscountId) {
+        await deleteShopifyAutomaticSaleDiscount(admin, shopifyDiscountId);
+      }
+      await fetch(`${BACKEND_URL}/api/sales-campaigns/${encodeURIComponent(id)}?shop=${encodeURIComponent(shop)}`, {
+        method: "DELETE",
+      });
+      return { ok: true, intent };
+    } catch (err) {
+      return { ok: false, intent, error: err?.message || "Failed to delete sale" };
+    }
+  }
+
+  if (intent === "log_sync") {
     return handlePageSyncAction({
       shop,
       module: "sales-forecasting",
@@ -190,17 +472,365 @@ export const action = async ({ request }) => {
 };
 
 export default function SalesForecastingPage() {
+  const { mdUp } = useBreakpoints({ defaults: { mdUp: true } });
   const {
     shopifyProducts = [],
     mongoProfiles = [],
     hiddenCostSummary = null,
+    saleCampaigns = [],
   } = useLoaderData();
   const navigate = useNavigate();
+  const campaignFetcher = useFetcher();
+  const syncOrdersFetcher = useFetcher();
+  const isSubmittingCampaign = campaignFetcher.state !== "idle";
+  const isSyncingOrders = syncOrdersFetcher.state !== "idle";
+
+  const [campaignTab, setCampaignTab] = useState(0);
+  const [nowClock, setNowClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNowClock(new Date()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const localTodayStr = useMemo(() => getLocalTodayStr(nowClock), [nowClock]);
+  const currentLocalMinutes = useMemo(() => getCurrentLocalMinutes(nowClock), [nowClock]);
+
+  const todayStr = localTodayStr;
+  const nextWeekStr = addDaysToIsoDate(todayStr, 7);
+
+  // Merchant Real Store Sale Form State
+  const [realSaleName, setRealSaleName] = useState("Weekend Flash Sale");
+  const [realSaleDiscount, setRealSaleDiscount] = useState("15");
+  const [realSaleStartDate, setRealSaleStartDate] = useState(() => getLocalTodayStr());
+  const [realSaleStartTime, setRealSaleStartTime] = useState(() =>
+    minutesToHHMM(getCurrentLocalMinutes())
+  );
+  const [realSaleEndDate, setRealSaleEndDate] = useState(() =>
+    addDaysToIsoDate(getLocalTodayStr(), 7)
+  );
+  const [realSaleEndTime, setRealSaleEndTime] = useState("23:59");
+  const [realSaleSelectedMap, setRealSaleSelectedMap] = useState({});
+
+  const realStartTimeOptions = useMemo(() => {
+    const isToday = realSaleStartDate === localTodayStr;
+    const opts = [];
+    for (let mins = 0; mins < 1440; mins += 1) {
+      const value = minutesToHHMM(mins);
+      const label12 = formatMinutes12h(mins);
+      const isPast = isToday && mins < currentLocalMinutes;
+      opts.push({
+        value,
+        label: isPast ? `${label12} — Past Time (Disabled)` : label12,
+        disabled: isPast,
+      });
+    }
+    return opts;
+  }, [realSaleStartDate, localTodayStr, currentLocalMinutes]);
+
+  const realEndTimeOptions = useMemo(() => {
+    const isToday = realSaleEndDate === localTodayStr;
+    const isSameAsStart = realSaleEndDate === realSaleStartDate;
+    const startMins = hhmmToMinutes(realSaleStartTime);
+    const opts = [];
+    for (let mins = 0; mins < 1440; mins += 1) {
+      const value = minutesToHHMM(mins);
+      const label12 = formatMinutes12h(mins);
+      const isPastToday = isToday && mins <= currentLocalMinutes;
+      const isBeforeStart = isSameAsStart && mins <= startMins;
+      const disabled = isPastToday || isBeforeStart;
+      opts.push({
+        value,
+        label: isPastToday
+          ? `${label12} — Past Time (Disabled)`
+          : isBeforeStart
+            ? `${label12} — Before Start Time (Disabled)`
+            : label12,
+        disabled,
+      });
+    }
+    return opts;
+  }, [realSaleEndDate, realSaleStartDate, realSaleStartTime, localTodayStr, currentLocalMinutes]);
+
+  useEffect(() => {
+    if (realSaleStartDate && realSaleStartDate < localTodayStr) {
+      setRealSaleStartDate(localTodayStr);
+    }
+    if (
+      realSaleStartDate === localTodayStr &&
+      hhmmToMinutes(realSaleStartTime) < currentLocalMinutes
+    ) {
+      setRealSaleStartTime(minutesToHHMM(currentLocalMinutes));
+    }
+  }, [realSaleStartDate, realSaleStartTime, localTodayStr, currentLocalMinutes]);
+
+  useEffect(() => {
+    const minEnd = realSaleStartDate || localTodayStr;
+    if (realSaleEndDate && realSaleEndDate < minEnd) {
+      setRealSaleEndDate(minEnd);
+      return;
+    }
+    if (realSaleEndDate === realSaleStartDate) {
+      const startMins = hhmmToMinutes(realSaleStartTime);
+      const endMins = hhmmToMinutes(realSaleEndTime);
+      const minAllowed =
+        realSaleEndDate === localTodayStr
+          ? Math.max(startMins, currentLocalMinutes)
+          : startMins;
+      if (endMins <= minAllowed) {
+        if (minAllowed >= 1439) {
+          setRealSaleEndDate(addDaysToIsoDate(realSaleStartDate, 1));
+          setRealSaleEndTime("00:00");
+        } else {
+          setRealSaleEndTime(minutesToHHMM(minAllowed + 1));
+        }
+      }
+    }
+  }, [
+    realSaleStartDate,
+    realSaleStartTime,
+    realSaleEndDate,
+    realSaleEndTime,
+    localTodayStr,
+    currentLocalMinutes,
+  ]);
+
+  // Competitor Store Sale Form State
+  const [compSaleStoreName, setCompSaleStoreName] = useState("Competitor Store");
+  const [compSaleName, setCompSaleName] = useState("Rival Promo Event");
+  const [compSaleDiscount, setCompSaleDiscount] = useState("20");
+  const [compSaleUnitsSold, setCompSaleUnitsSold] = useState("50");
+  const [compSaleStartDate, setCompSaleStartDate] = useState(todayStr);
+  const [compSaleStartTime, setCompSaleStartTime] = useState("00:00");
+  const [compSaleEndDate, setCompSaleEndDate] = useState(nextWeekStr);
+  const [compSaleEndTime, setCompSaleEndTime] = useState("23:59");
+  const [compSaleSelectedMap, setCompSaleSelectedMap] = useState({});
+
+  const merchantCampaigns = useMemo(
+    () => (saleCampaigns || []).filter((c) => c.type !== "competitor"),
+    [saleCampaigns]
+  );
+  const competitorCampaigns = useMemo(
+    () => (saleCampaigns || []).filter((c) => c.type === "competitor"),
+    [saleCampaigns]
+  );
+
+  const [comparisonProductId, setComparisonProductId] = useState("all");
+  const [viewSaleCampaign, setViewSaleCampaign] = useState(null);
+
+  const normalizeSaleProductKey = (sp) => {
+    const raw = String(sp?.productId || "").trim();
+    const numMatch = raw.match(/(\d+)$/);
+    if (numMatch) return numMatch[1];
+    if (raw) return raw.toLowerCase();
+    return String(sp?.title || "").trim().toLowerCase();
+  };
+
+  const comparisonProductOptions = useMemo(() => {
+    const variantByKey = new Map();
+    for (const prof of mongoProfiles || []) {
+      const k = normalizeSaleProductKey(prof);
+      const cleanVar = prof.variantTitle && prof.variantTitle !== "Default Title" ? prof.variantTitle : "";
+      if (k && cleanVar && !variantByKey.has(k)) {
+        variantByKey.set(k, cleanVar);
+      }
+    }
+    for (const sp of shopifyProducts || []) {
+      const k = normalizeSaleProductKey({ productId: sp.id });
+      const firstVar = sp.variants?.nodes?.[0]?.title || "";
+      const cleanVar = firstVar && firstVar !== "Default Title" ? firstVar : "";
+      if (k && cleanVar && !variantByKey.has(k)) {
+        variantByKey.set(k, cleanVar);
+      }
+    }
+    const map = new Map();
+    for (const c of [...merchantCampaigns, ...competitorCampaigns]) {
+      for (const sp of c.selectedProducts || []) {
+        const key = normalizeSaleProductKey(sp);
+        if (!key) continue;
+        if (!map.has(key)) {
+          const rawVar = sp.variantTitle || variantByKey.get(key) || "";
+          const cleanVar = rawVar && rawVar !== "Default Title" ? rawVar : "";
+          const baseTitle = sp.title || `Product ${key}`;
+          map.set(key, {
+            label: cleanVar ? `${baseTitle} [${cleanVar}]` : baseTitle,
+            variantTitle: cleanVar,
+          });
+        }
+      }
+    }
+    const opts = [{ label: "All Products", value: "all", variantTitle: "" }];
+    for (const [value, info] of map.entries()) {
+      opts.push({ label: info.label, value, variantTitle: info.variantTitle });
+    }
+    return opts;
+  }, [merchantCampaigns, competitorCampaigns, mongoProfiles, shopifyProducts]);
+
+  const filteredMerchantCompareCampaigns = useMemo(() => {
+    if (comparisonProductId === "all") return merchantCampaigns;
+    return merchantCampaigns.filter((c) =>
+      (c.selectedProducts || []).some(
+        (sp) => normalizeSaleProductKey(sp) === comparisonProductId
+      )
+    );
+  }, [merchantCampaigns, comparisonProductId]);
+
+  const filteredCompetitorCompareCampaigns = useMemo(() => {
+    if (comparisonProductId === "all") return competitorCampaigns;
+    return competitorCampaigns.filter((c) =>
+      (c.selectedProducts || []).some(
+        (sp) => normalizeSaleProductKey(sp) === comparisonProductId
+      )
+    );
+  }, [competitorCampaigns, comparisonProductId]);
+
+  const merchantSaleStats = useMemo(
+    () => summarizeCampaignList(merchantCampaigns),
+    [merchantCampaigns]
+  );
+  const competitorSaleStats = useMemo(
+    () => summarizeCampaignList(competitorCampaigns),
+    [competitorCampaigns]
+  );
+
+  const merchantCompareStats = useMemo(
+    () => summarizeCampaignList(filteredMerchantCompareCampaigns),
+    [filteredMerchantCompareCampaigns]
+  );
+  const competitorCompareStats = useMemo(
+    () => summarizeCampaignList(filteredCompetitorCompareCampaigns),
+    [filteredCompetitorCompareCampaigns]
+  );
+
+  const topCampaignKpis = useMemo(() => {
+    const isComparison = campaignTab === 2;
+    const isCompetitor = campaignTab === 1;
+    if (isComparison) {
+      return {
+        isComparison: true,
+        isCompetitor: false,
+        totalCount: merchantCompareStats.totalCount + competitorCompareStats.totalCount,
+        activeCount: merchantCompareStats.activeCount,
+        scheduledCount: merchantCompareStats.scheduledCount,
+        endedCount: merchantCompareStats.endedCount,
+        unitsSold: merchantCompareStats.unitsSold - competitorCompareStats.unitsSold,
+        revenue: merchantCompareStats.revenue - competitorCompareStats.revenue,
+        allCosts: merchantCompareStats.allCosts - competitorCompareStats.allCosts,
+        netProfit: merchantCompareStats.netProfit - competitorCompareStats.netProfit,
+        cogs: merchantCompareStats.cogs,
+        shipping: merchantCompareStats.shipping,
+        fee: merchantCompareStats.fee,
+        marginPercent:
+          Math.round(
+            (merchantCompareStats.marginPercent - competitorCompareStats.marginPercent) * 10
+          ) / 10,
+        avgDiscount:
+          Math.round(
+            (merchantCompareStats.avgDiscount - competitorCompareStats.avgDiscount) * 10
+          ) / 10,
+      };
+    }
+    const stats = isCompetitor ? competitorSaleStats : merchantSaleStats;
+    return {
+      isComparison: false,
+      isCompetitor,
+      ...stats,
+    };
+  }, [
+    campaignTab,
+    merchantSaleStats,
+    competitorSaleStats,
+    merchantCompareStats,
+    competitorCompareStats,
+  ]);
+  const campaignTabs = useMemo(
+    () => [
+      {
+        id: "merchant-real-sale",
+        content: (
+          <InlineStack gap="150" blockAlign="center">
+            <span>Create &amp; Track Real Store Sale</span>
+            <Badge size="small" tone={merchantCampaigns.length > 0 ? "success" : "info"}>
+              {String(merchantCampaigns.length)}
+            </Badge>
+          </InlineStack>
+        ),
+        accessibilityLabel: "Create & Track Real Store Sale",
+        panelID: "merchant-real-sale-panel",
+      },
+      {
+        id: "competitor-store-sale",
+        content: (
+          <InlineStack gap="150" blockAlign="center">
+            <span>Competitor Store Sale</span>
+            <Badge size="small" tone="warning">
+              {String(competitorCampaigns.length)}
+            </Badge>
+          </InlineStack>
+        ),
+        accessibilityLabel: "Competitor Store Sale",
+        panelID: "competitor-store-sale-panel",
+      },
+      {
+        id: "store-sales-comparison",
+        content: (
+          <InlineStack gap="150" blockAlign="center">
+            <span>Merchant Own vs. Competitor Sales</span>
+            <Badge size="small" tone="info">
+              Compare
+            </Badge>
+          </InlineStack>
+        ),
+        accessibilityLabel: "Comparison of Merchant Own Store and Competitor Store Sales",
+        panelID: "store-sales-comparison-panel",
+      },
+    ],
+    [merchantCampaigns.length, competitorCampaigns.length]
+  );
+
+  // Competitor product choices from saved Competitor benchmarks in mongoProfiles
+  const competitorProductChoices = useMemo(() => {
+    const list = [];
+    for (const p of mongoProfiles || []) {
+      const comps =
+        Array.isArray(p.competitors) && p.competitors.length > 0
+          ? p.competitors
+          : p.competitor && (p.competitor.storeName || p.competitor.salePrice > 0)
+            ? [p.competitor]
+            : [];
+      for (let i = 0; i < comps.length; i += 1) {
+        const c = comps[i];
+        const price = Number(c.salePrice || 0);
+        const unitCost = Number(
+          c.totalDeliveredCost > 0
+            ? c.totalDeliveredCost
+            : (c.cogs || 0) + (c.pkgLabor || 0) + (c.shippingCost || 0) + (c.gatewayFee || 0) + (c.adSpendPerUnit || 0) + (c.returnLoss || 0)
+        );
+        const matchedShopify = (shopifyProducts || []).find((sp) => sp.id === p.productId);
+        const matchedVariant =
+          matchedShopify?.variants?.nodes?.find((v) => v.id === p.variantId) ||
+          matchedShopify?.variants?.nodes?.find((v) => p.sku && v.sku === p.sku) ||
+          matchedShopify?.variants?.nodes?.[0];
+        const rawVar = c.variantTitle || p.variantTitle || matchedVariant?.title || "";
+        const variantTitle = rawVar && rawVar !== "Default Title" ? rawVar : "";
+        list.push({
+          key: `${p.productId}::${c.competitorId || i}`,
+          productId: p.productId,
+          variantId: p.variantId || "",
+          variantTitle,
+          storeName: c.storeName || "Competitor Store",
+          title: c.title || p.title || "Product",
+          sku: p.sku || "",
+          imageUrl: c.imageUrl || p.imageUrl || "",
+          originalPrice: price,
+          unitCost: Number(unitCost.toFixed(2)),
+        });
+      }
+    }
+    return list;
+  }, [mongoProfiles, shopifyProducts]);
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Sales forecasting synced & refreshed",
     refreshToast: "AI Sales Forecasting refreshed",
   });
-  const { mdUp } = useBreakpoints({ defaults: { mdUp: true } });
 
   const [pageReady, setPageReady] = useState(false);
   useEffect(() => {
@@ -209,31 +839,28 @@ export default function SalesForecastingPage() {
   }, []);
 
   // Merchant Manual Sale Campaign Inputs
-  const [saleName, setSaleName] = useState("Flash Margin Sale");
-  const [saleDiscountPct, setSaleDiscountPct] = useState("15");
-  const [saleDurationDays, setSaleDurationDays] = useState("7");
-  const [saleStartDate, setSaleStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saleName] = useState("Flash Margin Sale");
+  const [saleDiscountPct] = useState("15");
+  const [saleDurationDays] = useState("7");
 
   // AI Demand Elasticity vs Manual Demand Lift
-  const [useAiDemandLift, setUseAiDemandLift] = useState(true);
-  const [manualDemandLiftPct, setManualDemandLiftPct] = useState("30");
+  const [useAiDemandLift] = useState(true);
+  const [manualDemandLiftPct] = useState("30");
 
   // Scope & Product Selection
-  const [saleScope, setSaleScope] = useState("ALL"); // ALL | SELECTED
-  const [selectedProductIds, setSelectedProductIds] = useState({});
+  const [saleScope] = useState("ALL"); // ALL | SELECTED
+  const [selectedProductIds] = useState({});
 
   // Table Filters & Sort
-  const [searchValue, setSearchValue] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [sortBy, setSortBy] = useState("sale_profit_desc");
+  const [searchValue] = useState("");
+  const [statusFilter] = useState("ALL");
+  const [sortBy] = useState("sale_profit_desc");
 
   // Per-Product Predicted Sale Units Override (keyed by `${duration}:${productId}`)
-  const [unitOverrides, setUnitOverrides] = useState({});
+  const [unitOverrides] = useState({});
 
   // Store-wide Expected Units Sold Override (keyed by `${duration}`)
-  const [baselineUnitsOverrides, setBaselineUnitsOverrides] = useState({});
-  const [isEditingExpectedUnits, setIsEditingExpectedUnits] = useState(false);
-  const [expectedUnitsInput, setExpectedUnitsInput] = useState("");
+  const [baselineUnitsOverrides] = useState({});
 
   // Cost Breakdown Modal State
   const [activeModalProduct, setActiveModalProduct] = useState(null);
@@ -249,11 +876,6 @@ export default function SalesForecastingPage() {
   const effectiveDemandLiftPct = useAiDemandLift
     ? aiPredictedLiftPct
     : Math.max(-90, parseFloat(manualDemandLiftPct) || 0);
-
-  const saleEndDate = useMemo(
-    () => addDaysToIsoDate(saleStartDate, parsedDurationDays),
-    [saleStartDate, parsedDurationDays]
-  );
 
   // Build normalized current store catalog matching Profit Calculator & Hidden Cost Detector
   const baseCatalog = useMemo(() => {
@@ -327,63 +949,6 @@ export default function SalesForecastingPage() {
           monthlyRunRate: runRate,
           inventoryCount: inventory,
         };
-      });
-    }
-
-    if (shopifyProducts.length > 0) {
-      return shopifyProducts.flatMap((p, idx) => {
-        const variants = p.variants?.nodes?.length > 0 ? p.variants.nodes : [null];
-        const collectionIds = p.collections?.nodes?.map((c) => c.id) || [];
-        return variants.map((variant) => {
-          const rawVariantTitle = variant?.title || "";
-          const variantTitle =
-            rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
-          const price = parseFloat(variant?.price || "50");
-          const cogs = parseFloat(variant?.inventoryItem?.unitCost?.amount || "18");
-          const inv =
-            variant?.inventoryQuantity !== undefined && variant?.inventoryQuantity !== null
-              ? Number(variant.inventoryQuantity)
-              : 0;
-
-          const gateway = Number((price * 0.029 + 0.3).toFixed(2));
-          const rLoss = Number((0.04 * 15.0).toFixed(2));
-          const adSpend = Number((price * 0.15).toFixed(2));
-          const runRate = Math.max(30, 190 - idx * 25);
-
-          const hcOverride = hiddenCostSummary?.settings?.skuOverrides?.find(
-            (o) => o.productId === p.id
-          );
-          const packagingCost = Number(
-            hcOverride?.packagingCost ?? hiddenCostSummary?.settings?.defaultPackagingCost ?? 1.8
-          );
-          const handlingLabor = Number(
-            hcOverride?.handlingLabor ?? hiddenCostSummary?.settings?.defaultHandlingLabor ?? 1.2
-          );
-          const carrierDeficit = Number(hcOverride?.carrierDeficit ?? 0);
-          const pkgLabor = Number((packagingCost + handlingLabor + carrierDeficit).toFixed(2));
-
-          return {
-            productId: variant?.id ? `${p.id}::${variant.id}` : p.id,
-            variantId: variant?.id || "",
-            variantTitle,
-            title: p.title,
-            sku: variant?.sku || "N/A",
-            imageUrl: variant?.image?.url || p.featuredImage?.url || "",
-            collectionIds,
-            salePrice: price,
-            cogs,
-            pkgLabor,
-            shippingCost: 6.0,
-            paymentGatewayRate: 0.029,
-            paymentGatewayFixed: 0.3,
-            gatewayFee: gateway,
-            discountPerUnit: 0,
-            returnLoss: rLoss,
-            adSpendPerUnit: adSpend,
-            monthlyRunRate: runRate,
-            inventoryCount: inv,
-          };
-        });
       });
     }
 
@@ -600,240 +1165,9 @@ export default function SalesForecastingPage() {
     return list;
   }, [forecastProducts, searchValue, statusFilter, sortBy]);
 
-  const {
-    page: productsPage,
-    setPage: setProductsPage,
-    totalPages: productsTotalPages,
-    paginatedItems: paginatedProducts,
-    totalItems: productsTotalItems,
-  } = usePagination(filteredProducts);
   const savedCampaignsPagination = usePagination(savedCampaigns);
 
-  // Store-wide aggregated totals (across all products in catalog)
-  const summary = useMemo(() => {
-    let currentUnits = 0;
-    let currentRevenue = 0;
-    let currentCost = 0;
-    let currentProfit = 0;
-
-    let saleUnits = 0;
-    let saleRevenue = 0;
-    let saleCost = 0;
-    let saleProfit = 0;
-    let totalDiscountGiven = 0;
-
-    let cogsTotal = 0;
-    let pkgLaborTotal = 0;
-    let shippingTotal = 0;
-    let gatewayTotal = 0;
-    let returnLossTotal = 0;
-    let adSpendTotal = 0;
-
-    let stockoutCount = 0;
-    let losingMoneyCount = 0;
-    let includedCount = 0;
-
-    forecastProducts.forEach((p) => {
-      currentUnits += p.currentUnits;
-      currentRevenue += p.currentRevenue;
-      currentCost += p.currentTotalCost;
-      currentProfit += p.currentNetProfit;
-
-      saleUnits += p.predictedSaleUnits;
-      saleRevenue += p.predictedSaleRevenue;
-      saleCost += p.predictedSaleCost;
-      saleProfit += p.predictedSaleProfit;
-      totalDiscountGiven += p.totalDiscountGiven;
-
-      cogsTotal += p.cogs * p.predictedSaleUnits;
-      pkgLaborTotal += p.pkgLabor * p.predictedSaleUnits;
-      shippingTotal += p.shippingCost * p.predictedSaleUnits;
-      gatewayTotal += p.saleGatewayFee * p.predictedSaleUnits;
-      returnLossTotal += p.returnLoss * p.predictedSaleUnits;
-      adSpendTotal += p.adSpendPerUnit * p.predictedSaleUnits;
-
-      if (p.willStockout) stockoutCount++;
-      if (p.saleUnitProfit <= 0) losingMoneyCount++;
-      if (p.isIncludedInSale) includedCount++;
-    });
-
-    const currentMarginPct =
-      currentRevenue > 0 ? Number(((currentProfit / currentRevenue) * 100).toFixed(1)) : 0;
-    const saleMarginPct =
-      saleRevenue > 0 ? Number(((saleProfit / saleRevenue) * 100).toFixed(1)) : 0;
-
-    return {
-      totalProducts: forecastProducts.length,
-      includedCount,
-      currentUnits,
-      currentRevenue,
-      currentCost,
-      currentProfit,
-      currentMarginPct,
-      saleUnits,
-      saleRevenue,
-      saleCost,
-      saleProfit,
-      saleMarginPct,
-      totalDiscountGiven,
-      profitDelta: saleProfit - currentProfit,
-      revenueDelta: saleRevenue - currentRevenue,
-      unitsDelta: saleUnits - currentUnits,
-      costDelta: saleCost - currentCost,
-      cogsTotal,
-      pkgLaborTotal,
-      shippingTotal,
-      gatewayTotal,
-      returnLossTotal,
-      adSpendTotal,
-      stockoutCount,
-      losingMoneyCount,
-    };
-  }, [forecastProducts]);
-
-  const baselineOverrideKey = String(parsedDurationDays);
-  const hasBaselineUnitsOverride = Object.prototype.hasOwnProperty.call(
-    baselineUnitsOverrides,
-    baselineOverrideKey
-  );
-
-  useEffect(() => {
-    setIsEditingExpectedUnits(false);
-  }, [parsedDurationDays]);
-
-  useEffect(() => {
-    if (!isEditingExpectedUnits) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setIsEditingExpectedUnits(false);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isEditingExpectedUnits]);
-
-  const handleStartEditExpectedUnits = () => {
-    setExpectedUnitsInput(String(summary.currentUnits));
-    setIsEditingExpectedUnits(true);
-  };
-
-  const handleSaveExpectedUnits = () => {
-    const parsed = parseInt(expectedUnitsInput, 10);
-    if (!Number.isNaN(parsed) && parsed >= 0) {
-      setBaselineUnitsOverrides((prev) => ({
-        ...prev,
-        [baselineOverrideKey]: parsed,
-      }));
-    }
-    setIsEditingExpectedUnits(false);
-  };
-
-  const handleResetExpectedUnits = () => {
-    setBaselineUnitsOverrides((prev) => {
-      const next = { ...prev };
-      delete next[baselineOverrideKey];
-      return next;
-    });
-    setIsEditingExpectedUnits(false);
-  };
-
   // Handlers
-  const handleResetSale = () => {
-    setSaleName("Flash Margin Sale");
-    setSaleDiscountPct("15");
-    setSaleDurationDays("7");
-    setUseAiDemandLift(true);
-    setManualDemandLiftPct("30");
-    setSaleScope("ALL");
-    setSelectedProductIds({});
-    setUnitOverrides({});
-    setBaselineUnitsOverrides({});
-    setIsEditingExpectedUnits(false);
-  };
-
-  const handleToggleProductSelection = (productId, checked) => {
-    setSelectedProductIds((prev) => ({
-      ...prev,
-      [productId]: checked,
-    }));
-  };
-
-  const selectedFilteredCount = useMemo(
-    () => filteredProducts.filter((p) => Boolean(selectedProductIds[p.productId])).length,
-    [filteredProducts, selectedProductIds]
-  );
-
-  const handleSelectAllFiltered = () => {
-    setSelectedProductIds((prev) => {
-      const next = { ...prev };
-      filteredProducts.forEach((p) => {
-        next[p.productId] = true;
-      });
-      return next;
-    });
-  };
-
-  const handleClearProductSelection = () => {
-    setSelectedProductIds({});
-  };
-
-  const handleIndexTableSelectionChange = (selectionType, toggleType, selection) => {
-    if (selectionType === "all" || selectionType === "page") {
-      setSelectedProductIds((prev) => {
-        const next = { ...prev };
-        filteredProducts.forEach((p) => {
-          next[p.productId] = Boolean(toggleType);
-        });
-        return next;
-      });
-    } else if (selectionType === "single") {
-      setSelectedProductIds((prev) => ({
-        ...prev,
-        [selection]: !prev[selection],
-      }));
-    } else if (selectionType === "multi" && Array.isArray(selection)) {
-      setSelectedProductIds((prev) => {
-        const next = { ...prev };
-        filteredProducts.forEach((p) => {
-          next[p.productId] = selection.includes(p.productId);
-        });
-        return next;
-      });
-    } else if (selectionType === "range" && Array.isArray(selection) && selection.length === 2) {
-      const [start, end] = selection;
-      const minIdx = Math.min(start, end);
-      const maxIdx = Math.max(start, end);
-      setSelectedProductIds((prev) => {
-        const next = { ...prev };
-        for (let i = minIdx; i <= maxIdx; i++) {
-          if (filteredProducts[i]) {
-            next[filteredProducts[i].productId] = Boolean(toggleType);
-          }
-        }
-        return next;
-      });
-    }
-  };
-
-  const handleSaveCampaignToCompare = () => {
-    const cleanName = saleName.trim() || `Sale (${parsedDiscountPct}% OFF)`;
-    const entry = {
-      id: `${Date.now()}`,
-      saleName: cleanName,
-      discountPct: parsedDiscountPct,
-      durationDays: parsedDurationDays,
-      demandLiftPct: effectiveDemandLiftPct,
-      saleUnits: summary.saleUnits,
-      saleRevenue: summary.saleRevenue,
-      saleCost: summary.saleCost,
-      saleProfit: summary.saleProfit,
-      profitDelta: summary.profitDelta,
-      saleMarginPct: summary.saleMarginPct,
-    };
-    setSavedCampaigns((prev) => [entry, ...prev].slice(0, 6));
-  };
-
   const handleExportCSV = () => {
     const cleanSaleName = (saleName.trim() || "Sale_Forecast").replace(/[^a-zA-Z0-9_-]/g, "_");
     const headers = [
@@ -891,264 +1225,6 @@ export default function SalesForecastingPage() {
     document.body.removeChild(link);
   };
 
-  const statusFilterOptions = [
-    { label: "All Products", value: "ALL" },
-    { label: "Included in Sale", value: "IN_SALE" },
-    { label: "Profit Increasing (+$)", value: "PROFIT_UP" },
-    { label: "Margin Compression / Loss", value: "MARGIN_LOSS" },
-    { label: "Stockout Risk During Sale", value: "STOCKOUT" },
-  ];
-
-  const sortOptions = [
-    { label: "Highest Predicted Sale Profit", value: "sale_profit_desc" },
-    { label: "Biggest Profit Gain vs Current", value: "profit_delta_desc" },
-    { label: "Highest Predicted Sale Revenue", value: "sale_revenue_desc" },
-    { label: "Highest Predicted Units", value: "sale_units_desc" },
-    { label: "Highest Sale Net Margin (%)", value: "margin_desc" },
-  ];
-
-  // IndexTable rows
-  const rowMarkup = paginatedProducts.map((p, index) => (
-    <IndexTable.Row
-      id={p.productId}
-      key={p.productId}
-      position={index}
-      selected={saleScope === "SELECTED" && Boolean(selectedProductIds[p.productId])}
-    >
-      {/* 1. Product & Sale Price */}
-      <IndexTable.Cell>
-        <InlineStack gap="300" blockAlign="center" wrap={false}>
-          {p.imageUrl ? (
-            <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-          ) : (
-            <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-              <Icon source={ProductIcon} tone="subdued" />
-            </Box>
-          )}
-          <BlockStack gap="050">
-            <InlineStack gap="150" blockAlign="center" wrap>
-              <Text variant="bodyMd" fontWeight="semibold" as="span">
-                {p.title}
-              </Text>
-              {p.variantTitle && (
-                <Badge tone="attention" size="small">
-                  {p.variantTitle}
-                </Badge>
-              )}
-            </InlineStack>
-            <InlineStack gap="150" blockAlign="center" wrap>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                SKU: {p.sku}
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                &bull; {formatCurrency(p.salePrice)} &rarr;{" "}
-                <Text as="span" fontWeight="bold">
-                  {formatCurrency(p.predictedUnitPrice)}
-                </Text>
-              </Text>
-              {p.appliedDiscountPct > 0 ? (
-                <Badge tone="info" size="small">{`${p.appliedDiscountPct}% OFF`}</Badge>
-              ) : (
-                <Badge size="small">Regular Price</Badge>
-              )}
-            </InlineStack>
-          </BlockStack>
-        </InlineStack>
-      </IndexTable.Cell>
-
-      {/* 2. Current Stock */}
-      <IndexTable.Cell>
-        <BlockStack gap="050">
-          <Text variant="bodyMd" fontWeight="semibold" as="span">
-            {p.inventoryCount.toLocaleString()} units
-          </Text>
-          {p.inventoryCount <= 0 ? (
-            <Badge tone="critical" size="small">Out of stock</Badge>
-          ) : p.inventoryCount <= 10 ? (
-            <Badge tone="warning" size="small">Low stock</Badge>
-          ) : (
-            <Text variant="bodyXs" tone="subdued" as="span">
-              In stock
-            </Text>
-          )}
-        </BlockStack>
-      </IndexTable.Cell>
-
-      {/* 4. Current Cost Deduction */}
-      <IndexTable.Cell>
-        <BlockStack gap="050">
-          <Text variant="bodyMd" fontWeight="semibold" tone="subdued" as="span">
-            -{formatWholeCurrency(p.predictedSaleCost)}
-          </Text>
-          <Text variant="bodyXs" tone="subdued" as="span">
-            {formatCurrency(p.saleUnitCost)} / unit
-          </Text>
-        </BlockStack>
-      </IndexTable.Cell>
-
-      {/* 5. Predicted Sale Revenue */}
-      <IndexTable.Cell>
-        <BlockStack gap="050">
-          <Text variant="bodyMd" fontWeight="bold" as="span">
-            {formatWholeCurrency(p.predictedSaleRevenue)}
-          </Text>
-          <Text
-            variant="bodyXs"
-            tone={p.revenueDelta >= 0 ? "success" : "critical"}
-            as="span"
-          >
-            {formatWholeCurrency(p.revenueDelta, true)} vs predicted selling price
-          </Text>
-        </BlockStack>
-      </IndexTable.Cell>
-
-      {/* 6. Predicted Sale Profit & Margin */}
-      <IndexTable.Cell>
-        <BlockStack gap="050">
-          <InlineStack gap="150" blockAlign="center">
-            <Text
-              variant="bodyMd"
-              fontWeight="bold"
-              tone={p.predictedSaleProfit > 0 ? "success" : "critical"}
-              as="span"
-            >
-              {formatWholeCurrency(p.predictedSaleProfit)}
-            </Text>
-            <Badge
-              tone={
-                p.saleMarginPct >= 20
-                  ? "success"
-                  : p.saleMarginPct > 0
-                    ? "warning"
-                    : "critical"
-              }
-            >
-              {`${p.saleMarginPct}%`}
-            </Badge>
-          </InlineStack>
-          <Text
-            variant="bodyXs"
-            tone={p.profitDelta >= 0 ? "success" : "critical"}
-            as="span"
-          >
-            {formatWholeCurrency(p.profitDelta, true)} vs predicted selling price
-          </Text>
-        </BlockStack>
-      </IndexTable.Cell>
-
-      {/* 7. Stock Status */}
-      <IndexTable.Cell>
-        <BlockStack gap="050">
-          <Text variant="bodySm" as="span">
-            {p.inventoryCount.toLocaleString()} in stock
-          </Text>
-          {p.willStockout ? (
-            <Badge tone="critical">{`Short by ${p.stockShortfall}`}</Badge>
-          ) : (
-            <Badge tone="success">Stock OK</Badge>
-          )}
-        </BlockStack>
-      </IndexTable.Cell>
-
-      {/* 8. Cost Breakdown Action */}
-      <IndexTable.Cell>
-        <Button size="slim" onClick={() => setActiveModalProduct(p)}>
-          Cost Breakdown
-        </Button>
-      </IndexTable.Cell>
-    </IndexTable.Row>
-  ));
-
-  // Mobile cards
-  const mobileCardMarkup = paginatedProducts.map((p) => (
-    <Box
-      key={`sf-mobile-${p.productId}`}
-      borderWidth="025"
-      borderColor="border"
-      borderRadius="300"
-      padding="300"
-      background="bg-surface"
-    >
-      <BlockStack gap="300">
-        <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
-          <InlineStack gap="200" blockAlign="center" wrap={false}>
-            {saleScope === "SELECTED" && (
-              <Checkbox
-                label={`Select ${p.title}`}
-                labelHidden
-                checked={Boolean(selectedProductIds[p.productId])}
-                onChange={(checked) => handleToggleProductSelection(p.productId, checked)}
-              />
-            )}
-            {p.imageUrl ? (
-              <Thumbnail source={p.imageUrl} alt={p.title} size="small" />
-            ) : (
-              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                <Icon source={ProductIcon} tone="subdued" />
-              </Box>
-            )}
-            <BlockStack gap="050">
-              <Text variant="bodyMd" fontWeight="bold" as="span">
-                {p.title}
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                SKU: {p.sku} &bull; {formatCurrency(p.salePrice)} &rarr; {formatCurrency(p.predictedUnitPrice)}
-              </Text>
-            </BlockStack>
-          </InlineStack>
-          <Badge tone={p.saleMarginPct >= 20 ? "success" : p.saleMarginPct > 0 ? "warning" : "critical"}>
-            {`${p.saleMarginPct}%`}
-          </Badge>
-        </InlineStack>
-
-        <Box background="bg-surface-secondary" borderRadius="200" padding="250">
-          <InlineGrid columns={2} gap="200">
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Predicted Sale Revenue
-              </Text>
-              <Text variant="bodyMd" fontWeight="bold" as="span">
-                {formatWholeCurrency(p.predictedSaleRevenue)}
-              </Text>
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Selling Price: {formatWholeCurrency(p.currentRevenue)}
-              </Text>
-            </BlockStack>
-            <BlockStack gap="050">
-              <Text variant="bodyXs" tone="subdued" as="span">
-                Predicted Sale Profit
-              </Text>
-              <Text
-                variant="bodyMd"
-                fontWeight="bold"
-                tone={p.predictedSaleProfit > 0 ? "success" : "critical"}
-                as="span"
-              >
-                {formatWholeCurrency(p.predictedSaleProfit)}
-              </Text>
-              <Text
-                variant="bodyXs"
-                tone={p.profitDelta >= 0 ? "success" : "critical"}
-                as="span"
-              >
-                {formatWholeCurrency(p.profitDelta, true)} vs predicted selling price
-              </Text>
-            </BlockStack>
-          </InlineGrid>
-        </Box>
-
-        <InlineStack align="space-between" blockAlign="center">
-          <Text variant="bodyXs" tone="subdued" as="span">
-            Stock: {p.inventoryCount.toLocaleString()} units &bull; Cost: -{formatWholeCurrency(p.predictedSaleCost)}
-          </Text>
-          <Button size="slim" onClick={() => setActiveModalProduct(p)}>
-            Cost Breakdown
-          </Button>
-        </InlineStack>
-      </BlockStack>
-    </Box>
-  ));
-
   return (
     <Page
       title="AI Sales Forecasting"
@@ -1181,27 +1257,33 @@ export default function SalesForecastingPage() {
           />
         ) : (
           <BlockStack gap="500">
-            {/* 1. Top 4 KPI Cards for the Sale Campaign */}
+            {/* 1. Top 4 KPI Cards for Real Store, Competitor Store & Comparison */}
             <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
               <Card>
                 <BlockStack gap="100">
                   <Text variant="headingSm" as="h3" tone="subdued">
-                    Predicted Sale Profit ({parsedDurationDays}d)
+                    {topCampaignKpis.isComparison
+                      ? "Net Profit Gap (Your Store vs Competitor)"
+                      : topCampaignKpis.isCompetitor
+                        ? "Competitor Sale Net Profit"
+                        : "Real Store Sale Net Profit"}
                   </Text>
                   <Text
                     variant="heading2xl"
                     as="p"
-                    tone={summary.saleProfit >= 0 ? "success" : "critical"}
+                    tone={topCampaignKpis.netProfit >= 0 ? "success" : "critical"}
                   >
-                    {formatWholeCurrency(summary.saleProfit)}
+                    {topCampaignKpis.isComparison && topCampaignKpis.netProfit > 0 ? "+" : ""}
+                    {formatCurrency(topCampaignKpis.netProfit)}
                   </Text>
                   <Text
                     variant="bodyXs"
                     as="p"
-                    tone={summary.profitDelta >= 0 ? "success" : "critical"}
+                    tone={topCampaignKpis.netProfit >= 0 ? "success" : "critical"}
                   >
-                    {formatWholeCurrency(summary.profitDelta, true)} vs predicted selling price (
-                    {formatWholeCurrency(summary.currentProfit)})
+                    {topCampaignKpis.isComparison
+                      ? `${topCampaignKpis.marginPercent >= 0 ? "+" : ""}${topCampaignKpis.marginPercent}% margin diff`
+                      : `${topCampaignKpis.marginPercent}% net margin • ${topCampaignKpis.totalCount} sale(s)`}
                   </Text>
                 </BlockStack>
               </Card>
@@ -1209,32 +1291,20 @@ export default function SalesForecastingPage() {
               <Card>
                 <BlockStack gap="100">
                   <Text variant="headingSm" as="h3" tone="subdued">
-                    Predicted Sale Revenue ({parsedDurationDays}d)
+                    {topCampaignKpis.isComparison
+                      ? "Revenue Gap (Your Store vs Competitor)"
+                      : topCampaignKpis.isCompetitor
+                        ? "Competitor Sale Revenue"
+                        : "Real Store Sale Revenue"}
                   </Text>
                   <Text variant="heading2xl" as="p">
-                    {formatWholeCurrency(summary.saleRevenue)}
-                  </Text>
-                  <Text
-                    variant="bodyXs"
-                    as="p"
-                    tone={summary.revenueDelta >= 0 ? "success" : "subdued"}
-                  >
-                    {formatWholeCurrency(summary.revenueDelta, true)} vs predicted selling price (
-                    {formatWholeCurrency(summary.currentRevenue)})
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingSm" as="h3" tone="subdued">
-                    Current Cost Deduction ({parsedDurationDays}d)
-                  </Text>
-                  <Text variant="heading2xl" as="p" tone="critical">
-                    -{formatWholeCurrency(summary.saleCost)}
+                    {topCampaignKpis.isComparison && topCampaignKpis.revenue > 0 ? "+" : ""}
+                    {formatCurrency(topCampaignKpis.revenue)}
                   </Text>
                   <Text variant="bodyXs" as="p" tone="subdued">
-                    COGS, Shipping, Pkg/Labor, Fees, Ads &amp; Returns
+                    {topCampaignKpis.isComparison
+                      ? `Yours ${formatCurrency(merchantCompareStats.revenue)} vs Comp ${formatCurrency(competitorCompareStats.revenue)}`
+                      : `${topCampaignKpis.activeCount} active • ${topCampaignKpis.scheduledCount} scheduled • ${topCampaignKpis.endedCount} ended`}
                   </Text>
                 </BlockStack>
               </Card>
@@ -1242,470 +1312,1180 @@ export default function SalesForecastingPage() {
               <Card>
                 <BlockStack gap="100">
                   <Text variant="headingSm" as="h3" tone="subdued">
-                    Predicted Units Sold ({parsedDurationDays}d)
+                    {topCampaignKpis.isComparison
+                      ? "Cost Difference (Yours vs Competitor)"
+                      : topCampaignKpis.isCompetitor
+                        ? "Competitor Costs Deducted"
+                        : "All Costs Deducted"}
+                  </Text>
+                  <Text variant="heading2xl" as="p" tone="critical">
+                    {topCampaignKpis.isComparison
+                      ? `${topCampaignKpis.allCosts >= 0 ? "+" : "-"}${formatCurrency(Math.abs(topCampaignKpis.allCosts))}`
+                      : `-${formatCurrency(topCampaignKpis.allCosts)}`}
+                  </Text>
+                  <Text variant="bodyXs" as="p" tone="subdued">
+                    {topCampaignKpis.isComparison
+                      ? `Yours ${formatCurrency(merchantCompareStats.allCosts)} vs Comp ${formatCurrency(competitorCompareStats.allCosts)}`
+                      : topCampaignKpis.isCompetitor
+                        ? "Includes competitor unit & promo costs"
+                        : `COGS ${formatCurrency(topCampaignKpis.cogs)} • Ship ${formatCurrency(topCampaignKpis.shipping)} • Fee ${formatCurrency(topCampaignKpis.fee)}`}
+                  </Text>
+                </BlockStack>
+              </Card>
+
+              <Card>
+                <BlockStack gap="100">
+                  <Text variant="headingSm" as="h3" tone="subdued">
+                    {topCampaignKpis.isComparison
+                      ? "Units Sold Gap (Yours vs Competitor)"
+                      : topCampaignKpis.isCompetitor
+                        ? "Competitor Units Sold"
+                        : "Units Sold During Sale"}
                   </Text>
                   <Text variant="heading2xl" as="p">
-                    {summary.saleUnits.toLocaleString()}
+                    {topCampaignKpis.isComparison && topCampaignKpis.unitsSold > 0 ? "+" : ""}
+                    {topCampaignKpis.unitsSold.toLocaleString()} units
                   </Text>
-                  <Text
-                    variant="bodyXs"
-                    as="p"
-                    tone={summary.stockoutCount > 0 ? "critical" : "success"}
-                  >
-                    {summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta} vs
-                    current • {summary.stockoutCount} stockout alert(s)
+                  <Text variant="bodyXs" as="p" tone="success">
+                    {topCampaignKpis.isComparison
+                      ? `Yours ${merchantCompareStats.unitsSold} vs Comp ${competitorCompareStats.unitsSold} units`
+                      : `Avg ${topCampaignKpis.avgDiscount}% discount across ${topCampaignKpis.totalCount} sale(s)`}
                   </Text>
                 </BlockStack>
               </Card>
             </InlineGrid>
 
-            {/* 2. Manual Sale Campaign Configuration Card */}
-            <Card>
-              <BlockStack gap="400">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <InlineStack gap="200" blockAlign="center" wrap>
-                    <Text variant="headingMd" as="h2">
-                      Sale Campaign Predictor
-                    </Text>
-                    <Badge tone="info">
-                      {`${saleName.trim() || "Custom Sale"} • ${parsedDiscountPct}% OFF • ${parsedDurationDays} Days`}
-                    </Badge>
-                  </InlineStack>
-                  <InlineStack gap="200" wrap>
-                    <Button size="slim" onClick={handleSaveCampaignToCompare}>
-                      Save Campaign to Compare
-                    </Button>
-                    <Button size="slim" tone="critical" onClick={handleResetSale}>
-                      Reset Sale
-                    </Button>
-                  </InlineStack>
-                </InlineStack>
+            {/* 0. CREATE REAL STORE SALE & COMPETITOR STORE SALE TRACKER */}
+            <Card padding="0">
+              <Tabs
+                tabs={campaignTabs}
+                selected={campaignTab}
+                onSelect={setCampaignTab}
+                fitted
+              />
+              <Box padding="400">
+                {campaignFetcher.data?.intent && (
+                  <Box paddingBlockEnd="300">
+                    <Banner
+                      tone={campaignFetcher.data.ok ? "success" : "critical"}
+                      title={
+                        campaignFetcher.data.ok
+                          ? campaignFetcher.data.intent === "create_merchant_sale"
+                            ? "Sale applied to your real Shopify store and live tracking started!"
+                            : campaignFetcher.data.intent === "create_competitor_sale"
+                              ? "Competitor store sale created!"
+                              : "Sale campaign deleted."
+                          : `Error: ${campaignFetcher.data.error}`
+                      }
+                    />
+                  </Box>
+                )}
 
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                  <TextField
-                    label="Sale Name"
-                    value={saleName}
-                    onChange={setSaleName}
-                    placeholder="e.g. Black Friday Flash Sale"
-                    autoComplete="off"
-                    helpText="Enter a name for this sale campaign"
-                  />
-
-                  <PercentageField
-                    label="Sale Discount Percentage (%)"
-                    min={0}
-                    max={90}
-                    suffix="%"
-                    value={saleDiscountPct}
-                    onChange={setSaleDiscountPct}
-                    autoComplete="off"
-                    helpText="0% matches your predicted selling price"
-                  />
-
-                  <TextField
-                    label="Sale Duration (Days)"
-                    type="number"
-                    min={1}
-                    max={365}
-                    step={1}
-                    suffix="days"
-                    value={saleDurationDays}
-                    onChange={setSaleDurationDays}
-                    autoComplete="off"
-                    helpText={`Runs ${saleStartDate} to ${saleEndDate}`}
-                  />
-
-                  <TextField
-                    label="Sale Start Date"
-                    type="date"
-                    value={saleStartDate}
-                    onChange={setSaleStartDate}
-                    autoComplete="off"
-                    helpText={`Ends on ${saleEndDate}`}
-                  />
-                </InlineGrid>
-
-                {/* Quick Discount & Duration Presets */}
-                <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                  <InlineStack gap="150" blockAlign="center" wrap>
-                    <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
-                      Quick Discount:
-                    </Text>
-                    <InlineStack gap="150" blockAlign="center" wrap>
-                      {["0", "10", "15", "20", "25", "30"].map((pct) => (
-                        <Button
-                          key={`disc-${pct}`}
-                          size="micro"
-                          pressed={saleDiscountPct === pct}
-                          variant={saleDiscountPct === pct ? "primary" : "secondary"}
-                          onClick={() => setSaleDiscountPct(pct)}
-                        >
-                          {pct === "0" ? "0% (Current)" : `${pct}% OFF`}
-                        </Button>
-                      ))}
-                    </InlineStack>
-                  </InlineStack>
-
-                  <InlineStack gap="150" blockAlign="center" wrap>
-                    <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
-                      Quick Duration:
-                    </Text>
-                    <InlineStack gap="150" blockAlign="center" wrap>
-                      {["3", "7", "14", "30", "60", "90"].map((d) => (
-                        <Button
-                          key={`dur-${d}`}
-                          size="micro"
-                          icon={CalendarIcon}
-                          pressed={saleDurationDays === d}
-                          variant={saleDurationDays === d ? "primary" : "secondary"}
-                          onClick={() => setSaleDurationDays(d)}
-                        >
-                          {`${d}d`}
-                        </Button>
-                      ))}
-                    </InlineStack>
-                  </InlineStack>
-                </InlineStack>
-
-                <Divider />
-
-                {/* Scope & Demand Lift Controls */}
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                  <Select
-                    label="Apply Sale To"
-                    options={[
-                      { label: `All Store Products (${baseCatalog.length})`, value: "ALL" },
-                      { label: "Selected Products Only (Checkboxes)", value: "SELECTED" },
-                    ]}
-                    value={saleScope}
-                    onChange={setSaleScope}
-                  />
-
-                  <Select
-                    label="Demand Lift Model"
-                    options={[
-                      {
-                        label: `AI Elasticity Auto-Predict (+${aiPredictedLiftPct}% units for ${parsedDiscountPct}% off)`,
-                        value: "AI",
-                      },
-                      { label: "Manual Demand Lift (%)", value: "MANUAL" },
-                    ]}
-                    value={useAiDemandLift ? "AI" : "MANUAL"}
-                    onChange={(val) => setUseAiDemandLift(val === "AI")}
-                  />
-
-                  <PercentageField
-                    label="Predicted Unit Demand Lift (%)"
-                    min={0}
-                    max={500}
-                    suffix="%"
-                    disabled={useAiDemandLift}
-                    value={useAiDemandLift ? String(aiPredictedLiftPct) : manualDemandLiftPct}
-                    onChange={setManualDemandLiftPct}
-                    autoComplete="off"
-                    helpText={
-                      useAiDemandLift
-                        ? "Auto-calculated from discount % elasticity"
-                        : "Manual volume boost override"
-                    }
-                  />
-                </InlineGrid>
-              </BlockStack>
-            </Card>
-
-            {/* 3. Sale Verdict Banner & Side-by-Side Current vs Predicted Comparison */}
-            <Card>
-              <BlockStack gap="400">
-                <Banner
-                  title={
-                    parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                      ? `Predicted Selling Price Forecast (${parsedDurationDays} Days): ${formatWholeCurrency(summary.currentProfit)} Net Profit`
-                      : summary.profitDelta >= 0
-                        ? `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Increases Net Profit by ${formatWholeCurrency(summary.profitDelta, true)}`
-                        : `"${saleName || "Sale"}" (${parsedDiscountPct}% OFF for ${parsedDurationDays}d) Reduces Net Profit by ${formatWholeCurrency(summary.profitDelta)}`
-                  }
-                  tone={
-                    parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                      ? "info"
-                      : summary.profitDelta >= 0
-                        ? "success"
-                        : "warning"
-                  }
-                >
-                  <Text as="p" variant="bodyMd">
-                    {parsedDiscountPct === 0 && effectiveDemandLiftPct === 0
-                      ? `At 0% discount, your predicted revenue (${formatWholeCurrency(summary.saleRevenue)}), current cost deduction (-${formatWholeCurrency(summary.saleCost)}), and net profit (${formatWholeCurrency(summary.saleProfit)}) match your AI Profit Calculator selling price.`
-                      : `Over ${parsedDurationDays} days (${saleStartDate} to ${saleEndDate}), ${summary.includedCount} sale product(s) generate ${formatWholeCurrency(summary.saleRevenue)} in revenue after ${formatWholeCurrency(summary.totalDiscountGiven)} in customer discounts. After deducting ${formatWholeCurrency(summary.saleCost)} in current costs, your net profit is ${formatWholeCurrency(summary.saleProfit)} (${summary.saleMarginPct}% net margin) compared to ${formatWholeCurrency(summary.currentProfit)} without the sale.`}
-                    {summary.stockoutCount > 0
-                      ? ` Warning: ${summary.stockoutCount} product(s) exceed available inventory during this ${parsedDurationDays}-day sale.`
-                      : ""}
-                  </Text>
-                </Banner>
-
-                {/* Current vs Predicted Sale Comparison Grid */}
-                <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                  <Box background="bg-surface-secondary" padding="400" borderRadius="200">
-                    <BlockStack gap="200">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text variant="headingSm" as="h3">
-                          Predicted Selling Price (No Sale • {parsedDurationDays} Days)
+                {campaignTab === 0 && (
+                  <BlockStack gap="500">
+                    <InlineStack align="space-between" blockAlign="center" wrap>
+                      <BlockStack gap="050">
+                        <Text as="h2" variant="headingMd">
+                          Create Sale (Applies Live on Real Shopify Store)
                         </Text>
-                        <Badge>{`${summary.currentMarginPct}% Net Margin`}</Badge>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between" blockAlign="center" gap="200">
-                        <Text variant="bodySm" tone="subdued">Expected Units Sold</Text>
-                        {isEditingExpectedUnits ? (
-                          <Form onSubmit={handleSaveExpectedUnits} preventDefault>
-                            <InlineStack gap="150" blockAlign="center">
-                              <Box width="96px">
-                                <TextField
-                                  label="Expected Units Sold"
-                                  labelHidden
-                                  type="number"
-                                  min={0}
-                                  size="slim"
-                                  autoComplete="off"
-                                  value={expectedUnitsInput}
-                                  onChange={setExpectedUnitsInput}
-                                />
-                              </Box>
-                              <Button
-                                size="micro"
-                                variant="primary"
-                                submit
-                              >
-                                Save
-                              </Button>
-                              <Button
-                                size="micro"
-                                onClick={() => setIsEditingExpectedUnits(false)}
-                              >
-                                Cancel
-                              </Button>
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          Select products, set Start/End Date &amp; Time and Discount %. Clicking Apply creates an automatic discount on your real Shopify storefront and tracks live Units Sold, Revenue, All Costs, and Net Profit during the sale.
+                        </Text>
+                      </BlockStack>
+                      <Button
+                        icon={RefreshIcon}
+                        loading={isSyncingOrders}
+                        onClick={() => syncOrdersFetcher.submit({ intent: "sync_orders" }, { method: "post" })}
+                      >
+                        Sync Store Orders
+                      </Button>
+                    </InlineStack>
+
+                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border">
+                        <BlockStack gap="300">
+                          <Text as="h3" variant="headingSm">Sale Schedule &amp; Discount</Text>
+                          <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                            <TextField
+                              label="Sale Name"
+                              value={realSaleName}
+                              onChange={setRealSaleName}
+                              autoComplete="off"
+                            />
+                            <PercentageField
+                              label="Discount (%)"
+                              suffix="%"
+                              min={0}
+                              max={100}
+                              value={realSaleDiscount}
+                              onChange={setRealSaleDiscount}
+                            />
+                            <TextField
+                              label="Start Date"
+                              type="date"
+                              min={localTodayStr}
+                              value={realSaleStartDate}
+                              onChange={(val) => {
+                                const next = val && val < localTodayStr ? localTodayStr : val;
+                                setRealSaleStartDate(next);
+                                if (next && realSaleEndDate && realSaleEndDate < next) {
+                                  setRealSaleEndDate(next);
+                                }
+                              }}
+                              autoComplete="off"
+                            />
+                            <Select
+                              label="Start Time"
+                              options={realStartTimeOptions}
+                              value={realSaleStartTime}
+                              onChange={setRealSaleStartTime}
+                            />
+                            <TextField
+                              label="End Date"
+                              type="date"
+                              min={realSaleStartDate || localTodayStr}
+                              value={realSaleEndDate}
+                              onChange={(val) => {
+                                const minDate = realSaleStartDate || localTodayStr;
+                                setRealSaleEndDate(val && val < minDate ? minDate : val);
+                              }}
+                              autoComplete="off"
+                            />
+                            <Select
+                              label="End Time"
+                              options={realEndTimeOptions}
+                              value={realSaleEndTime}
+                              onChange={setRealSaleEndTime}
+                            />
+                          </InlineGrid>
+
+                          <BlockStack gap="200">
+                            <InlineStack gap="150" blockAlign="center" wrap>
+                              <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
+                                Quick Discount:
+                              </Text>
+                              <InlineStack gap="150" blockAlign="center" wrap>
+                                {["0", "10", "15", "20", "25", "30"].map((pct) => (
+                                  <Button
+                                    key={`real-disc-${pct}`}
+                                    size="micro"
+                                    pressed={realSaleDiscount === pct}
+                                    variant={realSaleDiscount === pct ? "primary" : "secondary"}
+                                    onClick={() => setRealSaleDiscount(pct)}
+                                  >
+                                    {pct === "0" ? "0% (Current)" : `${pct}% OFF`}
+                                  </Button>
+                                ))}
+                              </InlineStack>
                             </InlineStack>
-                          </Form>
-                        ) : (
-                          <InlineStack gap="150" blockAlign="center">
-                            <Text variant="bodySm" fontWeight="semibold">
-                              {summary.currentUnits.toLocaleString()} units
+
+                            <InlineStack gap="150" blockAlign="center" wrap>
+                              <Text variant="bodyXs" fontWeight="semibold" tone="subdued">
+                                Quick Duration:
+                              </Text>
+                              <InlineStack gap="150" blockAlign="center" wrap>
+                                {["3", "7", "14", "30", "60", "90"].map((d) => {
+                                  const targetEnd = addDaysToIsoDate(realSaleStartDate, Number(d));
+                                  const isActive = Boolean(targetEnd && realSaleEndDate === targetEnd);
+                                  return (
+                                    <Button
+                                      key={`real-dur-${d}`}
+                                      size="micro"
+                                      icon={CalendarIcon}
+                                      pressed={isActive}
+                                      variant={isActive ? "primary" : "secondary"}
+                                      onClick={() => {
+                                        if (targetEnd) setRealSaleEndDate(targetEnd);
+                                      }}
+                                    >
+                                      {`${d}d`}
+                                    </Button>
+                                  );
+                                })}
+                              </InlineStack>
+                            </InlineStack>
+                          </BlockStack>
+
+                          <InlineStack align="space-between" blockAlign="center">
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {Object.values(realSaleSelectedMap).filter(Boolean).length} product(s) selected
                             </Text>
-                            {hasBaselineUnitsOverride && (
-                              <Button
-                                size="micro"
-                                variant="plain"
-                                onClick={handleResetExpectedUnits}
-                              >
-                                Reset
-                              </Button>
-                            )}
                             <Button
-                              size="micro"
-                              icon={EditIcon}
-                              onClick={handleStartEditExpectedUnits}
-                              accessibilityLabel="Edit expected units sold"
+                              variant="primary"
+                              loading={isSubmittingCampaign}
+                              onClick={() => {
+                                const selected = baseCatalog
+                                  .filter((bp) => realSaleSelectedMap[bp.variantId || bp.productId])
+                                  .map((bp) => ({
+                                    productId: String(bp.productId || "").split("::")[0],
+                                    variantId: bp.variantId || "",
+                                    variantTitle: bp.variantTitle || "",
+                                    title: bp.title,
+                                    sku: bp.sku || "",
+                                    imageUrl: bp.imageUrl || "",
+                                    originalPrice: bp.salePrice || 0,
+                                    unitCost: Number(
+                                      (
+                                        (bp.cogs || 0) +
+                                        (bp.shippingCost || 0) +
+                                        (bp.gatewayFee || 0) +
+                                        (bp.adSpendPerUnit || 0) +
+                                        (bp.returnLoss || 0)
+                                      ).toFixed(2)
+                                    ),
+                                  }));
+                                campaignFetcher.submit(
+                                  {
+                                    intent: "create_merchant_sale",
+                                    saleName: realSaleName,
+                                    discountPercent: realSaleDiscount,
+                                    startDate: realSaleStartDate,
+                                    startTime: realSaleStartTime,
+                                    endDate: realSaleEndDate,
+                                    endTime: realSaleEndTime,
+                                    selectedProducts: JSON.stringify(selected),
+                                  },
+                                  { method: "post" }
+                                );
+                              }}
                             >
-                              Edit
+                              Apply Sale to Real Store
                             </Button>
                           </InlineStack>
-                        )}
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">Predicted Selling Price Revenue</Text>
-                        <Text variant="bodySm" fontWeight="semibold">{formatWholeCurrency(summary.currentRevenue)}</Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">Current Cost Deduction</Text>
-                        <Text variant="bodySm" fontWeight="semibold" tone="critical">-{formatWholeCurrency(summary.currentCost)}</Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodyMd" fontWeight="bold">Predicted Selling Price Net Profit</Text>
-                        <Text variant="bodyMd" fontWeight="bold" tone={summary.currentProfit >= 0 ? "success" : "critical"}>
-                          {formatWholeCurrency(summary.currentProfit)}
-                        </Text>
-                      </InlineStack>
-                    </BlockStack>
-                  </Box>
+                        </BlockStack>
+                      </Box>
 
-                  <Box background="bg-surface-secondary" padding="400" borderRadius="200">
+                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border">
+                        <BlockStack gap="200">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <Text as="h3" variant="headingSm">Select Products for Sale</Text>
+                            <Button
+                              size="micro"
+                              onClick={() => {
+                                const allChecked = baseCatalog.length > 0 && baseCatalog.every((bp) => realSaleSelectedMap[bp.variantId || bp.productId]);
+                                const next = {};
+                                if (!allChecked) {
+                                  for (const bp of baseCatalog) next[bp.variantId || bp.productId] = true;
+                                }
+                                setRealSaleSelectedMap(next);
+                              }}
+                            >
+                              {baseCatalog.length > 0 && baseCatalog.every((bp) => realSaleSelectedMap[bp.variantId || bp.productId]) ? "Clear All" : "Select All"}
+                            </Button>
+                          </InlineStack>
+                          <Scrollable shadow style={{ height: "240px" }}>
+                            <BlockStack gap="150">
+                              {baseCatalog.map((bp) => {
+                                const unitCost =
+                                  (bp.cogs || 0) +
+                                  (bp.shippingCost || 0) +
+                                  (bp.gatewayFee || 0) +
+                                  (bp.adSpendPerUnit || 0) +
+                                  (bp.returnLoss || 0);
+                                const itemKey = bp.variantId || bp.productId;
+                                return (
+                                  <Box key={itemKey} padding="200" background="bg-surface" borderRadius="200">
+                                    <InlineStack align="space-between" blockAlign="center" wrap={false}>
+                                      <Checkbox
+                                        label={
+                                          <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                            <Thumbnail source={bp.imageUrl || ProductIcon} alt={bp.title} size="extraSmall" />
+                                            <BlockStack gap="0">
+                                              <InlineStack gap="100" blockAlign="center" wrap>
+                                                <Text as="span" variant="bodySm" fontWeight="semibold">{bp.title}</Text>
+                                                {bp.variantTitle && bp.variantTitle !== "Default Title" && (
+                                                  <Badge tone="attention" size="small">
+                                                    {bp.variantTitle}
+                                                  </Badge>
+                                                )}
+                                              </InlineStack>
+                                              <Text as="span" variant="bodyXs" tone="subdued">
+                                                Price: {formatCurrency(bp.salePrice)} · Cost: {formatCurrency(unitCost)}
+                                              </Text>
+                                            </BlockStack>
+                                          </InlineStack>
+                                        }
+                                        checked={Boolean(realSaleSelectedMap[itemKey])}
+                                        onChange={(checked) =>
+                                          setRealSaleSelectedMap((prev) => ({ ...prev, [itemKey]: checked }))
+                                        }
+                                      />
+                                    </InlineStack>
+                                  </Box>
+                                );
+                              })}
+                            </BlockStack>
+                          </Scrollable>
+                        </BlockStack>
+                      </Box>
+                    </InlineGrid>
+
+                    <Divider />
+
                     <BlockStack gap="200">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text variant="headingSm" as="h3">
-                          {`${saleName.trim() || "Sale Campaign"} (${parsedDiscountPct}% OFF • ${parsedDurationDays} Days)`}
-                        </Text>
-                        <Badge tone={summary.saleMarginPct >= 20 ? "success" : summary.saleMarginPct > 0 ? "warning" : "critical"}>
-                          {`${summary.saleMarginPct}% Net Margin`}
-                        </Badge>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">Predicted Sale Units</Text>
-                        <Text variant="bodySm" fontWeight="semibold">
-                          {summary.saleUnits.toLocaleString()} units ({summary.unitsDelta >= 0 ? `+${summary.unitsDelta}` : summary.unitsDelta})
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">Predicted Sale Revenue (Net of Discount)</Text>
-                        <Text variant="bodySm" fontWeight="semibold">
-                          {formatWholeCurrency(summary.saleRevenue)} ({formatWholeCurrency(summary.revenueDelta, true)})
-                        </Text>
-                      </InlineStack>
-                      <InlineStack align="space-between">
-                        <Text variant="bodySm" tone="subdued">Current Cost Deduction (All Loaded Costs)</Text>
-                        <Text variant="bodySm" fontWeight="semibold" tone="critical">
-                          -{formatWholeCurrency(summary.saleCost)}
-                        </Text>
-                      </InlineStack>
-                      <Divider />
-                      <InlineStack align="space-between">
-                        <Text variant="bodyMd" fontWeight="bold">Predicted Sale Net Profit</Text>
-                        <Text variant="bodyMd" fontWeight="bold" tone={summary.saleProfit >= 0 ? "success" : "critical"}>
-                          {formatWholeCurrency(summary.saleProfit)} ({formatWholeCurrency(summary.profitDelta, true)})
-                        </Text>
-                      </InlineStack>
+                      <Text as="h3" variant="headingSm">
+                        Active &amp; Scheduled Real Store Sales ({merchantCampaigns.length})
+                      </Text>
+                      {merchantCampaigns.length > 0 ? (
+                        mdUp ? (
+                          <IndexTable
+                            resourceName={{ singular: "sale campaign", plural: "sale campaigns" }}
+                            itemCount={merchantCampaigns.length}
+                            selectable={false}
+                            headings={[
+                              { title: "Sale Name" },
+                              { title: "Schedule" },
+                              { title: "Discount & Products" },
+                              { title: "Units Sold" },
+                              { title: "Revenue" },
+                              { title: "All Costs" },
+                              { title: "Net Profit" },
+                              { title: "Action" },
+                            ]}
+                          >
+                            {merchantCampaigns.map((camp, idx) => (
+                              <IndexTable.Row id={`mc-${camp._id}-${idx}`} key={`mc-${camp._id}-${idx}`} position={idx}>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyMd" fontWeight="semibold">{camp.saleName}</Text>
+                                    <div>
+                                      <Badge tone={camp.status === "active" ? "success" : camp.status === "scheduled" ? "info" : "subdued"}>
+                                        {camp.status === "active" ? "Active Live" : camp.status === "scheduled" ? "Scheduled" : "Ended"}
+                                      </Badge>
+                                    </div>
+                                    {(camp.variantSnapshots || []).length > 0 && (
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        {camp.priceRestored
+                                          ? "Original price restored"
+                                          : camp.priceApplied
+                                            ? "Storefront price live"
+                                            : "Storefront price scheduled"}
+                                      </Text>
+                                    )}
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs">{camp.startDate} {camp.startTime}</Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">to {camp.endDate} {camp.endTime}</Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Badge tone="warning">{`${camp.discountPercent}% OFF`}</Badge>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      {(camp.selectedProducts || []).length} product(s)
+                                    </Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <Text as="span" fontWeight="bold">{camp.metrics?.unitsSold || 0} units</Text>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>{formatCurrency(camp.metrics?.netSales || 0)}</IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" tone="critical">-{formatCurrency(camp.metrics?.totalAllCosts || 0)}</Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      COGS {formatCurrency(camp.metrics?.totalCogs || 0)} · Ship {formatCurrency(camp.metrics?.totalShippingCost || 0)} · Fee {formatCurrency(camp.metrics?.totalGatewayFee || 0)}
+                                    </Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <BlockStack gap="050">
+                                    <Text as="span" fontWeight="bold" tone={(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}>
+                                      {formatCurrency(camp.metrics?.netProfit || 0)}
+                                    </Text>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      {camp.metrics?.marginPercent || 0}% margin
+                                    </Text>
+                                  </BlockStack>
+                                </IndexTable.Cell>
+                                <IndexTable.Cell>
+                                  <InlineStack gap="150" wrap={false}>
+                                    <Button
+                                      size="micro"
+                                      icon={ViewIcon}
+                                      onClick={() => setViewSaleCampaign(camp)}
+                                    >
+                                      View
+                                    </Button>
+                                    <Button
+                                      size="micro"
+                                      tone="critical"
+                                      icon={DeleteIcon}
+                                      onClick={() =>
+                                        campaignFetcher.submit(
+                                          {
+                                            intent: "delete_sale_campaign",
+                                            id: camp._id,
+                                            shopifyDiscountId: camp.shopifyDiscountId || "",
+                                          },
+                                          { method: "post" }
+                                        )
+                                      }
+                                    >
+                                      Delete
+                                    </Button>
+                                  </InlineStack>
+                                </IndexTable.Cell>
+                              </IndexTable.Row>
+                            ))}
+                          </IndexTable>
+                        ) : (
+                          <BlockStack gap="300">
+                            {merchantCampaigns.map((camp, idx) => (
+                              <Box
+                                key={`mc-mobile-${camp._id}-${idx}`}
+                                padding="300"
+                                borderWidth="025"
+                                borderColor="border"
+                                borderRadius="200"
+                                background="bg-surface-secondary"
+                              >
+                                <BlockStack gap="250">
+                                  <InlineStack align="space-between" blockAlign="start" gap="200" wrap>
+                                    <BlockStack gap="100">
+                                      <Text as="h4" variant="headingSm" fontWeight="semibold">
+                                        {camp.saleName}
+                                      </Text>
+                                      <InlineStack gap="100" wrap>
+                                        <Badge
+                                          size="small"
+                                          tone={camp.status === "active" ? "success" : camp.status === "scheduled" ? "info" : "subdued"}
+                                        >
+                                          {camp.status === "active" ? "Active Live" : camp.status === "scheduled" ? "Scheduled" : "Ended"}
+                                        </Badge>
+                                        <Badge size="small" tone="warning">{`${camp.discountPercent}% OFF`}</Badge>
+                                      </InlineStack>
+                                      {(camp.variantSnapshots || []).length > 0 && (
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          {camp.priceRestored
+                                            ? "Original price restored"
+                                            : camp.priceApplied
+                                              ? "Storefront price live"
+                                              : "Storefront price scheduled"}
+                                        </Text>
+                                      )}
+                                    </BlockStack>
+                                  </InlineStack>
+
+                                  <InlineGrid columns={2} gap="200">
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Schedule
+                                      </Text>
+                                      <Text as="span" variant="bodyXs">
+                                        {camp.startDate} {camp.startTime}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        to {camp.endDate} {camp.endTime}
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Products
+                                      </Text>
+                                      <Text as="span" variant="bodySm" fontWeight="medium">
+                                        {(camp.selectedProducts || []).length} product(s)
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Units Sold
+                                      </Text>
+                                      <Text as="span" variant="bodySm" fontWeight="bold">
+                                        {camp.metrics?.unitsSold || 0} units
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Revenue
+                                      </Text>
+                                      <Text as="span" variant="bodySm" fontWeight="semibold">
+                                        {formatCurrency(camp.metrics?.netSales || 0)}
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        All Costs
+                                      </Text>
+                                      <Text as="span" variant="bodySm" tone="critical">
+                                        -{formatCurrency(camp.metrics?.totalAllCosts || 0)}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        COGS {formatCurrency(camp.metrics?.totalCogs || 0)} · Ship {formatCurrency(camp.metrics?.totalShippingCost || 0)} · Fee {formatCurrency(camp.metrics?.totalGatewayFee || 0)}
+                                      </Text>
+                                    </BlockStack>
+
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Net Profit
+                                      </Text>
+                                      <Text
+                                        as="span"
+                                        variant="bodySm"
+                                        fontWeight="bold"
+                                        tone={(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                      >
+                                        {formatCurrency(camp.metrics?.netProfit || 0)}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        {camp.metrics?.marginPercent || 0}% margin
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineGrid>
+
+                                  <InlineStack gap="200" align="end">
+                                    <Button
+                                      size="micro"
+                                      icon={ViewIcon}
+                                      onClick={() => setViewSaleCampaign(camp)}
+                                    >
+                                      View
+                                    </Button>
+                                    <Button
+                                      size="micro"
+                                      tone="critical"
+                                      icon={DeleteIcon}
+                                      onClick={() =>
+                                        campaignFetcher.submit(
+                                          {
+                                            intent: "delete_sale_campaign",
+                                            id: camp._id,
+                                            shopifyDiscountId: camp.shopifyDiscountId || "",
+                                          },
+                                          { method: "post" }
+                                        )
+                                      }
+                                    >
+                                      Delete
+                                    </Button>
+                                  </InlineStack>
+                                </BlockStack>
+                              </Box>
+                            ))}
+                          </BlockStack>
+                        )
+                      ) : (
+                        <Banner tone="info">
+                          No real store sales created yet. Fill in the schedule above, select products, and click &quot;Apply Sale to Real Store&quot;.
+                        </Banner>
+                      )}
                     </BlockStack>
-                  </Box>
-                </InlineGrid>
-
-                {/* Cost Deduction Breakdown Bar */}
-                <Box paddingBlockStart="100">
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                      <Text variant="bodySm" fontWeight="semibold">
-                        Sale Cost Deduction Breakdown ({parsedDurationDays} Days)
-                      </Text>
-                      <Text variant="bodyXs" tone="subdued">
-                        COGS: {formatWholeCurrency(summary.cogsTotal)} &bull; Shipping:{" "}
-                        {formatWholeCurrency(summary.shippingTotal)} &bull; Pkg/Labor:{" "}
-                        {formatWholeCurrency(summary.pkgLaborTotal)} &bull; Gateway:{" "}
-                        {formatWholeCurrency(summary.gatewayTotal)} &bull; Ads:{" "}
-                        {formatWholeCurrency(summary.adSpendTotal)} &bull; Returns:{" "}
-                        {formatWholeCurrency(summary.returnLossTotal)}
-                      </Text>
-                    </InlineStack>
-                    <ProgressBar
-                      progress={Math.min(100, Math.max(2, summary.saleMarginPct))}
-                      size="small"
-                      tone={summary.saleMarginPct >= 15 ? "success" : "critical"}
-                    />
                   </BlockStack>
-                </Box>
-              </BlockStack>
-            </Card>
+                )}
 
-            {/* 4. Filter Toolbar */}
-            <Card>
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="300">
-                <TextField
-                  label="Search product or SKU"
-                  value={searchValue}
-                  onChange={setSearchValue}
-                  placeholder="e.g. Keyboard, CHG-100W"
-                  prefix={<Icon source={SearchIcon} />}
-                  autoComplete="off"
-                  clearButton
-                  onClearButtonClick={() => setSearchValue("")}
-                />
+                {campaignTab === 1 && (
+                  <BlockStack gap="500">
+                    <BlockStack gap="050">
+                      <Text as="h2" variant="headingMd">
+                        Competitor Store Sale Simulator &amp; Tracker
+                      </Text>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Enter a competitor&apos;s sale name, discount %, time duration, and units sold. Click Create to calculate their estimated Revenue, Competitor Costs, and Net Profit.
+                      </Text>
+                    </BlockStack>
 
-                <Select
-                  label="Filter Forecast Status"
-                  options={statusFilterOptions}
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                />
+                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border">
+                        <BlockStack gap="300">
+                          <Text as="h3" variant="headingSm">Competitor Sale Details</Text>
+                          <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                            <TextField
+                              label="Competitor Store Name"
+                              value={compSaleStoreName}
+                              onChange={setCompSaleStoreName}
+                              autoComplete="off"
+                            />
+                            <TextField
+                              label="Sale Name"
+                              value={compSaleName}
+                              onChange={setCompSaleName}
+                              autoComplete="off"
+                            />
+                            <PercentageField
+                              label="Discount (%)"
+                              suffix="%"
+                              min={0}
+                              max={100}
+                              value={compSaleDiscount}
+                              onChange={setCompSaleDiscount}
+                            />
+                            {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+                            <div
+                              onKeyDown={(e) => {
+                                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                                if (e.key.length === 1 && !/\d/.test(e.key)) {
+                                  e.preventDefault();
+                                }
+                              }}
+                            >
+                              <TextField
+                                label="Units Sold"
+                                type="text"
+                                inputMode="numeric"
+                                value={compSaleUnitsSold}
+                                onChange={(val) => {
+                                  if (val === "") {
+                                    setCompSaleUnitsSold("");
+                                    return;
+                                  }
+                                  if (!/^\d*$/.test(val)) return;
+                                  const num = Number(val);
+                                  if (Number.isNaN(num) || num > 10000) return;
+                                  setCompSaleUnitsSold(val);
+                                }}
+                                autoComplete="off"
+                              />
+                            </div>
+                            <TextField
+                              label="Start Date"
+                              type="date"
+                              value={compSaleStartDate}
+                              onChange={setCompSaleStartDate}
+                              autoComplete="off"
+                            />
+                            <TextField
+                              label="Start Time"
+                              type="time"
+                              value={compSaleStartTime}
+                              onChange={setCompSaleStartTime}
+                              autoComplete="off"
+                            />
+                            <TextField
+                              label="End Date"
+                              type="date"
+                              value={compSaleEndDate}
+                              onChange={setCompSaleEndDate}
+                              autoComplete="off"
+                            />
+                            <TextField
+                              label="End Time"
+                              type="time"
+                              value={compSaleEndTime}
+                              onChange={setCompSaleEndTime}
+                              autoComplete="off"
+                            />
+                          </InlineGrid>
 
-                <Select
-                  label="Sort By"
-                  options={sortOptions}
-                  value={sortBy}
-                  onChange={setSortBy}
-                />
-              </InlineGrid>
-            </Card>
+                          <InlineStack align="space-between" blockAlign="center">
+                            <Text as="span" variant="bodySm" tone="subdued">
+                              {Object.values(compSaleSelectedMap).filter(Boolean).length} competitor product(s) selected
+                            </Text>
+                            <Button
+                              variant="primary"
+                              loading={isSubmittingCampaign}
+                              onClick={() => {
+                                const selected = competitorProductChoices
+                                  .filter((cp) => compSaleSelectedMap[cp.key])
+                                  .map((cp) => ({
+                                    productId: cp.productId,
+                                    variantId: cp.variantId,
+                                    title: cp.title,
+                                    sku: cp.sku,
+                                    imageUrl: cp.imageUrl,
+                                    originalPrice: cp.originalPrice,
+                                    unitCost: cp.unitCost,
+                                  }));
+                                campaignFetcher.submit(
+                                  {
+                                    intent: "create_competitor_sale",
+                                    competitorStoreName: compSaleStoreName,
+                                    saleName: compSaleName,
+                                    discountPercent: compSaleDiscount,
+                                    manualUnitsSold: compSaleUnitsSold,
+                                    startDate: compSaleStartDate,
+                                    startTime: compSaleStartTime,
+                                    endDate: compSaleEndDate,
+                                    endTime: compSaleEndTime,
+                                    selectedProducts: JSON.stringify(selected),
+                                  },
+                                  { method: "post" }
+                                );
+                              }}
+                            >
+                              Create Competitor Sale
+                            </Button>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
 
-            {/* 5. Product-Level Sale Forecast Table */}
-            <Card padding="0">
-              <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <InlineStack gap="200" blockAlign="center" wrap>
-                    <Text variant="headingMd" as="h2">
-                      Product-by-Product Sale Forecast ({parsedDurationDays} Days)
-                    </Text>
-                    <Badge tone="info">{`${filteredProducts.length} Products`}</Badge>
-                    {saleScope === "SELECTED" && (
-                      <Badge tone={selectedFilteredCount > 0 ? "success" : "attention"}>
-                        {`${selectedFilteredCount} Selected for Sale`}
-                      </Badge>
-                    )}
-                  </InlineStack>
-                  <InlineStack gap="200" blockAlign="center" wrap>
-                    {saleScope === "SELECTED" && (
-                      <>
-                        <Button size="slim" onClick={handleSelectAllFiltered}>
-                          Select All
-                        </Button>
-                        <Button
-                          size="slim"
-                          tone="critical"
-                          onClick={handleClearProductSelection}
-                          disabled={selectedFilteredCount === 0}
+                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border">
+                        <BlockStack gap="200">
+                          <Text as="h3" variant="headingSm">Select Competitor Products</Text>
+                          {competitorProductChoices.length > 0 ? (
+                            <Scrollable shadow style={{ height: "240px" }}>
+                              <BlockStack gap="150">
+                                {competitorProductChoices.map((cp) => (
+                                  <Box key={cp.key} padding="200" background="bg-surface" borderRadius="200">
+                                    <Checkbox
+                                      label={
+                                        <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                          <Thumbnail source={cp.imageUrl || ProductIcon} alt={cp.title} size="extraSmall" />
+                                          <BlockStack gap="0">
+                                            <InlineStack gap="100" blockAlign="center" wrap>
+                                              <Text as="span" variant="bodySm" fontWeight="semibold">
+                                                {cp.title} ({cp.storeName})
+                                              </Text>
+                                              {cp.variantTitle && cp.variantTitle !== "Default Title" && (
+                                                <Badge tone="attention" size="small">
+                                                  {cp.variantTitle}
+                                                </Badge>
+                                              )}
+                                            </InlineStack>
+                                            <Text as="span" variant="bodyXs" tone="subdued">
+                                              Price: {formatCurrency(cp.originalPrice)} · Est. Cost: {formatCurrency(cp.unitCost)}
+                                            </Text>
+                                          </BlockStack>
+                                        </InlineStack>
+                                      }
+                                      checked={Boolean(compSaleSelectedMap[cp.key])}
+                                      onChange={(checked) =>
+                                        setCompSaleSelectedMap((prev) => ({ ...prev, [cp.key]: checked }))
+                                      }
+                                    />
+                                  </Box>
+                                ))}
+                              </BlockStack>
+                            </Scrollable>
+                          ) : (
+                            <Banner tone="info">
+                              No competitor benchmarks saved yet. Add competitor products in AI Profit Calculator or Competitor Price Intelligence first.
+                            </Banner>
+                          )}
+                        </BlockStack>
+                      </Box>
+                    </InlineGrid>
+
+                    <Divider />
+
+                    <BlockStack gap="200">
+                      <Text as="h3" variant="headingSm">
+                        Created Competitor Store Sales ({competitorCampaigns.length})
+                      </Text>
+                      {competitorCampaigns.length > 0 ? (
+                        <IndexTable
+                          resourceName={{ singular: "competitor sale", plural: "competitor sales" }}
+                          itemCount={competitorCampaigns.length}
+                          selectable={false}
+                          headings={[
+                            { title: "Store & Sale Name" },
+                            { title: "Duration" },
+                            { title: "Discount" },
+                            { title: "Units Sold" },
+                            { title: "Revenue" },
+                            { title: "Competitor Cost" },
+                            { title: "Net Profit" },
+                            { title: "Action" },
+                          ]}
                         >
-                          Clear
-                        </Button>
-                      </>
-                    )}
-                    <Text variant="bodyXs" tone="subdued">
-                      Click the pencil icon on Predicted Units to manually override any product&apos;s sale volume.
-                    </Text>
-                  </InlineStack>
-                </InlineStack>
-              </Box>
+                          {competitorCampaigns.map((camp, idx) => (
+                            <IndexTable.Row id={`cc-${camp._id}-${idx}`} key={`cc-${camp._id}-${idx}`} position={idx}>
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyMd" fontWeight="semibold">{camp.saleName}</Text>
+                                  <Text as="span" variant="bodySm" tone="subdued">{camp.competitorStoreName}</Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyXs">{camp.startDate} {camp.startTime}</Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">to {camp.endDate} {camp.endTime}</Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <Badge tone="warning">{`${camp.discountPercent}% OFF`}</Badge>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>{camp.metrics?.unitsSold || 0} units</IndexTable.Cell>
+                              <IndexTable.Cell>{formatCurrency(camp.metrics?.netSales || 0)}</IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <Text as="span" tone="critical">-{formatCurrency(camp.metrics?.totalAllCosts || 0)}</Text>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" fontWeight="bold" tone={(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}>
+                                    {formatCurrency(camp.metrics?.netProfit || 0)}
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    {camp.metrics?.marginPercent || 0}% margin
+                                  </Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+                              <IndexTable.Cell>
+                                <InlineStack gap="150" wrap={false}>
+                                  <Button
+                                    size="micro"
+                                    icon={ViewIcon}
+                                    onClick={() => setViewSaleCampaign(camp)}
+                                  >
+                                    View
+                                  </Button>
+                                  <Button
+                                    size="micro"
+                                    tone="critical"
+                                    icon={DeleteIcon}
+                                    onClick={() =>
+                                      campaignFetcher.submit(
+                                        {
+                                          intent: "delete_sale_campaign",
+                                          id: camp._id,
+                                        },
+                                        { method: "post" }
+                                      )
+                                    }
+                                  >
+                                    Delete
+                                  </Button>
+                                </InlineStack>
+                              </IndexTable.Cell>
+                            </IndexTable.Row>
+                          ))}
+                        </IndexTable>
+                      ) : (
+                        <Banner tone="info">
+                          No competitor store sales created yet. Fill in the details above and click &quot;Create Competitor Sale&quot;.
+                        </Banner>
+                      )}
+                    </BlockStack>
+                  </BlockStack>
+                )}
 
-              {mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "product forecast", plural: "product forecasts" }}
-                  itemCount={filteredProducts.length}
-                  selectedItemsCount={
-                    saleScope === "SELECTED"
-                      ? selectedFilteredCount === filteredProducts.length && filteredProducts.length > 0
-                        ? "All"
-                        : selectedFilteredCount
-                      : undefined
-                  }
-                  onSelectionChange={
-                    saleScope === "SELECTED" ? handleIndexTableSelectionChange : undefined
-                  }
-                  headings={[
-                    { title: "Product & Sale Price" },
-                    { title: "Current Stock" },
-                    { title: "Current Cost Deduction" },
-                    { title: "Predicted Sale Revenue" },
-                    { title: "Predicted Sale Profit" },
-                    { title: "Stock Check" },
-                    { title: "Breakdown" },
-                  ]}
-                  selectable={saleScope === "SELECTED"}
-                >
-                  {rowMarkup}
-                </IndexTable>
-              ) : filteredProducts.length > 0 ? (
-                <Box padding="400">
-                  <BlockStack gap="300">{mobileCardMarkup}</BlockStack>
-                </Box>
-              ) : (
-                <Box padding="600">
-                  <Text alignment="center" tone="subdued">
-                    No products match your search or filter.
-                  </Text>
-                </Box>
-              )}
-              <ListPagination
-                page={productsPage}
-                totalPages={productsTotalPages}
-                totalItems={productsTotalItems}
-                onPageChange={setProductsPage}
-              />
+                {campaignTab === 2 && (
+                  <BlockStack gap="400">
+                    <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                      <BlockStack gap="050">
+                        <Text variant="headingMd" as="h2">
+                          Comparison of Merchant Own (Your) Store &amp; Competitor Store Sales
+                        </Text>
+                        <Text variant="bodySm" tone="subdued" as="p">
+                          Head-to-head comparison of units sold, revenue, deducted costs, and net profit between your real store sales and competitor store sales.
+                        </Text>
+                      </BlockStack>
+                      <InlineStack gap="300" blockAlign="center" wrap>
+                        {(() => {
+                          const diff =
+                            merchantCompareStats.netProfit - competitorCompareStats.netProfit;
+                          if (
+                            merchantCompareStats.totalCount === 0 &&
+                            competitorCompareStats.totalCount === 0
+                          ) {
+                            return <Badge tone="info">No Sales for Selected Product</Badge>;
+                          }
+                          if (diff > 0) {
+                            return (
+                              <Badge tone="success">
+                                {`Your Store Ahead by +${formatCurrency(diff)} Net Profit`}
+                              </Badge>
+                            );
+                          }
+                          if (diff < 0) {
+                            return (
+                              <Badge tone="warning">
+                                {`Competitor Ahead by +${formatCurrency(Math.abs(diff))} Net Profit`}
+                              </Badge>
+                            );
+                          }
+                          return <Badge tone="info">Equal Net Profit</Badge>;
+                        })()}
+                        <InlineStack gap="200" blockAlign="center" wrap>
+                          <div style={{ minWidth: "220px" }}>
+                            <Select
+                              label="Select Product"
+                              labelHidden
+                              options={comparisonProductOptions}
+                              value={comparisonProductId}
+                              onChange={setComparisonProductId}
+                            />
+                          </div>
+                          {(() => {
+                            const selectedOpt = comparisonProductOptions.find((o) => o.value === comparisonProductId);
+                            return selectedOpt?.variantTitle ? (
+                              <Badge tone="attention" size="small">
+                                {selectedOpt.variantTitle}
+                              </Badge>
+                            ) : null;
+                          })()}
+                        </InlineStack>
+                      </InlineStack>
+                    </InlineStack>
+
+                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                      {[
+                        {
+                          key: "merchant-compare-box",
+                          title: "Merchant Own (Your) Store Sales",
+                          listTitle: "Merchant Own Store Sales List",
+                          emptyText: "No merchant store sales found for this selection.",
+                          badgeTone: "success",
+                          costLabel: "All Costs Deducted",
+                          stats: merchantCompareStats,
+                          campaigns: filteredMerchantCompareCampaigns,
+                          isCompetitor: false,
+                        },
+                        {
+                          key: "competitor-compare-box",
+                          title: "Competitor Store Sales",
+                          listTitle: "Competitor Store Sales List",
+                          emptyText: "No competitor store sales found for this selection.",
+                          badgeTone: "warning",
+                          costLabel: "Competitor Costs Deducted",
+                          stats: competitorCompareStats,
+                          campaigns: filteredCompetitorCompareCampaigns,
+                          isCompetitor: true,
+                        },
+                      ].map((panel) => (
+                        <Box
+                          key={panel.key}
+                          padding="400"
+                          borderWidth="025"
+                          borderColor="border"
+                          borderRadius="200"
+                          background="bg-surface-secondary"
+                          style={{ height: "100%" }}
+                        >
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center" gap="200">
+                              <Text variant="headingSm" as="h3">
+                                {panel.title}
+                              </Text>
+                              <Badge tone={panel.badgeTone}>
+                                {`${panel.stats.marginPercent}% Net Margin`}
+                              </Badge>
+                            </InlineStack>
+                            <Divider />
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text variant="bodySm" tone="subdued">Total Sales</Text>
+                                <Text variant="bodySm" fontWeight="semibold">
+                                  {panel.stats.totalCount} sale(s)
+                                </Text>
+                              </InlineStack>
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text variant="bodySm" tone="subdued">Avg Discount Offered</Text>
+                                <Text variant="bodySm" fontWeight="semibold">
+                                  {panel.stats.avgDiscount}% OFF
+                                </Text>
+                              </InlineStack>
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text variant="bodySm" tone="subdued">Total Units Sold</Text>
+                                <Text variant="bodySm" fontWeight="semibold">
+                                  {panel.stats.unitsSold.toLocaleString()} units
+                                </Text>
+                              </InlineStack>
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text variant="bodySm" tone="subdued">Total Sale Revenue</Text>
+                                <Text variant="bodySm" fontWeight="semibold">
+                                  {formatCurrency(panel.stats.revenue)}
+                                </Text>
+                              </InlineStack>
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text variant="bodySm" tone="subdued">{panel.costLabel}</Text>
+                                <Text variant="bodySm" tone="critical">
+                                  -{formatCurrency(panel.stats.allCosts)}
+                                </Text>
+                              </InlineStack>
+                            </BlockStack>
+                            <Divider />
+                            <InlineStack align="space-between" blockAlign="center" gap="200">
+                              <Text variant="bodyMd" fontWeight="bold">Net Profit</Text>
+                              <Text
+                                variant="headingMd"
+                                fontWeight="bold"
+                                tone={panel.stats.netProfit >= 0 ? "success" : "critical"}
+                              >
+                                {formatCurrency(panel.stats.netProfit)}
+                              </Text>
+                            </InlineStack>
+                            <Divider />
+                            <InlineStack align="space-between" blockAlign="center">
+                              <Text variant="headingXs" as="h4" tone="subdued">
+                                {panel.listTitle}
+                              </Text>
+                              <Badge size="small" tone="info">
+                                {String(panel.campaigns.length)}
+                              </Badge>
+                            </InlineStack>
+                            {panel.campaigns.length > 0 ? (
+                              <Scrollable shadow style={{ maxHeight: "220px" }}>
+                                <BlockStack gap="200">
+                                  {panel.campaigns.map((camp, idx) => (
+                                    <Box
+                                      key={`${panel.key}-${camp._id}-${idx}`}
+                                      padding="300"
+                                      borderWidth="025"
+                                      borderColor="border"
+                                      borderRadius="150"
+                                      background="bg-surface"
+                                    >
+                                      <BlockStack gap="100">
+                                        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                          <Text variant="bodySm" fontWeight="semibold">
+                                            {panel.isCompetitor
+                                              ? `${camp.saleName} (${camp.competitorStoreName || "Competitor"})`
+                                              : camp.saleName}
+                                          </Text>
+                                          <Badge tone="warning" size="small">
+                                            {`${camp.discountPercent}% OFF`}
+                                          </Badge>
+                                        </InlineStack>
+                                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap>
+                                          <Text variant="bodyXs" tone="subdued">
+                                            {camp.startDate} {camp.startTime} → {camp.endDate} {camp.endTime}
+                                          </Text>
+                                          {!panel.isCompetitor && (
+                                            <Badge
+                                              size="small"
+                                              tone={
+                                                camp.status === "active"
+                                                  ? "success"
+                                                  : camp.status === "scheduled"
+                                                    ? "info"
+                                                    : "subdued"
+                                              }
+                                            >
+                                              {camp.status === "active"
+                                                ? "Active"
+                                                : camp.status === "scheduled"
+                                                  ? "Scheduled"
+                                                  : "Ended"}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap>
+                                          <Text variant="bodyXs" tone="subdued">
+                                            {camp.metrics?.unitsSold || 0} units • Rev {formatCurrency(camp.metrics?.netSales || 0)} • Cost -{formatCurrency(camp.metrics?.totalAllCosts || 0)}
+                                          </Text>
+                                          <Text
+                                            variant="bodyXs"
+                                            fontWeight="bold"
+                                            tone={(camp.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                          >
+                                            Profit {formatCurrency(camp.metrics?.netProfit || 0)}
+                                          </Text>
+                                        </InlineStack>
+                                      </BlockStack>
+                                    </Box>
+                                  ))}
+                                </BlockStack>
+                              </Scrollable>
+                            ) : (
+                              <Box
+                                padding="400"
+                                borderWidth="025"
+                                borderColor="border"
+                                borderRadius="150"
+                                background="bg-surface"
+                              >
+                                <Text variant="bodySm" tone="subdued" alignment="center">
+                                  {panel.emptyText}
+                                </Text>
+                              </Box>
+                            )}
+                          </BlockStack>
+                        </Box>
+                      ))}
+                    </InlineGrid>
+
+                    <IndexTable
+                      resourceName={{ singular: "comparison metric", plural: "comparison metrics" }}
+                      itemCount={6}
+                      selectable={false}
+                      headings={[
+                        { title: "Comparison Metric" },
+                        { title: "Your Store (Merchant)" },
+                        { title: "Competitor Store" },
+                        { title: "Difference (Your Store vs Competitor)" },
+                      ]}
+                    >
+                      {[
+                        {
+                          id: "campaigns",
+                          label: "Sale Campaigns",
+                          yours: `${merchantCompareStats.totalCount}`,
+                          comp: `${competitorCompareStats.totalCount}`,
+                          diffVal:
+                            merchantCompareStats.totalCount - competitorCompareStats.totalCount,
+                          diffText: `${merchantCompareStats.totalCount - competitorCompareStats.totalCount >= 0 ? "+" : ""}${merchantCompareStats.totalCount - competitorCompareStats.totalCount}`,
+                        },
+                        {
+                          id: "discount",
+                          label: "Average Discount (%)",
+                          yours: `${merchantCompareStats.avgDiscount}%`,
+                          comp: `${competitorCompareStats.avgDiscount}%`,
+                          diffVal:
+                            merchantCompareStats.avgDiscount - competitorCompareStats.avgDiscount,
+                          diffText: `${(merchantCompareStats.avgDiscount - competitorCompareStats.avgDiscount) >= 0 ? "+" : ""}${(merchantCompareStats.avgDiscount - competitorCompareStats.avgDiscount).toFixed(1)}%`,
+                          neutral: true,
+                        },
+                        {
+                          id: "units",
+                          label: "Units Sold During Sale",
+                          yours: `${merchantCompareStats.unitsSold.toLocaleString()} units`,
+                          comp: `${competitorCompareStats.unitsSold.toLocaleString()} units`,
+                          diffVal:
+                            merchantCompareStats.unitsSold - competitorCompareStats.unitsSold,
+                          diffText: `${merchantCompareStats.unitsSold - competitorCompareStats.unitsSold >= 0 ? "+" : ""}${(merchantCompareStats.unitsSold - competitorCompareStats.unitsSold).toLocaleString()} units`,
+                        },
+                        {
+                          id: "revenue",
+                          label: "Sale Revenue",
+                          yours: formatCurrency(merchantCompareStats.revenue),
+                          comp: formatCurrency(competitorCompareStats.revenue),
+                          diffVal: merchantCompareStats.revenue - competitorCompareStats.revenue,
+                          diffText: `${merchantCompareStats.revenue - competitorCompareStats.revenue >= 0 ? "+" : "-"}${formatCurrency(Math.abs(merchantCompareStats.revenue - competitorCompareStats.revenue))}`,
+                        },
+                        {
+                          id: "costs",
+                          label: "Total Costs Deducted",
+                          yours: `-${formatCurrency(merchantCompareStats.allCosts)}`,
+                          comp: `-${formatCurrency(competitorCompareStats.allCosts)}`,
+                          diffVal:
+                            competitorCompareStats.allCosts - merchantCompareStats.allCosts,
+                          diffText: `${merchantCompareStats.allCosts - competitorCompareStats.allCosts >= 0 ? "+" : "-"}${formatCurrency(Math.abs(merchantCompareStats.allCosts - competitorCompareStats.allCosts))}`,
+                        },
+                        {
+                          id: "profit",
+                          label: "Net Profit & Margin",
+                          yours: `${formatCurrency(merchantCompareStats.netProfit)} (${merchantCompareStats.marginPercent}%)`,
+                          comp: `${formatCurrency(competitorCompareStats.netProfit)} (${competitorCompareStats.marginPercent}%)`,
+                          diffVal:
+                            merchantCompareStats.netProfit - competitorCompareStats.netProfit,
+                          diffText: `${merchantCompareStats.netProfit - competitorCompareStats.netProfit >= 0 ? "+" : "-"}${formatCurrency(Math.abs(merchantCompareStats.netProfit - competitorCompareStats.netProfit))}`,
+                        },
+                      ].map((row, idx) => (
+                        <IndexTable.Row id={`cmp-${row.id}`} key={row.id} position={idx}>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                              {row.label}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>{row.yours}</IndexTable.Cell>
+                          <IndexTable.Cell>{row.comp}</IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text
+                              as="span"
+                              fontWeight="bold"
+                              tone={
+                                row.neutral || row.diffVal === 0
+                                  ? "subdued"
+                                  : row.diffVal > 0
+                                    ? "success"
+                                    : "critical"
+                              }
+                            >
+                              {row.diffText}
+                            </Text>
+                          </IndexTable.Cell>
+                        </IndexTable.Row>
+                      ))}
+                    </IndexTable>
+                  </BlockStack>
+                )}
+              </Box>
             </Card>
 
             {/* 6. Saved Sale Campaigns Comparison */}
@@ -1931,6 +2711,168 @@ export default function SalesForecastingPage() {
                       </Box>
                     </BlockStack>
                   </Box>
+                </Modal.Section>
+              </Modal>
+            )}
+            {viewSaleCampaign && (
+              <Modal
+                open={Boolean(viewSaleCampaign)}
+                onClose={() => setViewSaleCampaign(null)}
+                title={`Sale Details: ${viewSaleCampaign.saleName}`}
+                secondaryActions={[
+                  {
+                    content: "Close",
+                    onAction: () => setViewSaleCampaign(null),
+                  },
+                ]}
+              >
+                <Modal.Section>
+                  <BlockStack gap="400">
+                    <InlineStack gap="200" blockAlign="center" wrap>
+                      {viewSaleCampaign.type === "competitor" ? (
+                        <Badge tone="warning">
+                          {`Competitor: ${viewSaleCampaign.competitorStoreName || "Competitor Store"}`}
+                        </Badge>
+                      ) : (
+                        <Badge
+                          tone={
+                            viewSaleCampaign.status === "active"
+                              ? "success"
+                              : viewSaleCampaign.status === "scheduled"
+                                ? "info"
+                                : "subdued"
+                          }
+                        >
+                          {viewSaleCampaign.status === "active"
+                            ? "Active Live"
+                            : viewSaleCampaign.status === "scheduled"
+                              ? "Scheduled"
+                              : "Ended"}
+                        </Badge>
+                      )}
+                      <Badge tone="warning">{`${viewSaleCampaign.discountPercent || 0}% OFF`}</Badge>
+                      {viewSaleCampaign.type !== "competitor" &&
+                        (viewSaleCampaign.variantSnapshots || []).length > 0 && (
+                          <Badge tone={viewSaleCampaign.priceRestored ? "subdued" : viewSaleCampaign.priceApplied ? "success" : "info"}>
+                            {viewSaleCampaign.priceRestored
+                              ? "Original price restored"
+                              : viewSaleCampaign.priceApplied
+                                ? "Storefront price live"
+                                : "Storefront price scheduled"}
+                          </Badge>
+                        )}
+                    </InlineStack>
+
+                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                      <BlockStack gap="150">
+                        <Text variant="headingSm" as="h4">
+                          Schedule &amp; Performance Summary
+                        </Text>
+                        <InlineStack align="space-between" wrap>
+                          <Text variant="bodySm" tone="subdued">Duration</Text>
+                          <Text variant="bodySm" fontWeight="semibold">
+                            {viewSaleCampaign.startDate} {viewSaleCampaign.startTime} to {viewSaleCampaign.endDate} {viewSaleCampaign.endTime}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between" wrap>
+                          <Text variant="bodySm" tone="subdued">Units Sold</Text>
+                          <Text variant="bodySm" fontWeight="bold">
+                            {Number(viewSaleCampaign.metrics?.unitsSold || 0).toLocaleString()} units
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between" wrap>
+                          <Text variant="bodySm" tone="subdued">Net Sales / Revenue</Text>
+                          <Text variant="bodySm" fontWeight="bold">
+                            {formatCurrency(viewSaleCampaign.metrics?.netSales || 0)}
+                          </Text>
+                        </InlineStack>
+                        <InlineStack align="space-between" wrap>
+                          <Text variant="bodySm" tone="subdued">Total Deducted Costs</Text>
+                          <Text variant="bodySm" fontWeight="semibold" tone="critical">
+                            -{formatCurrency(viewSaleCampaign.metrics?.totalAllCosts || 0)}
+                          </Text>
+                        </InlineStack>
+                        <Divider />
+                        <InlineStack align="space-between" wrap>
+                          <Text variant="bodyMd" fontWeight="bold">Net Profit</Text>
+                          <Text
+                            variant="bodyMd"
+                            fontWeight="bold"
+                            tone={(viewSaleCampaign.metrics?.netProfit || 0) >= 0 ? "success" : "critical"}
+                          >
+                            {formatCurrency(viewSaleCampaign.metrics?.netProfit || 0)} ({viewSaleCampaign.metrics?.marginPercent || 0}% margin)
+                          </Text>
+                        </InlineStack>
+                      </BlockStack>
+                    </Box>
+
+                    <BlockStack gap="200">
+                      <Text variant="headingSm" as="h4">
+                        Products Included ({(viewSaleCampaign.selectedProducts || []).length})
+                      </Text>
+                      {(viewSaleCampaign.selectedProducts || []).length > 0 ? (
+                        <BlockStack gap="200">
+                          {(viewSaleCampaign.selectedProducts || []).map((sp, spIdx) => {
+                            const matchedProf = (mongoProfiles || []).find(
+                              (mp) => mp.productId === sp.productId && (!sp.variantId || mp.variantId === sp.variantId)
+                            ) || (mongoProfiles || []).find((mp) => mp.productId === sp.productId);
+                            const matchedShop = (shopifyProducts || []).find((p) => p.id === sp.productId);
+                            const matchedVar =
+                              matchedShop?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
+                              matchedShop?.variants?.nodes?.find((v) => sp.sku && v.sku === sp.sku) ||
+                              matchedShop?.variants?.nodes?.[0];
+                            const rawVar = sp.variantTitle || matchedProf?.variantTitle || matchedVar?.title || "";
+                            const cleanVar = rawVar && rawVar !== "Default Title" ? rawVar : "";
+                            const origPrice = Number(sp.originalPrice || sp.salePrice || matchedProf?.salePrice || 0);
+                            const discPct = Number(viewSaleCampaign.discountPercent || 0);
+                            const salePrice = Number((origPrice * (1 - discPct / 100)).toFixed(2));
+                            return (
+                              <Box
+                                key={`${sp.productId || sp.title || spIdx}-${spIdx}`}
+                                padding="250"
+                                background="bg-surface-secondary"
+                                borderRadius="200"
+                              >
+                                <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                  <BlockStack gap="050">
+                                    <InlineStack gap="100" blockAlign="center" wrap>
+                                      <Text as="span" variant="bodySm" fontWeight="bold">
+                                        {sp.title || "Product"}
+                                      </Text>
+                                      {cleanVar && (
+                                        <Badge tone="attention" size="small">
+                                          {cleanVar}
+                                        </Badge>
+                                      )}
+                                    </InlineStack>
+                                    {(sp.sku || matchedProf?.sku) && (
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        SKU: {sp.sku || matchedProf?.sku}
+                                      </Text>
+                                    )}
+                                  </BlockStack>
+                                  <BlockStack gap="050" inlineAlign="end">
+                                    <Text as="span" variant="bodySm" fontWeight="semibold">
+                                      Sale: {formatCurrency(salePrice)}
+                                    </Text>
+                                    {origPrice > 0 && (
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Original: {formatCurrency(origPrice)}
+                                      </Text>
+                                    )}
+                                  </BlockStack>
+                                </InlineStack>
+                              </Box>
+                            );
+                          })}
+                        </BlockStack>
+                      ) : (
+                        <Text as="p" variant="bodySm" tone="subdued">
+                          No individual products recorded for this sale.
+                        </Text>
+                      )}
+                    </BlockStack>
+                  </BlockStack>
                 </Modal.Section>
               </Modal>
             )}

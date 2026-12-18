@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useLoaderData, useNavigate, useFetcher } from "react-router";
 import {
   Page,
@@ -9,6 +9,7 @@ import {
   Text,
   Badge,
   Button,
+  ButtonGroup,
   Banner,
   Box,
   Divider,
@@ -35,10 +36,12 @@ import {
   LightbulbIcon,
   AdjustIcon,
   CheckIcon,
+  RefreshIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
 import { BACKEND_URL } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import PageLoadingState from "../components/PageLoadingState";
@@ -49,19 +52,41 @@ import { calculateMerchantEconomics } from "../utils/merchantEconomics";
 const LEAKAGE_STORAGE_PREFIX = "mp_profit_leakage_overrides_v1_";
 
 function readLocalLeakageOverrides(shop) {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined") return { merchant: {}, competitor: {} };
   try {
     const raw = window.localStorage.getItem(`${LEAKAGE_STORAGE_PREFIX}${shop || "default"}`);
-    return raw ? JSON.parse(raw) : {};
+    if (!raw) return { merchant: {}, competitor: {} };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && ("merchant" in parsed || "competitor" in parsed)) {
+      return {
+        merchant: parsed.merchant && typeof parsed.merchant === "object" ? parsed.merchant : {},
+        competitor: parsed.competitor && typeof parsed.competitor === "object" ? parsed.competitor : {},
+      };
+    }
+    // Migrate legacy flat map into per-section structure
+    const merchant = {};
+    const competitor = {};
+    Object.keys(parsed || {}).forEach((k) => {
+      if (k.startsWith("comp-")) {
+        competitor[k] = parsed[k];
+      } else {
+        merchant[k] = parsed[k];
+      }
+    });
+    return { merchant, competitor };
   } catch {
-    return {};
+    return { merchant: {}, competitor: {} };
   }
 }
 
 function writeLocalLeakageOverrides(shop, map) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(`${LEAKAGE_STORAGE_PREFIX}${shop || "default"}`, JSON.stringify(map || {}));
+    const payload = {
+      merchant: map?.merchant || {},
+      competitor: map?.competitor || {},
+    };
+    window.localStorage.setItem(`${LEAKAGE_STORAGE_PREFIX}${shop || "default"}`, JSON.stringify(payload));
   } catch {
     // ignore storage quota errors
   }
@@ -119,9 +144,173 @@ function computeLeakageWaterfall({
   };
 }
 
+function computeAnalyzedProductsList(rawList, sectionSavedLeakage = {}, sectionManualOverrides = {}) {
+  const allSaved = sectionSavedLeakage["ALL"] || {};
+  const allOverride = sectionManualOverrides["ALL"] || {};
+
+  return (rawList || []).map((raw) => {
+    const itemKey = raw.itemKey || raw.variantId || raw.productId;
+    const itemSaved = sectionSavedLeakage[itemKey] || {};
+    const itemOverride = sectionManualOverrides[itemKey] || {};
+
+    const pickValue = (field) => {
+      if (itemOverride[field] !== undefined && String(itemOverride[field]).trim() !== "") return itemOverride[field];
+      if (allOverride[field] !== undefined && String(allOverride[field]).trim() !== "") return allOverride[field];
+      if (itemSaved[field] !== undefined && String(itemSaved[field]).trim() !== "") return itemSaved[field];
+      if (allSaved[field] !== undefined && String(allSaved[field]).trim() !== "") return allSaved[field];
+      return undefined;
+    };
+
+    const pkgLabor = Number(raw.pkgLabor ?? 0);
+    // Combined Total Cost from AI Profit Calculator + Hidden Cost Detector
+    const baseCosts = Number(
+      (
+        Number(raw.cogs || 0) +
+        pkgLabor +
+        Number(raw.shippingCost || 0) +
+        Number(raw.adSpendPerUnit || 0) +
+        Number(raw.gatewayFee || 0) +
+        Number(raw.discountPerUnit || 0) +
+        Number(raw.returnLoss || 0)
+      ).toFixed(2)
+    );
+    const defaultDiscountPct = 0;
+
+    const discPctStr = pickValue("discountPercent");
+    const gwStr = pickValue("gatewayFee");
+    const retStr = pickValue("returnLoss");
+
+    const discountPercent =
+      discPctStr !== undefined && !isNaN(parseFloat(discPctStr))
+        ? Math.max(0, Math.min(100, Number(parseFloat(discPctStr).toFixed(1))))
+        : defaultDiscountPct;
+    const gatewayFee =
+      gwStr !== undefined && !isNaN(parseFloat(gwStr))
+        ? Math.max(0, Number(parseFloat(gwStr).toFixed(2)))
+        : 0;
+    const returnLoss =
+      retStr !== undefined && !isNaN(parseFloat(retStr))
+        ? Math.max(0, Number(parseFloat(retStr).toFixed(2)))
+        : 0;
+
+    const waterfall = computeLeakageWaterfall({
+      salePrice: raw.salePrice,
+      baseCosts,
+      discountPercent,
+      transactionFee: gatewayFee,
+      customerReturnCost: returnLoss,
+    });
+
+    const p = {
+      ...raw,
+      itemKey,
+      pkgLabor,
+      baseCosts: waterfall.baseCosts,
+      profitAfterBaseCosts: waterfall.profitAfterBaseCosts,
+      discountPercent: waterfall.discountPercent,
+      discountPerUnit: waterfall.discountAmount,
+      profitAfterDiscount: waterfall.profitAfterDiscount,
+      gatewayFee: waterfall.transactionFee,
+      profitAfterTransactionFee: waterfall.profitAfterTransactionFee,
+      returnLoss: waterfall.customerReturnCost,
+    };
+    const grossRevenue = Number((p.salePrice * p.monthlyVolume).toFixed(2));
+    const totalDeductions = waterfall.totalAllCosts;
+    const netProfit = waterfall.finalNetProfit;
+    const netMarginPercent = waterfall.netMarginPercent;
+
+    // Leak amounts (pattern-level combination: discounts + transaction fees + returns)
+    const combinedPatternLeak = waterfall.totalLeakageDeductions;
+    const monthlyCombinedPatternLeak = Number((combinedPatternLeak * p.monthlyVolume).toFixed(2));
+    const isFlaggedNegativeOrMarginal =
+      combinedPatternLeak > 0 && (netProfit <= 0 || netMarginPercent < 15);
+    const unitTotalLeak = combinedPatternLeak;
+    const monthlyDiscountLoss = Number((p.discountPerUnit * p.monthlyVolume).toFixed(2));
+    const monthlyFeeLoss = Number((p.gatewayFee * p.monthlyVolume).toFixed(2));
+    const monthlyReturnLoss = Number((p.returnLoss * p.monthlyVolume).toFixed(2));
+    const monthlyAdLoss = Number((p.adSpendPerUnit * p.monthlyVolume).toFixed(2));
+    const monthlyTotalLeak = monthlyCombinedPatternLeak;
+    const leakPercentOfPrice = p.salePrice > 0 ? Number(((combinedPatternLeak / p.salePrice) * 100).toFixed(1)) : 0;
+    const profitHistory = (raw.merchantSavedHistory || [])
+      .filter((snapshot) => Number.isFinite(Number(snapshot.netProfit)))
+      .slice(-6)
+      .reverse();
+    const olderSnapshot = profitHistory[1];
+    const latestSnapshot = profitHistory[0];
+    const profitTrend =
+      olderSnapshot && latestSnapshot
+        ? {
+          profitChange: Number((Number(latestSnapshot.netProfit) - Number(olderSnapshot.netProfit)).toFixed(2)),
+          marginChange: Number(
+            (Number(latestSnapshot.netMarginPercent) - Number(olderSnapshot.netMarginPercent)).toFixed(1)
+          ),
+          snapshots: profitHistory,
+        }
+        : { profitChange: null, marginChange: null, snapshots: profitHistory };
+
+    // Classify Severity
+    let severity = "PROTECTED";
+    let severityLabel = "Protected / Healthy";
+    let severityTone = "success";
+    let primaryLeak = "Well Controlled";
+    let recommendedFix = "Maintain healthy profit controls.";
+
+    if (netProfit <= 0 || netMarginPercent < 5 || leakPercentOfPrice > 45) {
+      severity = "CRITICAL";
+      severityLabel = "Critical Bleed";
+      severityTone = "critical";
+
+      if (p.discountPerUnit >= p.returnLoss && p.discountPerUnit >= p.gatewayFee) {
+        primaryLeak = `Compounding Discounts (-$${p.discountPerUnit.toFixed(2)}/unit)`;
+        recommendedFix = "Cap promotional discount to 5% or raise baseline price.";
+      } else if (p.returnLoss >= p.discountPerUnit && p.returnLoss >= p.gatewayFee) {
+        primaryLeak = `High Returns (${(p.returnRate * 100).toFixed(1)}% rate, -$${p.returnLoss.toFixed(2)})`;
+        recommendedFix = "Audit return causes, update size guide, or add restocking fee.";
+      } else {
+        primaryLeak = `Transaction Fees (-$${p.gatewayFee.toFixed(2)}/unit)`;
+        recommendedFix = "Review processor rates and fixed fees, and consider increasing average order value.";
+      }
+    } else if (netMarginPercent < 18 || leakPercentOfPrice > 25) {
+      severity = "MODERATE";
+      severityLabel = "Moderate Leak";
+      severityTone = "warning";
+      primaryLeak = `Fee & Promo Erosion (${leakPercentOfPrice}% of price)`;
+      recommendedFix = "Bundle with higher-margin items or tighten promo rules.";
+    }
+
+    return {
+      ...p,
+      grossRevenue,
+      totalDeductions,
+      netProfit,
+      netMarginPercent,
+      unitTotalLeak,
+      monthlyDiscountLoss,
+      monthlyFeeLoss,
+      monthlyReturnLoss,
+      monthlyAdLoss,
+      monthlyTotalLeak,
+      combinedPatternLeak,
+      monthlyCombinedPatternLeak,
+      isFlaggedNegativeOrMarginal,
+      profitTrend,
+      leakPercentOfPrice,
+      severity,
+      severityLabel,
+      severityTone,
+      primaryLeak,
+      recommendedFix,
+    };
+  });
+}
+
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const shop = session.shop || "demo.myshopify.com";
+  const url = new URL(request.url);
+  const orderPeriod = url.searchParams.get("period") || "30d";
+  const orderStartDate = url.searchParams.get("startDate") || "";
+  const orderEndDate = url.searchParams.get("endDate") || "";
 
   let shopifyCollections = [];
   let shopifyProducts = [];
@@ -211,20 +400,91 @@ export const loader = async ({ request }) => {
     console.warn("[Backend] Hidden Cost summary API call error:", err.message);
   }
 
+  const PRESET_PERIODS = ["today", "yesterday", "7d", "30d", "90d", "year", "all"];
+  const realTimeProfitByPeriod = {};
+  try {
+    const entries = await Promise.all(
+      PRESET_PERIODS.map(async (pKey) => {
+        try {
+          const rtRes = await fetch(
+            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          );
+          if (rtRes.ok) {
+            return [pKey, await rtRes.json()];
+          }
+        } catch {
+          // ignore individual period failure
+        }
+        return [pKey, null];
+      })
+    );
+    for (const [k, v] of entries) {
+      if (v) realTimeProfitByPeriod[k] = v;
+    }
+
+    if (orderPeriod === "custom" && (orderStartDate || orderEndDate)) {
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (orderStartDate) rtParams.set("startDate", orderStartDate);
+      if (orderEndDate) rtParams.set("endDate", orderEndDate);
+      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      if (customRes.ok) {
+        realTimeProfitByPeriod.custom = await customRes.json();
+      }
+    }
+  } catch (err) {
+    console.warn("[ProfitLeakage] Real-time order profit fetch warning:", err.message);
+  }
+
   return {
     shop,
     shopifyCollections,
     shopifyProducts,
     mongoProfiles,
     hiddenCostSummary,
+    realTimeProfitByPeriod,
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
   };
 };
 
 export const action = async ({ request }) => {
-  const { session } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const shop = session.shop || "demo.myshopify.com";
   const formData = await request.formData();
   const intent = formData.get("intent");
+
+  if (intent === "fetch_custom_orders") {
+    try {
+      const startDate = String(formData.get("startDate") || "");
+      const endDate = String(formData.get("endDate") || "");
+      const rtParams = new URLSearchParams({ shop, period: "custom" });
+      if (startDate) rtParams.set("startDate", startDate);
+      if (endDate) rtParams.set("endDate", endDate);
+      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const data = rtRes.ok ? await rtRes.json() : null;
+      return { success: true, ok: true, intent: "fetch_custom_orders", data };
+    } catch (err) {
+      return { success: false, ok: false, intent: "fetch_custom_orders", error: err?.message || "Failed to load custom range" };
+    }
+  }
+
+  if (intent === "sync_orders") {
+    try {
+      const syncResult = await syncShopifyOrdersToBackend(admin, shop, { maxPages: 5 });
+      await handlePageSyncAction({
+        shop,
+        module: "profit-leakage",
+        moduleLabel: "Profit Leakage Detector",
+        title: `Synced ${syncResult.syncedCount} real store orders`,
+        description: "Updated real-time discount leakage, refunds, gateway fees, and net profit.",
+        route: "/app/profit-leakage-detector",
+      });
+      return { success: true, ok: true, intent: "sync_orders", ...syncResult };
+    } catch (err) {
+      return { success: false, ok: false, intent: "sync_orders", error: err?.message || "Order sync failed" };
+    }
+  }
 
   if (intent === "apply-leakage-updates") {
     try {
@@ -332,9 +592,58 @@ export const action = async ({ request }) => {
 };
 
 export default function ProfitLeakageDetectorPage() {
-  const { shop, shopifyProducts = [], mongoProfiles = [], hiddenCostSummary = null } = useLoaderData();
+  const {
+    shop,
+    shopifyProducts = [],
+    mongoProfiles = [],
+    hiddenCostSummary = null,
+    realTimeProfitByPeriod = {},
+    orderPeriod,
+    orderStartDate,
+    orderEndDate,
+  } = useLoaderData();
   const navigate = useNavigate();
   const applyFetcher = useFetcher();
+  const orderFetcher = useFetcher();
+  const customOrderFetcher = useFetcher();
+  const isSyncingOrders = orderFetcher.state !== "idle";
+  const [activeOrderPeriod, setActiveOrderPeriod] = useState(orderPeriod || "30d");
+  const [customStart, setCustomStart] = useState(orderStartDate || "");
+  const [customEnd, setCustomEnd] = useState(orderEndDate || "");
+
+  const realTimeProfit = useMemo(() => {
+    if (activeOrderPeriod === "custom") {
+      if (customOrderFetcher.data?.intent === "fetch_custom_orders" && customOrderFetcher.data?.data) {
+        return customOrderFetcher.data.data;
+      }
+      return realTimeProfitByPeriod?.custom || realTimeProfitByPeriod?.["30d"] || null;
+    }
+    return realTimeProfitByPeriod?.[activeOrderPeriod] || null;
+  }, [activeOrderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
+
+  const handleOrderPeriodChange = (nextPeriod) => {
+    setActiveOrderPeriod(nextPeriod);
+  };
+
+  const handleApplyCustomDates = () => {
+    customOrderFetcher.submit(
+      { intent: "fetch_custom_orders", startDate: customStart, endDate: customEnd },
+      { method: "post" }
+    );
+  };
+
+  const handleSyncOrders = () => {
+    orderFetcher.submit({ intent: "sync_orders" }, { method: "post" });
+  };
+
+  const fmtMoney = (v) => {
+    const num = Number(v) || 0;
+    const sign = num < 0 ? "-" : "";
+    return `${sign}$${Math.abs(num).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Profit leakage audit synced & refreshed",
     refreshToast: "Profit Leakage Detector refreshed",
@@ -342,6 +651,7 @@ export default function ProfitLeakageDetectorPage() {
   const { mdUp } = useBreakpoints({ defaults: { mdUp: true } });
 
   const [applyBanner, setApplyBanner] = useState(null);
+  const activeSectionKeyRef = useRef("merchant");
 
   const [pageReady, setPageReady] = useState(false);
 
@@ -357,7 +667,10 @@ export default function ProfitLeakageDetectorPage() {
           tone: "success",
           title: applyFetcher.data.message || "Leakage values updated across all pages.",
         });
-        setManualOverridesByKey({});
+        setManualOverridesBySection((prev) => ({
+          ...prev,
+          [activeSectionKeyRef.current]: {},
+        }));
       } else if (applyFetcher.data.error) {
         setApplyBanner({
           tone: "critical",
@@ -367,25 +680,81 @@ export default function ProfitLeakageDetectorPage() {
     }
   }, [applyFetcher.state, applyFetcher.data]);
 
-  // Tab State: 0 = Merchant Store
+  // Tab State: 0 = Merchant Own Store Leakage, 1 = Competitor Store Leakage, 2 = Comparison Store Leakage
   const [selectedTab, setSelectedTab] = useState(0);
+  const { merchantTabCount, competitorTabCount } = useMemo(() => {
+    const saved = (mongoProfiles || []).filter(
+      (p) => !["SSD-01", "PLB-02", "MPC-03", "WNE-04", "OGT-05"].includes(p.sku)
+    );
+    const mProfiles = saved.filter((p) => !p.isCompetitorOnly);
+    const mCount = mProfiles.length;
+    const cCount = saved.reduce((sum, p) => {
+      if (Array.isArray(p.competitors) && p.competitors.length > 0) {
+        return sum + p.competitors.length;
+      }
+      if (p.competitor && (p.competitor.storeName || p.competitor.salePrice > 0 || p.competitor.title)) {
+        return sum + 1;
+      }
+      return sum;
+    }, 0);
+    return { merchantTabCount: mCount, competitorTabCount: cCount };
+  }, [mongoProfiles, shopifyProducts]);
+
   const tabs = [
-    { id: "merchant-leak-tab", content: "Merchant Own Store Leakage", accessibilityLabel: "Merchant Leakage" },
+    {
+      id: "merchant-leak-tab",
+      content: "Merchant Own Store Leakage",
+      accessibilityLabel: "Merchant Own Store Leakage",
+      badge: merchantTabCount ? String(merchantTabCount) : undefined,
+      panelID: "merchant-leak-panel",
+    },
+    {
+      id: "competitor-leak-tab",
+      content: "Competitor Store Leakage",
+      accessibilityLabel: "Competitor Store Leakage",
+      badge: competitorTabCount ? String(competitorTabCount) : undefined,
+      panelID: "competitor-leak-panel",
+    },
+    {
+      id: "comparison-leak-tab",
+      content: "Comparison Store Leakage",
+      accessibilityLabel: "Comparison Store Leakage",
+      badge: competitorTabCount ? String(competitorTabCount) : undefined,
+      panelID: "comparison-leak-panel",
+    },
   ];
+  const handleTabChange = useCallback((tabIndex) => {
+    setSelectedTab(tabIndex);
+  }, []);
 
   // Search & Filter State
   const [searchValue, setSearchValue] = useState("");
   const [selectedSeverity, setSelectedSeverity] = useState("ALL");
   const [sortBy, setSortBy] = useState("total_leak_desc");
 
-  // Manual Leakage Override State (isolated to Profit Leakage Detector - never alters Hidden Cost or AI Profit Calculator)
-  const [selectedManualProductKey, setSelectedManualProductKey] = useState("ALL");
+  // Manual Leakage Override State (isolated per section: merchant vs competitor, and isolated from Hidden Cost / AI Profit Calculator)
+  const activeSectionKey = selectedTab === 1 ? "competitor" : "merchant";
+  activeSectionKeyRef.current = activeSectionKey;
+  const [selectedManualProductKeyBySection, setSelectedManualProductKeyBySection] = useState({
+    merchant: "ALL",
+    competitor: "ALL",
+  });
+  const selectedManualProductKey = selectedManualProductKeyBySection[activeSectionKey] || "ALL";
+  const setSelectedManualProductKey = useCallback(
+    (key) => {
+      setSelectedManualProductKeyBySection((prev) => ({
+        ...prev,
+        [activeSectionKey]: key,
+      }));
+    },
+    [activeSectionKey]
+  );
   const [productPickerOpen, setProductPickerOpen] = useState(false);
-  const [savedLeakageByKey, setSavedLeakageByKey] = useState({});
-  const [manualOverridesByKey, setManualOverridesByKey] = useState({});
+  const [savedLeakageBySection, setSavedLeakageBySection] = useState({ merchant: {}, competitor: {} });
+  const [manualOverridesBySection, setManualOverridesBySection] = useState({ merchant: {}, competitor: {} });
 
   useEffect(() => {
-    setSavedLeakageByKey(readLocalLeakageOverrides(shop));
+    setSavedLeakageBySection(readLocalLeakageOverrides(shop));
   }, [shop]);
 
   // Selected product drilldown modal state
@@ -394,17 +763,118 @@ export default function ProfitLeakageDetectorPage() {
   const [plugSimulationGatewayFee, setPlugSimulationGatewayFee] = useState("0");
   const [plugSimulationReturnCost, setPlugSimulationReturnCost] = useState("0");
 
-  // Merge and calculate full leakage list
-  const analyzedProducts = useMemo(() => {
-    let rawList = [];
+  // Build raw lists for Merchant Own Store & Competitor Store
+  const savedProfilesClean = useMemo(
+    () =>
+      (mongoProfiles || []).filter(
+        (p) => !["SSD-01", "PLB-02", "MPC-03", "WNE-04", "OGT-05"].includes(p.sku)
+      ),
+    [mongoProfiles]
+  );
 
-    // Filter out dummy test seeds if present
-    const savedProfiles = (mongoProfiles || []).filter(
-      (p) => !["SSD-01", "PLB-02", "MPC-03", "WNE-04", "OGT-05"].includes(p.sku)
+  const competitorAnalyzedAll = useMemo(() => {
+    const competitorProfiles = savedProfilesClean.filter(
+      (p) =>
+        p.hasCompetitorProfile ||
+        (Array.isArray(p.competitors) && p.competitors.length > 0) ||
+        (p.competitor && (p.competitor.storeName || p.competitor.salePrice > 0 || p.competitor.title))
     );
 
-    // Merchant Own Store
-    const merchantProfiles = savedProfiles.filter((p) => !p.isCompetitorOnly);
+    const rawList = competitorProfiles.flatMap((sp, pIdx) => {
+      const compsList =
+        Array.isArray(sp.competitors) && sp.competitors.length > 0
+          ? sp.competitors
+          : sp.competitor && (sp.competitor.storeName || sp.competitor.salePrice > 0 || sp.competitor.title)
+            ? [{ ...sp.competitor, competitorId: sp.competitor.competitorId || "comp-primary" }]
+            : [];
+
+      const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
+      const collectionIds = matchedShopify?.collections?.nodes?.map((c) => c.id) || [];
+
+      return compsList.map((comp, cIdx) => {
+        const compId = comp.competitorId || `comp-${cIdx + 1}`;
+        const salePrice = Number(comp.salePrice ?? 0);
+        const cogs = Number(comp.cogs ?? 0);
+
+        const hcOverride =
+          hiddenCostSummary?.settings?.skuOverrides?.find(
+            (o) => o.productId === `comp-${sp.productId}-${compId}`
+          ) ||
+          hiddenCostSummary?.settings?.skuOverrides?.find(
+            (o) => o.productId === `comp-${sp.productId}` || o.productId === sp.productId
+          );
+
+        const packagingCost = Number(
+          hcOverride?.packagingCost ?? hiddenCostSummary?.settings?.defaultPackagingCost ?? 1.8
+        );
+        const handlingLabor = Number(
+          hcOverride?.handlingLabor ?? hiddenCostSummary?.settings?.defaultHandlingLabor ?? 1.2
+        );
+        const carrierDeficit = Number(hcOverride?.carrierDeficit ?? 0);
+        const pkgLabor = Number((packagingCost + handlingLabor + carrierDeficit).toFixed(2));
+
+        const shippingCost = Number(comp.shippingCost ?? 0);
+        const paymentGatewayRate = Number(
+          comp.paymentGatewayRate ?? hiddenCostSummary?.settings?.defaultGatewayRate ?? 0.029
+        );
+        const paymentGatewayFixed = Number(
+          comp.paymentGatewayFixed ?? hiddenCostSummary?.settings?.defaultGatewayFixed ?? 0.3
+        );
+        const gatewayFee =
+          comp.gatewayFee !== undefined && !isNaN(Number(comp.gatewayFee))
+            ? Number(comp.gatewayFee)
+            : Number(((salePrice * paymentGatewayRate) + paymentGatewayFixed).toFixed(2));
+        const adSpend = Number(comp.adSpendPerUnit ?? 0);
+        const discount = Number(comp.discountPerUnit ?? 0);
+        const returnRate = Number(
+          comp.returnRate ?? hiddenCostSummary?.settings?.defaultReturnRate ?? 0.05
+        );
+        const returnCostPerUnit = Number(
+          comp.returnCostPerUnit ?? hiddenCostSummary?.settings?.defaultReturnProcessingCost ?? 15
+        );
+        const returnLoss =
+          comp.returnLoss !== undefined && !isNaN(Number(comp.returnLoss))
+            ? Number(comp.returnLoss)
+            : Number((returnRate * returnCostPerUnit).toFixed(2));
+        const volume = Number(comp.monthlyUnits || sp.monthlyVolume || Math.max(20, Math.round(150 - pIdx * 15)));
+
+        return {
+          itemKey: `comp-${sp.productId}::${sp.variantId || ""}::${compId}`,
+          productId: sp.productId || `comp-prod-${pIdx}`,
+          variantId: sp.variantId || "",
+          variantTitle: "",
+          competitorId: compId,
+          storeName: comp.storeName || "Competitor Store",
+          title: comp.title || `${sp.title || "Product"} (Competitor)`,
+          sku: sp.sku ? `${sp.sku}-COMP` : "COMP-SKU",
+          imageUrl: comp.imageUrl || sp.imageUrl || matchedShopify?.featuredImage?.url || "",
+          collectionIds,
+          merchantSavedHistory: Array.isArray(sp.competitorSavedHistory) ? sp.competitorSavedHistory : [],
+          salePrice,
+          cogs,
+          pkgLabor,
+          shippingCost,
+          gatewayFee,
+          discountPerUnit: discount,
+          returnRate,
+          returnCostPerUnit,
+          returnLoss,
+          adSpendPerUnit: adSpend,
+          monthlyVolume: volume,
+        };
+      });
+    });
+
+    return computeAnalyzedProductsList(
+      rawList,
+      savedLeakageBySection.competitor,
+      manualOverridesBySection.competitor
+    );
+  }, [savedProfilesClean, shopifyProducts, hiddenCostSummary, savedLeakageBySection.competitor, manualOverridesBySection.competitor]);
+
+  const merchantAnalyzedAll = useMemo(() => {
+    let rawList = [];
+    const merchantProfiles = savedProfilesClean.filter((p) => !p.isCompetitorOnly);
     if (merchantProfiles.length > 0) {
       rawList = merchantProfiles.map((sp, idx) => {
         const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
@@ -455,213 +925,18 @@ export default function ProfitLeakageDetectorPage() {
           monthlyVolume: volume,
         };
       });
-    } else if (shopifyProducts.length > 0) {
-      rawList = shopifyProducts.flatMap((p, idx) => {
-        const variants = p.variants?.nodes?.length > 0 ? p.variants.nodes : [null];
-        const collectionIds = p.collections?.nodes?.map((c) => c.id) || [];
-        return variants.map((variant) => {
-          const rawVariantTitle = variant?.title || "";
-          const variantTitle =
-            rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
-          const price = parseFloat(variant?.price || "50");
-          const cogs = parseFloat(variant?.inventoryItem?.unitCost?.amount || "18");
-
-          const discount = Number((price * (idx % 2 === 0 ? 0.15 : 0.05)).toFixed(2));
-          const gateway = Number((price * 0.029 + 0.3).toFixed(2));
-          const rRate = idx === 1 ? 0.08 : 0.03;
-          const rLoss = Number((rRate * 15.0).toFixed(2));
-          const adSpend = Number((price * 0.22).toFixed(2));
-          const volume = Math.max(30, 200 - idx * 25);
-
-          const hcOverride = hiddenCostSummary?.settings?.skuOverrides?.find((o) => o.productId === p.id);
-          const packagingCost = Number(hcOverride?.packagingCost ?? hiddenCostSummary?.settings?.defaultPackagingCost ?? 1.8);
-          const handlingLabor = Number(hcOverride?.handlingLabor ?? hiddenCostSummary?.settings?.defaultHandlingLabor ?? 1.2);
-          const carrierDeficit = Number(hcOverride?.carrierDeficit ?? 0);
-          const pkgLabor = Number((packagingCost + handlingLabor + carrierDeficit).toFixed(2));
-
-          return {
-            productId: p.id,
-            variantId: variant?.id || "",
-            variantTitle,
-            title: p.title,
-            sku: variant?.sku || "N/A",
-            imageUrl: variant?.image?.url || p.featuredImage?.url || "",
-            collectionIds,
-            merchantSavedHistory: [],
-            salePrice: price,
-            cogs,
-            pkgLabor,
-            shippingCost: 6.5,
-            gatewayFee: gateway,
-            discountPerUnit: discount,
-            returnRate: rRate,
-            returnCostPerUnit: 15.0,
-            returnLoss: rLoss,
-            adSpendPerUnit: adSpend,
-            monthlyVolume: volume,
-          };
-        });
-      });
     }
 
-    const allSaved = savedLeakageByKey["ALL"] || {};
-    const allOverride = manualOverridesByKey["ALL"] || {};
+    return computeAnalyzedProductsList(
+      rawList,
+      savedLeakageBySection.merchant,
+      manualOverridesBySection.merchant
+    );
+  }, [savedProfilesClean, shopifyProducts, hiddenCostSummary, savedLeakageBySection.merchant, manualOverridesBySection.merchant]);
 
-    // Calculate profit leak metrics for each product using sequential waterfall
-    const processed = rawList.map((raw) => {
-      const itemKey = raw.variantId || raw.productId;
-      const itemSaved = savedLeakageByKey[itemKey] || {};
-      const itemOverride = manualOverridesByKey[itemKey] || {};
-
-      const pickValue = (field) => {
-        if (itemOverride[field] !== undefined && String(itemOverride[field]).trim() !== "") return itemOverride[field];
-        if (allOverride[field] !== undefined && String(allOverride[field]).trim() !== "") return allOverride[field];
-        if (itemSaved[field] !== undefined && String(itemSaved[field]).trim() !== "") return itemSaved[field];
-        if (allSaved[field] !== undefined && String(allSaved[field]).trim() !== "") return allSaved[field];
-        return undefined;
-      };
-
-      const pkgLabor = Number(raw.pkgLabor ?? 0);
-      // Combined Total Cost from AI Profit Calculator + Hidden Cost Detector
-      const baseCosts = Number(
-        (
-          Number(raw.cogs || 0) +
-          pkgLabor +
-          Number(raw.shippingCost || 0) +
-          Number(raw.adSpendPerUnit || 0) +
-          Number(raw.gatewayFee || 0) +
-          Number(raw.discountPerUnit || 0) +
-          Number(raw.returnLoss || 0)
-        ).toFixed(2)
-      );
-      const defaultDiscountPct = 0;
-
-      const discPctStr = pickValue("discountPercent");
-      const gwStr = pickValue("gatewayFee");
-      const retStr = pickValue("returnLoss");
-
-      const discountPercent =
-        discPctStr !== undefined && !isNaN(parseFloat(discPctStr))
-          ? Math.max(0, Math.min(100, Number(parseFloat(discPctStr).toFixed(1))))
-          : defaultDiscountPct;
-      const gatewayFee =
-        gwStr !== undefined && !isNaN(parseFloat(gwStr))
-          ? Math.max(0, Number(parseFloat(gwStr).toFixed(2)))
-          : 0;
-      const returnLoss =
-        retStr !== undefined && !isNaN(parseFloat(retStr))
-          ? Math.max(0, Number(parseFloat(retStr).toFixed(2)))
-          : 0;
-
-      const waterfall = computeLeakageWaterfall({
-        salePrice: raw.salePrice,
-        baseCosts,
-        discountPercent,
-        transactionFee: gatewayFee,
-        customerReturnCost: returnLoss,
-      });
-
-      const p = {
-        ...raw,
-        itemKey,
-        pkgLabor,
-        baseCosts: waterfall.baseCosts,
-        profitAfterBaseCosts: waterfall.profitAfterBaseCosts,
-        discountPercent: waterfall.discountPercent,
-        discountPerUnit: waterfall.discountAmount,
-        profitAfterDiscount: waterfall.profitAfterDiscount,
-        gatewayFee: waterfall.transactionFee,
-        profitAfterTransactionFee: waterfall.profitAfterTransactionFee,
-        returnLoss: waterfall.customerReturnCost,
-      };
-      const grossRevenue = Number((p.salePrice * p.monthlyVolume).toFixed(2));
-      const totalDeductions = waterfall.totalAllCosts;
-      const netProfit = waterfall.finalNetProfit;
-      const netMarginPercent = waterfall.netMarginPercent;
-
-      // Leak amounts (pattern-level combination: discounts + transaction fees + returns)
-      const combinedPatternLeak = waterfall.totalLeakageDeductions;
-      const monthlyCombinedPatternLeak = Number((combinedPatternLeak * p.monthlyVolume).toFixed(2));
-      const isFlaggedNegativeOrMarginal =
-        combinedPatternLeak > 0 && (netProfit <= 0 || netMarginPercent < 15);
-      const unitTotalLeak = combinedPatternLeak;
-      const monthlyDiscountLoss = Number((p.discountPerUnit * p.monthlyVolume).toFixed(2));
-      const monthlyFeeLoss = Number((p.gatewayFee * p.monthlyVolume).toFixed(2));
-      const monthlyReturnLoss = Number((p.returnLoss * p.monthlyVolume).toFixed(2));
-      const monthlyAdLoss = Number((p.adSpendPerUnit * p.monthlyVolume).toFixed(2));
-      const monthlyTotalLeak = monthlyCombinedPatternLeak;
-      const leakPercentOfPrice = p.salePrice > 0 ? Number(((combinedPatternLeak / p.salePrice) * 100).toFixed(1)) : 0;
-      const profitHistory = (raw.merchantSavedHistory || [])
-        .filter((snapshot) => Number.isFinite(Number(snapshot.netProfit)))
-        .slice(-6)
-        .reverse();
-      const olderSnapshot = profitHistory[1];
-      const latestSnapshot = profitHistory[0];
-      const profitTrend =
-        olderSnapshot && latestSnapshot
-          ? {
-            profitChange: Number((Number(latestSnapshot.netProfit) - Number(olderSnapshot.netProfit)).toFixed(2)),
-            marginChange: Number(
-              (Number(latestSnapshot.netMarginPercent) - Number(olderSnapshot.netMarginPercent)).toFixed(1)
-            ),
-            snapshots: profitHistory,
-          }
-          : { profitChange: null, marginChange: null, snapshots: profitHistory };
-
-      // Classify Severity
-      let severity = "PROTECTED";
-      let severityLabel = "Protected / Healthy";
-      let severityTone = "success";
-      let primaryLeak = "Well Controlled";
-      let recommendedFix = "Maintain healthy profit controls.";
-
-      if (netProfit <= 0 || netMarginPercent < 5 || leakPercentOfPrice > 45) {
-        severity = "CRITICAL";
-        severityLabel = "Critical Bleed";
-        severityTone = "critical";
-
-        if (p.discountPerUnit >= p.returnLoss && p.discountPerUnit >= p.gatewayFee) {
-          primaryLeak = `Compounding Discounts (-$${p.discountPerUnit.toFixed(2)}/unit)`;
-          recommendedFix = "Cap promotional discount to 5% or raise baseline price.";
-        } else if (p.returnLoss >= p.discountPerUnit && p.returnLoss >= p.gatewayFee) {
-          primaryLeak = `High Returns (${(p.returnRate * 100).toFixed(1)}% rate, -$${p.returnLoss.toFixed(2)})`;
-          recommendedFix = "Audit return causes, update size guide, or add restocking fee.";
-        } else {
-          primaryLeak = `Transaction Fees (-$${p.gatewayFee.toFixed(2)}/unit)`;
-          recommendedFix = "Review processor rates and fixed fees, and consider increasing average order value.";
-        }
-      } else if (netMarginPercent < 18 || leakPercentOfPrice > 25) {
-        severity = "MODERATE";
-        severityLabel = "Moderate Leak";
-        severityTone = "warning";
-        primaryLeak = `Fee & Promo Erosion (${leakPercentOfPrice}% of price)`;
-        recommendedFix = "Bundle with higher-margin items or tighten promo rules.";
-      }
-
-      return {
-        ...p,
-        grossRevenue,
-        totalDeductions,
-        netProfit,
-        netMarginPercent,
-        unitTotalLeak,
-        monthlyDiscountLoss,
-        monthlyFeeLoss,
-        monthlyReturnLoss,
-        monthlyAdLoss,
-        monthlyTotalLeak,
-        combinedPatternLeak,
-        monthlyCombinedPatternLeak,
-        isFlaggedNegativeOrMarginal,
-        profitTrend,
-        leakPercentOfPrice,
-        severity,
-        severityLabel,
-        severityTone,
-        primaryLeak,
-        recommendedFix,
-      };
-    });
+  // Filtered & sorted list for active tab (Tab 0 = Merchant, Tab 1 = Competitor)
+  const analyzedProducts = useMemo(() => {
+    const processed = selectedTab === 1 ? competitorAnalyzedAll : merchantAnalyzedAll;
 
     // Filter by Search Query
     let filtered = processed;
@@ -670,7 +945,8 @@ export default function ProfitLeakageDetectorPage() {
       filtered = filtered.filter(
         (p) =>
           p.title.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q)
+          p.sku.toLowerCase().includes(q) ||
+          (p.storeName && p.storeName.toLowerCase().includes(q))
       );
     }
 
@@ -690,8 +966,177 @@ export default function ProfitLeakageDetectorPage() {
       return 0;
     });
 
+    return [...filtered];
+  }, [selectedTab, merchantAnalyzedAll, competitorAnalyzedAll, searchValue, selectedSeverity, sortBy]);
+
+  // Comparison Store Leakage (Tab 2): Head-to-Head + Matrix
+  const [comparisonMerchantKey, setComparisonMerchantKey] = useState("");
+  const [comparisonCompetitorKey, setComparisonCompetitorKey] = useState("");
+
+  const merchantComparisonOptions = useMemo(
+    () =>
+      merchantAnalyzedAll.map((p) => ({
+        label: `${p.title}${p.variantTitle ? ` [${p.variantTitle}]` : ""} (${p.sku || "No SKU"} • $${Number(p.salePrice || 0).toFixed(2)})`,
+        value: p.itemKey,
+      })),
+    [merchantAnalyzedAll]
+  );
+
+  const competitorComparisonOptions = useMemo(
+    () =>
+      competitorAnalyzedAll.map((p) => ({
+        label: `${p.storeName || "Competitor"} - ${p.title} ($${Number(p.salePrice || 0).toFixed(2)})`,
+        value: p.itemKey,
+      })),
+    [competitorAnalyzedAll]
+  );
+
+  const effectiveComparisonMerchantKey = useMemo(() => {
+    if (comparisonMerchantKey && merchantAnalyzedAll.some((p) => p.itemKey === comparisonMerchantKey)) {
+      return comparisonMerchantKey;
+    }
+    return merchantComparisonOptions[0]?.value || "";
+  }, [comparisonMerchantKey, merchantAnalyzedAll, merchantComparisonOptions]);
+
+  const effectiveComparisonCompetitorKey = useMemo(() => {
+    if (comparisonCompetitorKey && competitorAnalyzedAll.some((p) => p.itemKey === comparisonCompetitorKey)) {
+      return comparisonCompetitorKey;
+    }
+    return competitorComparisonOptions[0]?.value || "";
+  }, [comparisonCompetitorKey, competitorAnalyzedAll, competitorComparisonOptions]);
+
+  const selectedComparisonMerchant = useMemo(
+    () => merchantAnalyzedAll.find((p) => p.itemKey === effectiveComparisonMerchantKey) || null,
+    [merchantAnalyzedAll, effectiveComparisonMerchantKey]
+  );
+
+  const selectedComparisonCompetitor = useMemo(
+    () => competitorAnalyzedAll.find((p) => p.itemKey === effectiveComparisonCompetitorKey) || null,
+    [competitorAnalyzedAll, effectiveComparisonCompetitorKey]
+  );
+
+  const calcComparisonLeakage = useMemo(() => {
+    const m = selectedComparisonMerchant;
+    const c = selectedComparisonCompetitor;
+
+    const merchantUnitLeak = Number(m?.combinedPatternLeak || 0);
+    const compUnitLeak = Number(c?.combinedPatternLeak || 0);
+    const unitLeakDiff = Number((merchantUnitLeak - compUnitLeak).toFixed(2));
+
+    const merchantMonthlyLeak = Number(m?.monthlyTotalLeak || 0);
+    const compMonthlyLeak = Number(c?.monthlyTotalLeak || 0);
+    const monthlyLeakDiff = Number((merchantMonthlyLeak - compMonthlyLeak).toFixed(2));
+
+    const merchantNetProfit = Number(m?.netProfit || 0);
+    const compNetProfit = Number(c?.netProfit || 0);
+    const profitDiff = Number((merchantNetProfit - compNetProfit).toFixed(2));
+
+    const merchantMargin = Number(m?.netMarginPercent || 0);
+    const compMargin = Number(c?.netMarginPercent || 0);
+    const marginDiff = Number((merchantMargin - compMargin).toFixed(1));
+
+    const discountDiff = Number((Number(m?.discountPerUnit || 0) - Number(c?.discountPerUnit || 0)).toFixed(2));
+    const feeDiff = Number((Number(m?.gatewayFee || 0) - Number(c?.gatewayFee || 0)).toFixed(2));
+    const returnDiff = Number((Number(m?.returnLoss || 0) - Number(c?.returnLoss || 0)).toFixed(2));
+
+    let verdict = "Select both a Merchant Own Store product and a Competitor Store product to compare leakage.";
+    if (m && c) {
+      if (unitLeakDiff < 0 && profitDiff >= 0) {
+        verdict = `Leakage Advantage: Your store leaks $${Math.abs(unitLeakDiff).toFixed(2)} LESS per unit than ${c.storeName || "the competitor"} and retains +$${profitDiff.toFixed(2)} higher net profit per sale.`;
+      } else if (unitLeakDiff > 0 && profitDiff < 0) {
+        verdict = `Leakage Alert: Your store leaks $${unitLeakDiff.toFixed(2)} MORE per unit than ${c.storeName || "the competitor"}, reducing net profit by $${Math.abs(profitDiff).toFixed(2)}/unit. Tighten discounts, gateway fees, or return losses.`;
+      } else if (unitLeakDiff < 0) {
+        verdict = `Lower Leakage: Your store leaks $${Math.abs(unitLeakDiff).toFixed(2)} less per unit than ${c.storeName || "the competitor"}, though base/hidden costs affect final unit profit ($${profitDiff >= 0 ? "+" : ""}$${profitDiff.toFixed(2)}).`;
+      } else if (unitLeakDiff > 0) {
+        verdict = `Higher Leakage: Your store leaks $${unitLeakDiff.toFixed(2)} more per unit than ${c.storeName || "the competitor"}. Focus on ${Math.abs(discountDiff) >= Math.abs(returnDiff) && Math.abs(discountDiff) >= Math.abs(feeDiff) ? "discounting" : Math.abs(returnDiff) >= Math.abs(feeDiff) ? "customer returns" : "transaction fees"}.`;
+      } else {
+        verdict = `Equal Leakage: Both products currently leak $${merchantUnitLeak.toFixed(2)} per unit. Your net profit difference is ${profitDiff >= 0 ? "+" : "-"}$${Math.abs(profitDiff).toFixed(2)}/unit.`;
+      }
+    }
+
+    return {
+      merchantUnitLeak,
+      compUnitLeak,
+      unitLeakDiff,
+      merchantMonthlyLeak,
+      compMonthlyLeak,
+      monthlyLeakDiff,
+      merchantNetProfit,
+      compNetProfit,
+      profitDiff,
+      merchantMargin,
+      compMargin,
+      marginDiff,
+      discountDiff,
+      feeDiff,
+      returnDiff,
+      verdict,
+    };
+  }, [selectedComparisonMerchant, selectedComparisonCompetitor]);
+
+  const comparisonLeakageRows = useMemo(() => {
+    const pairs = competitorAnalyzedAll.map((comp) => {
+      const matchedMerchant =
+        merchantAnalyzedAll.find(
+          (m) => m.productId === comp.productId && (m.variantId || "") === (comp.variantId || "")
+        ) ||
+        merchantAnalyzedAll.find((m) => m.productId === comp.productId) ||
+        merchantAnalyzedAll[0] ||
+        null;
+
+      const mUnitLeak = Number(matchedMerchant?.combinedPatternLeak || 0);
+      const cUnitLeak = Number(comp.combinedPatternLeak || 0);
+      const unitLeakDiff = Number((mUnitLeak - cUnitLeak).toFixed(2));
+
+      const mMonthlyLeak = Number(matchedMerchant?.monthlyTotalLeak || 0);
+      const cMonthlyLeak = Number(comp.monthlyTotalLeak || 0);
+      const monthlyLeakDiff = Number((mMonthlyLeak - cMonthlyLeak).toFixed(2));
+
+      const mProfit = Number(matchedMerchant?.netProfit || 0);
+      const cProfit = Number(comp.netProfit || 0);
+      const profitDiff = Number((mProfit - cProfit).toFixed(2));
+
+      const mMargin = Number(matchedMerchant?.netMarginPercent || 0);
+      const cMargin = Number(comp.netMarginPercent || 0);
+      const marginDiff = Number((mMargin - cMargin).toFixed(1));
+
+      return {
+        rowKey: comp.itemKey,
+        merchant: matchedMerchant,
+        competitor: comp,
+        unitLeakDiff,
+        monthlyLeakDiff,
+        profitDiff,
+        marginDiff,
+      };
+    });
+
+    let filtered = pairs;
+    if (searchValue.trim()) {
+      const q = searchValue.toLowerCase();
+      filtered = filtered.filter(
+        (r) =>
+          (r.merchant?.title || "").toLowerCase().includes(q) ||
+          (r.merchant?.sku || "").toLowerCase().includes(q) ||
+          (r.competitor?.title || "").toLowerCase().includes(q) ||
+          (r.competitor?.storeName || "").toLowerCase().includes(q)
+      );
+    }
+    if (selectedSeverity !== "ALL") {
+      filtered = filtered.filter(
+        (r) => r.merchant?.severity === selectedSeverity || r.competitor?.severity === selectedSeverity
+      );
+    }
     return filtered;
-  }, [mongoProfiles, shopifyProducts, hiddenCostSummary, searchValue, selectedSeverity, sortBy, savedLeakageByKey, manualOverridesByKey]);
+  }, [competitorAnalyzedAll, merchantAnalyzedAll, searchValue, selectedSeverity]);
+
+  const {
+    page: comparisonPage,
+    setPage: setComparisonPage,
+    totalPages: comparisonTotalPages,
+    totalItems: comparisonTotalItems,
+    paginatedItems: paginatedComparisonRows,
+  } = usePagination(comparisonLeakageRows);
 
   // Overall catalog summary stats
   const stats = useMemo(() => {
@@ -850,7 +1295,7 @@ export default function ProfitLeakageDetectorPage() {
 
   // Build row markup for Polaris IndexTable
   const rowMarkup = paginatedAnalyzedProducts.map((p, index) => {
-    const rowKey = p.variantId || `${p.productId}-${p.sku}-${index}`;
+    const rowKey = p.itemKey || p.variantId || `${p.productId}-${p.sku}-${index}`;
     return (
       <IndexTable.Row id={rowKey} key={rowKey} position={index}>
         {/* 1. Product Info */}
@@ -991,7 +1436,7 @@ export default function ProfitLeakageDetectorPage() {
   const mobileCardMarkup = paginatedAnalyzedProducts.map((p) => {
     return (
       <Box
-        key={`pld-mobile-${p.productId}`}
+        key={`pld-mobile-${p.itemKey || p.productId}`}
         borderWidth="025"
         borderColor="border"
         borderRadius="300"
@@ -1319,28 +1764,374 @@ export default function ProfitLeakageDetectorPage() {
                 </BlockStack>
               </Card>
 
-              {/* Manual Leakage Override Controls (Per Selected Product or All Products) */}
+              {/* Real-Time Store Profit Leakage (Actual Orders) */}
+              <Card>
+                <BlockStack gap="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap>
+                    <BlockStack gap="100">
+                      <InlineStack gap="200" blockAlign="center">
+                        <Text as="h2" variant="headingMd">
+                          Real-Time Store Profit Leakage (Actual Orders)
+                        </Text>
+                        <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                          {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Orders Synced`}
+                        </Badge>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Actual revenue &amp; margin leakage from real Shopify discounts, refunds, gateway fees, shipping, ad CAC, and return costs.
+                      </Text>
+                    </BlockStack>
+                    <Button
+                      variant="primary"
+                      icon={RefreshIcon}
+                      loading={isSyncingOrders}
+                      onClick={handleSyncOrders}
+                    >
+                      Sync Store Orders
+                    </Button>
+                  </InlineStack>
+
+                  {orderFetcher.data?.intent === "sync_orders" && (
+                    <Banner
+                      tone={orderFetcher.data.ok ? "success" : "critical"}
+                      title={
+                        orderFetcher.data.ok
+                          ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                          : `Order sync error: ${orderFetcher.data.error}`
+                      }
+                    />
+                  )}
+
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                    {!mdUp ? (
+                      <Box width="100%">
+                        <Select
+                          label="Date range"
+                          labelHidden
+                          options={[
+                            { label: "Today", value: "today" },
+                            { label: "Yesterday", value: "yesterday" },
+                            { label: "7 Days", value: "7d" },
+                            { label: "30 Days", value: "30d" },
+                            { label: "90 Days", value: "90d" },
+                            { label: "This Year", value: "year" },
+                            { label: "All Time", value: "all" },
+                            { label: "Custom", value: "custom" },
+                          ]}
+                          value={activeOrderPeriod}
+                          onChange={(val) => handleOrderPeriodChange(val)}
+                        />
+                      </Box>
+                    ) : (
+                      <ButtonGroup variant="segmented">
+                        {[
+                          { id: "today", label: "Today" },
+                          { id: "yesterday", label: "Yesterday" },
+                          { id: "7d", label: "7 Days" },
+                          { id: "30d", label: "30 Days" },
+                          { id: "90d", label: "90 Days" },
+                          { id: "year", label: "This Year" },
+                          { id: "all", label: "All Time" },
+                          { id: "custom", label: "Custom" },
+                        ].map((opt) => (
+                          <Button
+                            key={opt.id}
+                            pressed={activeOrderPeriod === opt.id}
+                            onClick={() => handleOrderPeriodChange(opt.id)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </ButtonGroup>
+                    )}
+
+                    {activeOrderPeriod === "custom" && (
+                      <InlineStack gap="200" blockAlign="end" wrap>
+                        <TextField
+                          label="Start Date"
+                          type="date"
+                          value={customStart}
+                          onChange={setCustomStart}
+                          autoComplete="off"
+                        />
+                        <TextField
+                          label="End Date"
+                          type="date"
+                          value={customEnd}
+                          onChange={setCustomEnd}
+                          autoComplete="off"
+                        />
+                        <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                      </InlineStack>
+                    )}
+                  </InlineStack>
+
+                  {realTimeProfit?.summary ? (
+                    <BlockStack gap="400">
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Discount &amp; Refund Leakage</Text>
+                            <Text as="p" variant="headingLg" tone="critical">
+                              {fmtMoney(
+                                (realTimeProfit.summary.totalDiscounts || 0) +
+                                (realTimeProfit.summary.refundedAmount || 0)
+                              )}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Discounts {fmtMoney(realTimeProfit.summary.totalDiscounts)} · Refunds {fmtMoney(realTimeProfit.summary.refundedAmount)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Fee, Ad &amp; Return Leakage</Text>
+                            <Text as="p" variant="headingLg" tone="critical">
+                              {fmtMoney(
+                                (realTimeProfit.summary.totalGatewayFee || 0) +
+                                (realTimeProfit.summary.totalAdSpendAllocated || 0) +
+                                (realTimeProfit.summary.totalReturnCost || 0)
+                              )}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Fees {fmtMoney(realTimeProfit.summary.totalGatewayFee)} · Ads {fmtMoney(realTimeProfit.summary.totalAdSpendAllocated)} · Ret {fmtMoney(realTimeProfit.summary.totalReturnCost)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <InlineStack align="space-between">
+                              <Text as="p" variant="bodySm" tone="subdued">Real Net Profit</Text>
+                              <Badge tone={realTimeProfit.summary.marginPercent >= 15 ? "success" : "warning"}>
+                                {`${realTimeProfit.summary.marginPercent}% margin`}
+                              </Badge>
+                            </InlineStack>
+                            <Text
+                              as="p"
+                              variant="headingLg"
+                              tone={realTimeProfit.summary.netProfit >= 0 ? "success" : "critical"}
+                            >
+                              {fmtMoney(realTimeProfit.summary.netProfit)}
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Net Sales {fmtMoney(realTimeProfit.summary.netSales)} · Total Costs {fmtMoney(realTimeProfit.summary.totalAllCosts)}
+                            </Text>
+                          </BlockStack>
+                        </Box>
+
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="100">
+                            <Text as="p" variant="bodySm" tone="subdued">Products Sold</Text>
+                            <Text as="p" variant="headingLg">
+                              {realTimeProfit.summary.unitsSold} units
+                            </Text>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Across {realTimeProfit.summary.orderCount} orders (AOV {fmtMoney(realTimeProfit.summary.avgOrderValue)})
+                            </Text>
+                          </BlockStack>
+                        </Box>
+                      </InlineGrid>
+
+                      {realTimeProfit.productBreakdown?.length > 0 ? (
+                        <BlockStack gap="200">
+                          <Text as="h3" variant="headingSm">
+                            Actual Product Profit Leakage ({activeOrderPeriod})
+                          </Text>
+                          {!mdUp ? (
+                            <BlockStack gap="250">
+                              {realTimeProfit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <Box
+                                  key={`pl-rt-mobile-${item.productId}-${idx}`}
+                                  borderWidth="025"
+                                  borderColor="border"
+                                  borderRadius="300"
+                                  padding="300"
+                                  background="bg-surface"
+                                >
+                                  <BlockStack gap="250">
+                                    <InlineStack align="space-between" blockAlign="start" gap="200">
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          <Text as="span" variant="bodyMd" fontWeight="semibold">
+                                            {item.title}
+                                          </Text>
+                                          {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {item.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        {item.sku && (
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            SKU: {item.sku}
+                                          </Text>
+                                        )}
+                                      </BlockStack>
+                                      <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
+                                        {`${item.marginPercent}%`}
+                                      </Badge>
+                                    </InlineStack>
+                                    <InlineGrid columns={2} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Units Sold</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{item.unitsSold}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Sales</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">{fmtMoney(item.netSales)}</Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Discounts &amp; Refunds</Text>
+                                        <Text as="span" variant="bodySm" tone={(item.discounts + item.refundedAmount) > 0 ? "critical" : "subdued"}>
+                                          {fmtMoney((item.discounts || 0) + (item.refundedAmount || 0))}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Fees, Ads &amp; Returns</Text>
+                                        <Text as="span" variant="bodySm" tone="critical" fontWeight="medium">
+                                          {fmtMoney((item.gatewayFee || 0) + (item.adSpend || 0) + (item.returnLoss || 0))}
+                                        </Text>
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          Fee {fmtMoney(item.gatewayFee)} · Ads {fmtMoney(item.adSpend)} · Ret {fmtMoney(item.returnLoss)}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="bold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                          {fmtMoney(item.netProfit)}
+                                        </Text>
+                                        {item.unitsSold > 1 && (
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            {fmtMoney(item.unitNetProfit)}/unit
+                                          </Text>
+                                        )}
+                                      </BlockStack>
+                                    </InlineGrid>
+                                  </BlockStack>
+                                </Box>
+                              ))}
+                            </BlockStack>
+                          ) : (
+                            <IndexTable
+                              resourceName={{ singular: "sold product", plural: "sold products" }}
+                              itemCount={realTimeProfit.productBreakdown.slice(0, 10).length}
+                              selectable={false}
+                              headings={[
+                                { title: "Product" },
+                                { title: "Units Sold" },
+                                { title: "Net Sales" },
+                                { title: "Discounts & Refunds" },
+                                { title: "Fees, Ads & Returns" },
+                                { title: "Net Profit" },
+                                { title: "Margin" },
+                              ]}
+                            >
+                              {realTimeProfit.productBreakdown.slice(0, 10).map((item, idx) => (
+                                <IndexTable.Row id={`pl-rt-${item.productId}-${idx}`} key={`pl-rt-${item.productId}-${idx}`} position={idx}>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text as="span" variant="bodyMd" fontWeight="semibold">{item.title}</Text>
+                                        {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {item.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      {item.sku && <Text as="span" variant="bodySm" tone="subdued">SKU: {item.sku}</Text>}
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>{item.unitsSold}</IndexTable.Cell>
+                                  <IndexTable.Cell>{fmtMoney(item.netSales)}</IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Text as="span" tone={(item.discounts + item.refundedAmount) > 0 ? "critical" : "subdued"}>
+                                      {fmtMoney((item.discounts || 0) + (item.refundedAmount || 0))}
+                                    </Text>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <Text as="span" tone="critical">
+                                        {fmtMoney((item.gatewayFee || 0) + (item.adSpend || 0) + (item.returnLoss || 0))}
+                                      </Text>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        Fee {fmtMoney(item.gatewayFee)} · Ads {fmtMoney(item.adSpend)} · Ret {fmtMoney(item.returnLoss)}
+                                      </Text>
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <BlockStack gap="050">
+                                      <Text as="span" fontWeight="semibold" tone={item.netProfit >= 0 ? "success" : "critical"}>
+                                        {fmtMoney(item.netProfit)}
+                                      </Text>
+                                      {item.unitsSold > 1 && (
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          {fmtMoney(item.unitNetProfit)}/unit
+                                        </Text>
+                                      )}
+                                    </BlockStack>
+                                  </IndexTable.Cell>
+                                  <IndexTable.Cell>
+                                    <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
+                                      {`${item.marginPercent}%`}
+                                    </Badge>
+                                  </IndexTable.Cell>
+                                </IndexTable.Row>
+                              ))}
+                            </IndexTable>
+                          )}
+                        </BlockStack>
+                      ) : (
+                        <Banner tone="info">
+                          No orders found in this time range. Click &qutos;Sync Store Orders&qutos; above to pull your store&apos;s real orders, or place a test order!
+                        </Banner>
+                      )}
+                    </BlockStack>
+                  ) : (
+                    <Banner tone="warning">
+                      Backend real-time order service unavailable. Ensure the backend server is running.
+                    </Banner>
+                  )}
+                </BlockStack>
+              </Card>
+
+              {/* Manual Leakage Override Controls (Per Selected Product or All Products, independent per section) */}
               <Card>
                 {(() => {
-                  const activeManualOverride = manualOverridesByKey[selectedManualProductKey] || {
-                    discountPercent: "",
-                    gatewayFee: "",
-                    returnLoss: "",
+                  const sectionManualOverrides = manualOverridesBySection[activeSectionKey] || {};
+                  const sectionSavedLeakage = savedLeakageBySection[activeSectionKey] || {};
+                  const pendingForProduct = sectionManualOverrides[selectedManualProductKey] || {};
+                  const savedForProduct = sectionSavedLeakage[selectedManualProductKey] || {};
+                  const activeManualOverride = {
+                    discountPercent:
+                      pendingForProduct.discountPercent !== undefined
+                        ? pendingForProduct.discountPercent
+                        : (savedForProduct.discountPercent ?? ""),
+                    gatewayFee:
+                      pendingForProduct.gatewayFee !== undefined
+                        ? pendingForProduct.gatewayFee
+                        : (savedForProduct.gatewayFee ?? ""),
+                    returnLoss:
+                      pendingForProduct.returnLoss !== undefined
+                        ? pendingForProduct.returnLoss
+                        : (savedForProduct.returnLoss ?? ""),
                   };
-                  const hasAnyOverride = Object.keys(manualOverridesByKey).some((k) => {
-                    const o = manualOverridesByKey[k] || {};
+                  const hasAnyOverride = Object.keys(sectionManualOverrides).some((k) => {
+                    const o = sectionManualOverrides[k] || {};
+                    const s = sectionSavedLeakage[k] || {};
                     return (
-                      (o.discountPercent || "").trim() !== "" ||
-                      (o.gatewayFee || "").trim() !== "" ||
-                      (o.returnLoss || "").trim() !== ""
+                      String(o.discountPercent ?? "").trim() !== String(s.discountPercent ?? "").trim() ||
+                      String(o.gatewayFee ?? "").trim() !== String(s.gatewayFee ?? "").trim() ||
+                      String(o.returnLoss ?? "").trim() !== String(s.returnLoss ?? "").trim()
                     );
                   });
-                  const hasSavedOverrides = Object.keys(savedLeakageByKey).some((k) => {
-                    const o = savedLeakageByKey[k] || {};
+                  const hasSavedOverrides = Object.keys(sectionSavedLeakage).some((k) => {
+                    const o = sectionSavedLeakage[k] || {};
                     return (
-                      (o.discountPercent || "").trim() !== "" ||
-                      (o.gatewayFee || "").trim() !== "" ||
-                      (o.returnLoss || "").trim() !== ""
+                      String(o.discountPercent ?? "").trim() !== "" ||
+                      String(o.gatewayFee ?? "").trim() !== "" ||
+                      String(o.returnLoss ?? "").trim() !== ""
                     );
                   });
                   const selectedManualProduct =
@@ -1351,56 +2142,80 @@ export default function ProfitLeakageDetectorPage() {
                       ) || null;
                   const previewProduct = selectedManualProduct || analyzedProducts[0] || null;
                   const updateManualField = (field, val) => {
-                    setManualOverridesByKey((prev) => ({
-                      ...prev,
-                      [selectedManualProductKey]: {
-                        ...(prev[selectedManualProductKey] || { discountPercent: "", gatewayFee: "", returnLoss: "" }),
-                        [field]: val,
-                      },
-                    }));
+                    setManualOverridesBySection((prev) => {
+                      const prevSection = prev[activeSectionKey] || {};
+                      const existing = prevSection[selectedManualProductKey] || {};
+                      return {
+                        ...prev,
+                        [activeSectionKey]: {
+                          ...prevSection,
+                          [selectedManualProductKey]: {
+                            discountPercent: existing.discountPercent ?? savedForProduct.discountPercent ?? "",
+                            gatewayFee: existing.gatewayFee ?? savedForProduct.gatewayFee ?? "",
+                            returnLoss: existing.returnLoss ?? savedForProduct.returnLoss ?? "",
+                            [field]: val,
+                          },
+                        },
+                      };
+                    });
                   };
 
                   const handleApplyManualLeakage = () => {
-                    const nextSaved = { ...savedLeakageByKey };
-                    Object.keys(manualOverridesByKey).forEach((key) => {
-                      const ov = manualOverridesByKey[key] || {};
-                      const prev = nextSaved[key] || {};
+                    const nextSectionSaved = { ...sectionSavedLeakage };
+                    Object.keys(sectionManualOverrides).forEach((key) => {
+                      const ov = sectionManualOverrides[key] || {};
+                      const prev = nextSectionSaved[key] || {};
                       const merged = {
                         discountPercent:
-                          ov.discountPercent !== undefined && String(ov.discountPercent).trim() !== ""
+                          ov.discountPercent !== undefined
                             ? String(ov.discountPercent).trim()
-                            : prev.discountPercent || "",
+                            : (prev.discountPercent || ""),
                         gatewayFee:
-                          ov.gatewayFee !== undefined && String(ov.gatewayFee).trim() !== ""
+                          ov.gatewayFee !== undefined
                             ? String(ov.gatewayFee).trim()
-                            : prev.gatewayFee || "",
+                            : (prev.gatewayFee || ""),
                         returnLoss:
-                          ov.returnLoss !== undefined && String(ov.returnLoss).trim() !== ""
+                          ov.returnLoss !== undefined
                             ? String(ov.returnLoss).trim()
-                            : prev.returnLoss || "",
+                            : (prev.returnLoss || ""),
                       };
                       if (merged.discountPercent || merged.gatewayFee || merged.returnLoss) {
-                        nextSaved[key] = merged;
+                        nextSectionSaved[key] = merged;
+                      } else {
+                        delete nextSectionSaved[key];
                       }
                     });
 
-                    setSavedLeakageByKey(nextSaved);
-                    writeLocalLeakageOverrides(shop, nextSaved);
-                    setManualOverridesByKey({});
+                    const nextSavedBySection = {
+                      ...savedLeakageBySection,
+                      [activeSectionKey]: nextSectionSaved,
+                    };
+                    setSavedLeakageBySection(nextSavedBySection);
+                    writeLocalLeakageOverrides(shop, nextSavedBySection);
+                    setManualOverridesBySection((prev) => ({
+                      ...prev,
+                      [activeSectionKey]: {},
+                    }));
                     setApplyBanner({
                       tone: "success",
-                      title:
-                        "Saved Profit Leakage Detector deductions locally. Hidden Cost Detector and AI Profit Calculator remain unchanged.",
+                      title: `Saved ${activeSectionKey === "competitor" ? "Competitor Store" : "Your Store"} Profit Leakage Detector deductions locally. Hidden Cost Detector and AI Profit Calculator remain unchanged.`,
                     });
                   };
 
                   const handleResetSavedLeakage = () => {
-                    setSavedLeakageByKey({});
-                    setManualOverridesByKey({});
-                    writeLocalLeakageOverrides(shop, {});
+                    const nextSavedBySection = {
+                      ...savedLeakageBySection,
+                      [activeSectionKey]: {},
+                    };
+                    setSavedLeakageBySection(nextSavedBySection);
+                    setManualOverridesBySection((prev) => ({
+                      ...prev,
+                      [activeSectionKey]: {},
+                    }));
+                    writeLocalLeakageOverrides(shop, nextSavedBySection);
                     setApplyBanner({
                       tone: "info",
-                      title: "Cleared saved Profit Leakage Detector overrides.",
+                      title: `Cleared saved ${activeSectionKey === "competitor" ? "Competitor Store" : "Your Store"} Profit Leakage Detector overrides.`,
                     });
                   };
 
@@ -1428,7 +2243,12 @@ export default function ProfitLeakageDetectorPage() {
                           {hasAnyOverride && (
                             <Button
                               size="slim"
-                              onClick={() => setManualOverridesByKey({})}
+                              onClick={() =>
+                                setManualOverridesBySection((prev) => ({
+                                  ...prev,
+                                  [activeSectionKey]: {},
+                                }))
+                              }
                             >
                               Reset All to Saved Values
                             </Button>
@@ -1672,7 +2492,7 @@ export default function ProfitLeakageDetectorPage() {
 
               {/* Navigation Tabs between Merchant Store & Competitor Benchmark */}
               <Card padding="0">
-                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={handleTabChange} fitted />
               </Card>
 
               {/* Search & Filters Card */}
@@ -1707,47 +2527,526 @@ export default function ProfitLeakageDetectorPage() {
                 </BlockStack>
               </Card>
 
-              {/* Polaris IndexTable for Leakage Analysis */}
-              <Card padding="0">
-                {analyzedProducts.length === 0 ? (
-                  <Box padding="600">
-                    <Text tone="subdued" alignment="center" as="p">
-                      No products match the current filters.
-                    </Text>
-                  </Box>
-                ) : mdUp ? (
-                  <IndexTable
-                    resourceName={{ singular: "product", plural: "products" }}
-                    itemCount={paginatedAnalyzedProducts.length}
-                    headings={[
-                      { title: "Product" },
-                      { title: "Base Profit" },
-                      { title: "Discount (%)" },
-                      { title: "Transaction Fee" },
-                      { title: "Customer Return Cost" },
-                      { title: "Monthly Leakage" },
-                      { title: "Final Margin" },
-                      { title: "Status" },
-                      { title: "Actions" },
-                    ]}
-                    selectable={false}
-                  >
-                    {rowMarkup}
-                  </IndexTable>
-                ) : (
-                  <Box padding="400">
-                    <BlockStack gap="300">
-                      {mobileCardMarkup}
+              {selectedTab === 2 ? (
+                /* SECTION: COMPARISON STORE LEAKAGE */
+                <BlockStack gap="400">
+                  <Card>
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <BlockStack gap="100">
+                          <Text variant="headingMd" as="h2">
+                            Comparison Store Leakage
+                          </Text>
+                          <Text variant="bodySm" tone="subdued" as="p">
+                            Compare a Merchant Own Store product against a Competitor Store product across discounts, transaction fees, customer returns, and net margin.
+                          </Text>
+                        </BlockStack>
+                        <Badge tone="info">Leakage Arbitrage</Badge>
+                      </InlineStack>
+
+                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                        <BlockStack gap="100">
+                          <Select
+                            label="Select Merchant Own Store Product"
+                            options={
+                              merchantComparisonOptions.length > 0
+                                ? merchantComparisonOptions
+                                : [{ label: "No merchant products available", value: "" }]
+                            }
+                            value={effectiveComparisonMerchantKey}
+                            onChange={(val) => setComparisonMerchantKey(val)}
+                          />
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            Source: Merchant Own Store Leakage
+                          </Text>
+                        </BlockStack>
+
+                        <BlockStack gap="100">
+                          <Select
+                            label="Select Competitor Store Product"
+                            options={
+                              competitorComparisonOptions.length > 0
+                                ? competitorComparisonOptions
+                                : [{ label: "No competitor profiles available", value: "" }]
+                            }
+                            value={effectiveComparisonCompetitorKey}
+                            onChange={(val) => setComparisonCompetitorKey(val)}
+                          />
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            Source: Competitor Store Leakage
+                          </Text>
+                        </BlockStack>
+                      </InlineGrid>
+
+                      <InlineGrid columns={{ xs: 1, md: "1fr 1fr" }} gap="400">
+                        {/* Left: Merchant & Competitor Product Leakage Cards */}
+                        <BlockStack gap="300">
+                          <Card>
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text variant="headingSm" as="h4">
+                                  Merchant Store Product
+                                </Text>
+                                <Badge tone="info">Your Store</Badge>
+                              </InlineStack>
+                              <InlineStack gap="300" blockAlign="center">
+                                <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                  <Thumbnail
+                                    size="medium"
+                                    source={selectedComparisonMerchant?.imageUrl || ProductIcon}
+                                    alt={selectedComparisonMerchant?.title || "Merchant Product"}
+                                  />
+                                </Box>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyMd" fontWeight="bold" as="p">
+                                    {selectedComparisonMerchant
+                                      ? `${selectedComparisonMerchant.title}${selectedComparisonMerchant.variantTitle ? ` (${selectedComparisonMerchant.variantTitle})` : ""}`
+                                      : "No Merchant Product Selected"}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    SKU: {selectedComparisonMerchant?.sku || "N/A"} · Price: ${Number(selectedComparisonMerchant?.salePrice || 0).toFixed(2)}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Discount: -${Number(selectedComparisonMerchant?.discountPerUnit || 0).toFixed(2)} · Fee: -${Number(selectedComparisonMerchant?.gatewayFee || 0).toFixed(2)} · Return: -${Number(selectedComparisonMerchant?.returnLoss || 0).toFixed(2)}
+                                  </Text>
+                                  <Text variant="bodySm" as="p">
+                                    Total Leak:{" "}
+                                    <Text as="span" fontWeight="bold" tone="critical">
+                                      -${Number(selectedComparisonMerchant?.combinedPatternLeak || 0).toFixed(2)}/unit
+                                    </Text>{" "}
+                                    | Net Profit:{" "}
+                                    <Text
+                                      as="span"
+                                      fontWeight="bold"
+                                      tone={Number(selectedComparisonMerchant?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                    >
+                                      ${Number(selectedComparisonMerchant?.netProfit || 0).toFixed(2)}
+                                    </Text>{" "}
+                                    ({Number(selectedComparisonMerchant?.netMarginPercent || 0).toFixed(1)}%)
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </BlockStack>
+                          </Card>
+
+                          <Card>
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text variant="headingSm" as="h4">
+                                  Competitor Target Product
+                                </Text>
+                                <Badge tone="magic">Competitor Store</Badge>
+                              </InlineStack>
+                              <InlineStack gap="300" blockAlign="center">
+                                <Box borderWidth="025" borderColor="border-secondary" borderRadius="200" overflowX="hidden" overflowY="hidden">
+                                  <Thumbnail
+                                    size="medium"
+                                    source={selectedComparisonCompetitor?.imageUrl || ProductIcon}
+                                    alt={selectedComparisonCompetitor?.title || "Competitor Product"}
+                                  />
+                                </Box>
+                                <BlockStack gap="050">
+                                  <Text variant="bodyMd" fontWeight="bold" as="p">
+                                    {selectedComparisonCompetitor?.title || "No Competitor Product Selected"}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Store: {selectedComparisonCompetitor?.storeName || "N/A"} · Price: ${Number(selectedComparisonCompetitor?.salePrice || 0).toFixed(2)}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Discount: -${Number(selectedComparisonCompetitor?.discountPerUnit || 0).toFixed(2)} · Fee: -${Number(selectedComparisonCompetitor?.gatewayFee || 0).toFixed(2)} · Return: -${Number(selectedComparisonCompetitor?.returnLoss || 0).toFixed(2)}
+                                  </Text>
+                                  <Text variant="bodySm" as="p">
+                                    Total Leak:{" "}
+                                    <Text as="span" fontWeight="bold" tone="critical">
+                                      -${Number(selectedComparisonCompetitor?.combinedPatternLeak || 0).toFixed(2)}/unit
+                                    </Text>{" "}
+                                    | Net Profit:{" "}
+                                    <Text
+                                      as="span"
+                                      fontWeight="bold"
+                                      tone={Number(selectedComparisonCompetitor?.netProfit || 0) >= 0 ? "success" : "critical"}
+                                    >
+                                      ${Number(selectedComparisonCompetitor?.netProfit || 0).toFixed(2)}
+                                    </Text>{" "}
+                                    ({Number(selectedComparisonCompetitor?.netMarginPercent || 0).toFixed(1)}%)
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </BlockStack>
+                          </Card>
+                        </BlockStack>
+
+                        {/* Right: Head-to-Head Leakage Arbitrage Breakdown */}
+                        <Card>
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center" wrap>
+                              <Text variant="headingSm" as="h4">
+                                Head-to-Head Leakage Arbitrage
+                              </Text>
+                              <Badge tone="magic">Store vs Competitor</Badge>
+                            </InlineStack>
+
+                            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Unit Leakage Diff
+                                  </Text>
+                                  <Text
+                                    variant="bodyMd"
+                                    fontWeight="bold"
+                                    tone={calcComparisonLeakage.unitLeakDiff <= 0 ? "success" : "critical"}
+                                    as="p"
+                                  >
+                                    {calcComparisonLeakage.unitLeakDiff < 0
+                                      ? `-$${Math.abs(calcComparisonLeakage.unitLeakDiff).toFixed(2)} (Less Leak)`
+                                      : calcComparisonLeakage.unitLeakDiff > 0
+                                        ? `+$${calcComparisonLeakage.unitLeakDiff.toFixed(2)} (More Leak)`
+                                        : "$0.00 (Same)"}
+                                  </Text>
+                                </BlockStack>
+                              </Box>
+
+                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Net Profit Edge / Unit
+                                  </Text>
+                                  <Text
+                                    variant="bodyMd"
+                                    fontWeight="bold"
+                                    tone={calcComparisonLeakage.profitDiff >= 0 ? "success" : "critical"}
+                                    as="p"
+                                  >
+                                    {calcComparisonLeakage.profitDiff >= 0
+                                      ? `+$${calcComparisonLeakage.profitDiff.toFixed(2)}`
+                                      : `-$${Math.abs(calcComparisonLeakage.profitDiff).toFixed(2)}`}
+                                  </Text>
+                                </BlockStack>
+                              </Box>
+
+                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                <BlockStack gap="050">
+                                  <Text variant="bodyXs" tone="subdued" as="p">
+                                    Margin Difference
+                                  </Text>
+                                  <Text
+                                    variant="bodyMd"
+                                    fontWeight="bold"
+                                    tone={calcComparisonLeakage.marginDiff >= 0 ? "success" : "critical"}
+                                    as="p"
+                                  >
+                                    {calcComparisonLeakage.marginDiff >= 0
+                                      ? `+${calcComparisonLeakage.marginDiff.toFixed(1)}%`
+                                      : `${calcComparisonLeakage.marginDiff.toFixed(1)}%`}
+                                  </Text>
+                                </BlockStack>
+                              </Box>
+                            </InlineGrid>
+
+                            <Box background="bg-surface-secondary" padding="250" borderRadius="200">
+                              <BlockStack gap="100">
+                                <InlineStack align="space-between">
+                                  <Text variant="bodyXs" tone="subdued">Discount Leakage Diff / unit</Text>
+                                  <Text variant="bodyXs" fontWeight="semibold" tone={calcComparisonLeakage.discountDiff <= 0 ? "success" : "critical"}>
+                                    {calcComparisonLeakage.discountDiff <= 0
+                                      ? `-$${Math.abs(calcComparisonLeakage.discountDiff).toFixed(2)}`
+                                      : `+$${calcComparisonLeakage.discountDiff.toFixed(2)}`}
+                                  </Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text variant="bodyXs" tone="subdued">Transaction Fee Diff / unit</Text>
+                                  <Text variant="bodyXs" fontWeight="semibold" tone={calcComparisonLeakage.feeDiff <= 0 ? "success" : "critical"}>
+                                    {calcComparisonLeakage.feeDiff <= 0
+                                      ? `-$${Math.abs(calcComparisonLeakage.feeDiff).toFixed(2)}`
+                                      : `+$${calcComparisonLeakage.feeDiff.toFixed(2)}`}
+                                  </Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text variant="bodyXs" tone="subdued">Customer Return Cost Diff / unit</Text>
+                                  <Text variant="bodyXs" fontWeight="semibold" tone={calcComparisonLeakage.returnDiff <= 0 ? "success" : "critical"}>
+                                    {calcComparisonLeakage.returnDiff <= 0
+                                      ? `-$${Math.abs(calcComparisonLeakage.returnDiff).toFixed(2)}`
+                                      : `+$${calcComparisonLeakage.returnDiff.toFixed(2)}`}
+                                  </Text>
+                                </InlineStack>
+                                <Divider />
+                                <InlineStack align="space-between">
+                                  <Text variant="bodyXs" fontWeight="semibold">Monthly Leakage Difference</Text>
+                                  <Text variant="bodyXs" fontWeight="bold" tone={calcComparisonLeakage.monthlyLeakDiff <= 0 ? "success" : "critical"}>
+                                    {calcComparisonLeakage.monthlyLeakDiff <= 0
+                                      ? `-$${Math.abs(calcComparisonLeakage.monthlyLeakDiff).toLocaleString()} / mo`
+                                      : `+$${calcComparisonLeakage.monthlyLeakDiff.toLocaleString()} / mo`}
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </Box>
+
+                            <Box background="bg-surface-magic-subdued" padding="250" borderRadius="200">
+                              <BlockStack gap="050">
+                                <Text variant="bodyXs" fontWeight="bold" tone="magic" as="p">
+                                  AI Leakage Verdict
+                                </Text>
+                                <Text variant="bodyXs" as="p">
+                                  {calcComparisonLeakage.verdict}
+                                </Text>
+                              </BlockStack>
+                            </Box>
+                          </BlockStack>
+                        </Card>
+                      </InlineGrid>
                     </BlockStack>
-                  </Box>
-                )}
-                <ListPagination
-                  page={analyzedPage}
-                  totalPages={analyzedTotalPages}
-                  totalItems={analyzedTotalItems}
-                  onPageChange={setAnalyzedPage}
-                />
-              </Card>
+                  </Card>
+
+                  {/* Comparison Store Leakage Matrix */}
+                  <Card padding="0">
+                    <Box padding="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <BlockStack gap="050">
+                          <Text variant="headingSm" as="h3">
+                            Comparison Store Leakage Matrix
+                          </Text>
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            Side-by-side leakage comparison across all paired Merchant &amp; Competitor products ({comparisonLeakageRows.length} pairs).
+                          </Text>
+                        </BlockStack>
+                      </InlineStack>
+                    </Box>
+                    {comparisonLeakageRows.length === 0 ? (
+                      <Box padding="600">
+                        <Text tone="subdued" alignment="center" as="p">
+                          {!searchValue.trim() && selectedSeverity === "ALL"
+                            ? "No competitor profiles found. Add competitor products in AI Profit Calculator or Hidden Cost Detector to compare store leakage."
+                            : "No comparison pairs match the current filters."}
+                        </Text>
+                      </Box>
+                    ) : mdUp ? (
+                      <IndexTable
+                        resourceName={{ singular: "comparison pair", plural: "comparison pairs" }}
+                        itemCount={paginatedComparisonRows.length}
+                        headings={[
+                          { title: "Your Store Product" },
+                          { title: "Competitor Target" },
+                          { title: "Your Leakage / Unit" },
+                          { title: "Competitor Leakage / Unit" },
+                          { title: "Leakage Diff" },
+                          { title: "Net Margin Comparison" },
+                          { title: "Actions" },
+                        ]}
+                        selectable={false}
+                      >
+                        {paginatedComparisonRows.map((row, idx) => (
+                          <IndexTable.Row id={`cmp-leak-${row.rowKey}-${idx}`} key={`cmp-leak-${row.rowKey}-${idx}`} position={idx}>
+                            <IndexTable.Cell>
+                              <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                <Thumbnail
+                                  size="small"
+                                  source={row.merchant?.imageUrl || ProductIcon}
+                                  alt={row.merchant?.title || "Merchant Product"}
+                                />
+                                <BlockStack gap="050">
+                                  <InlineStack gap="150" blockAlign="center" wrap>
+                                    <Text variant="bodySm" fontWeight="semibold" as="span">
+                                      {row.merchant?.title || "N/A"}
+                                    </Text>
+                                    {row.merchant?.variantTitle && row.merchant.variantTitle !== "Default Title" && (
+                                      <Badge tone="attention" size="small">
+                                        {row.merchant.variantTitle}
+                                      </Badge>
+                                    )}
+                                  </InlineStack>
+                                  <Text variant="bodyXs" tone="subdued" as="span">
+                                    SKU: {row.merchant?.sku || "N/A"} · ${Number(row.merchant?.salePrice || 0).toFixed(2)}
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                <Thumbnail
+                                  size="small"
+                                  source={row.competitor?.imageUrl || ProductIcon}
+                                  alt={row.competitor?.title || "Competitor Product"}
+                                />
+                                <BlockStack gap="050">
+                                  <Badge tone="magic">{row.competitor?.storeName || "Competitor"}</Badge>
+                                  <Text variant="bodySm" fontWeight="medium" as="span">
+                                    {row.competitor?.title || "N/A"}
+                                  </Text>
+                                  <Text variant="bodyXs" tone="subdued" as="span">
+                                    Price: ${Number(row.competitor?.salePrice || 0).toFixed(2)}
+                                  </Text>
+                                </BlockStack>
+                              </InlineStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text variant="bodySm" fontWeight="semibold" tone="critical" as="span">
+                                  -${Number(row.merchant?.combinedPatternLeak || 0).toFixed(2)}
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued" as="span">
+                                  ${Number(row.merchant?.monthlyTotalLeak || 0).toLocaleString()}/mo
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text variant="bodySm" fontWeight="semibold" tone="critical" as="span">
+                                  -${Number(row.competitor?.combinedPatternLeak || 0).toFixed(2)}
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued" as="span">
+                                  ${Number(row.competitor?.monthlyTotalLeak || 0).toLocaleString()}/mo
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text
+                                  variant="bodySm"
+                                  fontWeight="bold"
+                                  tone={row.unitLeakDiff <= 0 ? "success" : "critical"}
+                                  as="span"
+                                >
+                                  {row.unitLeakDiff <= 0
+                                    ? `-$${Math.abs(row.unitLeakDiff).toFixed(2)}/unit`
+                                    : `+$${row.unitLeakDiff.toFixed(2)}/unit`}
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued" as="span">
+                                  {row.monthlyLeakDiff <= 0
+                                    ? `-$${Math.abs(row.monthlyLeakDiff).toLocaleString()}/mo`
+                                    : `+$${row.monthlyLeakDiff.toLocaleString()}/mo`}
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <BlockStack gap="050">
+                                <Text variant="bodySm" fontWeight="semibold" as="span">
+                                  {Number(row.merchant?.netMarginPercent || 0).toFixed(1)}% vs {Number(row.competitor?.netMarginPercent || 0).toFixed(1)}%
+                                </Text>
+                                <Text
+                                  variant="bodyXs"
+                                  tone={row.profitDiff >= 0 ? "success" : "critical"}
+                                  as="span"
+                                >
+                                  Edge: {row.profitDiff >= 0 ? `+$${row.profitDiff.toFixed(2)}` : `-$${Math.abs(row.profitDiff).toFixed(2)}`}
+                                </Text>
+                              </BlockStack>
+                            </IndexTable.Cell>
+                            <IndexTable.Cell>
+                              <Button
+                                size="slim"
+                                variant="secondary"
+                                onClick={() => {
+                                  if (row.merchant?.itemKey) setComparisonMerchantKey(row.merchant.itemKey);
+                                  if (row.competitor?.itemKey) setComparisonCompetitorKey(row.competitor.itemKey);
+                                  if (typeof window !== "undefined") {
+                                    window.scrollTo({ top: 350, behavior: "smooth" });
+                                  }
+                                }}
+                              >
+                                Compare
+                              </Button>
+                            </IndexTable.Cell>
+                          </IndexTable.Row>
+                        ))}
+                      </IndexTable>
+                    ) : (
+                      <Box padding="400">
+                        <BlockStack gap="300">
+                          {paginatedComparisonRows.map((row, idx) => (
+                            <Box
+                              key={`cmp-mob-${row.rowKey}-${idx}`}
+                              padding="300"
+                              background="bg-surface-secondary"
+                              borderRadius="200"
+                            >
+                              <BlockStack gap="200">
+                                <InlineStack align="space-between" blockAlign="center" wrap>
+                                  <Text variant="bodySm" fontWeight="bold">
+                                    {row.merchant?.title || "N/A"} vs {row.competitor?.title || "N/A"}
+                                  </Text>
+                                  <Badge tone={row.unitLeakDiff <= 0 ? "success" : "critical"}>
+                                    {row.unitLeakDiff <= 0
+                                      ? `-$${Math.abs(row.unitLeakDiff).toFixed(2)}/unit`
+                                      : `+$${row.unitLeakDiff.toFixed(2)}/unit`}
+                                  </Badge>
+                                </InlineStack>
+                                <Text variant="bodyXs" tone="subdued">
+                                  Your Leak: -${Number(row.merchant?.combinedPatternLeak || 0).toFixed(2)}/unit · Competitor Leak: -${Number(row.competitor?.combinedPatternLeak || 0).toFixed(2)}/unit
+                                </Text>
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <Text variant="bodyXs">
+                                    Margin: {Number(row.merchant?.netMarginPercent || 0).toFixed(1)}% vs {Number(row.competitor?.netMarginPercent || 0).toFixed(1)}%
+                                  </Text>
+                                  <Button
+                                    size="slim"
+                                    onClick={() => {
+                                      if (row.merchant?.itemKey) setComparisonMerchantKey(row.merchant.itemKey);
+                                      if (row.competitor?.itemKey) setComparisonCompetitorKey(row.competitor.itemKey);
+                                    }}
+                                  >
+                                    Compare
+                                  </Button>
+                                </InlineStack>
+                              </BlockStack>
+                            </Box>
+                          ))}
+                        </BlockStack>
+                      </Box>
+                    )}
+                    <ListPagination
+                      page={comparisonPage}
+                      totalPages={comparisonTotalPages}
+                      totalItems={comparisonTotalItems}
+                      onPageChange={setComparisonPage}
+                    />
+                  </Card>
+                </BlockStack>
+              ) : (
+                /* Polaris IndexTable for Leakage Analysis (Tab 0 & Tab 1) */
+                <Card padding="0">
+                  {analyzedProducts.length === 0 ? (
+                    <Box padding="600">
+                      <Text tone="subdued" alignment="center" as="p">
+                        {selectedTab === 1 && !searchValue.trim() && selectedSeverity === "ALL"
+                          ? "No competitor profiles found. Add competitor products in AI Profit Calculator or Hidden Cost Detector to analyze competitor store leakage."
+                          : "No products match the current filters."}
+                      </Text>
+                    </Box>
+                  ) : mdUp ? (
+                    <IndexTable
+                      resourceName={{ singular: "product", plural: "products" }}
+                      itemCount={paginatedAnalyzedProducts.length}
+                      headings={[
+                        { title: "Product" },
+                        { title: "Base Profit" },
+                        { title: "Discount (%)" },
+                        { title: "Transaction Fee" },
+                        { title: "Customer Return Cost" },
+                        { title: "Monthly Leakage" },
+                        { title: "Final Margin" },
+                        { title: "Status" },
+                        { title: "Actions" },
+                      ]}
+                      selectable={false}
+                    >
+                      {rowMarkup}
+                    </IndexTable>
+                  ) : (
+                    <Box padding="400">
+                      <BlockStack gap="300">
+                        {mobileCardMarkup}
+                      </BlockStack>
+                    </Box>
+                  )}
+                  <ListPagination
+                    page={analyzedPage}
+                    totalPages={analyzedTotalPages}
+                    totalItems={analyzedTotalItems}
+                    onPageChange={setAnalyzedPage}
+                  />
+                </Card>
+              )}
 
             </BlockStack>
 
@@ -1773,198 +3072,198 @@ export default function ProfitLeakageDetectorPage() {
               >
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="400">
-                    <Banner
-                      title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
-                      tone={activeModalProduct.severityTone}
-                    >
-                      <p>{activeModalProduct.recommendedFix}</p>
-                    </Banner>
+                    <BlockStack gap="400">
+                      <Banner
+                        title={`Primary Profit Culprit: ${activeModalProduct.primaryLeak}`}
+                        tone={activeModalProduct.severityTone}
+                      >
+                        <p>{activeModalProduct.recommendedFix}</p>
+                      </Banner>
 
-                    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
-                      <BlockStack gap="200">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <Text variant="headingSm" as="h4">Saved Profit History</Text>
-                          <Badge tone={activeModalProduct.profitTrend.snapshots.length > 1 ? "info" : "attention"}>
-                            {activeModalProduct.profitTrend.snapshots.length > 1
-                              ? `${activeModalProduct.profitTrend.snapshots.length} snapshots`
-                              : "History building"}
-                          </Badge>
-                        </InlineStack>
-                        <Text variant="bodyXs" tone="subdued" as="p">
-                          Margin snapshots are recorded when product costs are saved. They show saved estimate changes,
-                          not actual order-by-order performance.
-                        </Text>
-                        {activeModalProduct.profitTrend.snapshots.length > 0 ? (
-                          activeModalProduct.profitTrend.snapshots.map((snapshot, index) => (
-                            <InlineStack key={`${snapshot.savedAt || "snapshot"}-${index}`} align="space-between" blockAlign="center">
-                              <Text variant="bodySm" as="span">
-                                {snapshot.savedAt && !Number.isNaN(Date.parse(snapshot.savedAt))
-                                  ? new Date(snapshot.savedAt).toLocaleDateString()
-                                  : "Saved snapshot"}
-                              </Text>
-                              <BlockStack gap="050" align="end">
+                      <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+                        <BlockStack gap="200">
+                          <InlineStack align="space-between" blockAlign="center">
+                            <Text variant="headingSm" as="h4">Saved Profit History</Text>
+                            <Badge tone={activeModalProduct.profitTrend.snapshots.length > 1 ? "info" : "attention"}>
+                              {activeModalProduct.profitTrend.snapshots.length > 1
+                                ? `${activeModalProduct.profitTrend.snapshots.length} snapshots`
+                                : "History building"}
+                            </Badge>
+                          </InlineStack>
+                          <Text variant="bodyXs" tone="subdued" as="p">
+                            Margin snapshots are recorded when product costs are saved. They show saved estimate changes,
+                            not actual order-by-order performance.
+                          </Text>
+                          {activeModalProduct.profitTrend.snapshots.length > 0 ? (
+                            activeModalProduct.profitTrend.snapshots.map((snapshot, index) => (
+                              <InlineStack key={`${snapshot.savedAt || "snapshot"}-${index}`} align="space-between" blockAlign="center">
                                 <Text variant="bodySm" as="span">
-                                  {Number(snapshot.netMarginPercent || 0).toFixed(1)}% margin · ${Number(snapshot.netProfit || 0).toFixed(2)} / unit
+                                  {snapshot.savedAt && !Number.isNaN(Date.parse(snapshot.savedAt))
+                                    ? new Date(snapshot.savedAt).toLocaleDateString()
+                                    : "Saved snapshot"}
                                 </Text>
-                                {snapshot.discountPerUnit !== undefined &&
-                                  snapshot.gatewayFee !== undefined &&
-                                  snapshot.amortizedReturnLoss !== undefined && (
-                                    <Text variant="bodyXs" tone="subdued" as="span">
-                                      Discounts ${Number(snapshot.discountPerUnit).toFixed(2)} · Fees ${Number(snapshot.gatewayFee).toFixed(2)} · Returns ${Number(snapshot.amortizedReturnLoss).toFixed(2)} / unit
-                                    </Text>
-                                  )}
+                                <BlockStack gap="050" align="end">
+                                  <Text variant="bodySm" as="span">
+                                    {Number(snapshot.netMarginPercent || 0).toFixed(1)}% margin · ${Number(snapshot.netProfit || 0).toFixed(2)} / unit
+                                  </Text>
+                                  {snapshot.discountPerUnit !== undefined &&
+                                    snapshot.gatewayFee !== undefined &&
+                                    snapshot.amortizedReturnLoss !== undefined && (
+                                      <Text variant="bodyXs" tone="subdued" as="span">
+                                        Discounts ${Number(snapshot.discountPerUnit).toFixed(2)} · Fees ${Number(snapshot.gatewayFee).toFixed(2)} · Returns ${Number(snapshot.amortizedReturnLoss).toFixed(2)} / unit
+                                      </Text>
+                                    )}
+                                </BlockStack>
+                              </InlineStack>
+                            ))
+                          ) : (
+                            <Text variant="bodySm" tone="subdued" as="p">
+                              No saved profit history yet. Save this product&apos;s cost profile to start tracking changes.
+                            </Text>
+                          )}
+                        </BlockStack>
+                      </Box>
+
+                      <InlineGrid columns={2} gap="300">
+                        <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued">Retail Selling Price</Text>
+                          <Text variant="headingMd">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                        </Box>
+                        <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="subdued">COGS + Freight</Text>
+                          <Text variant="headingMd">${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}</Text>
+                        </Box>
+                        <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="caution">Discount Per Unit</Text>
+                          <Text variant="headingMd" tone="caution">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
+                        </Box>
+                        <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
+                          <Text variant="bodyXs" tone="critical">Return Loss Per Unit</Text>
+                          <Text variant="headingMd" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
+                        </Box>
+                      </InlineGrid>
+
+                      {/* Sequential Profit Leakage Waterfall Breakdown */}
+                      <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
+                        <BlockStack gap="150">
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold">Sequential Profit Leakage Waterfall:</Text>
+                            <Badge tone="info">Per Unit Breakdown</Badge>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">Selling Price</Text>
+                            <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.salePrice.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">
+                              &nbsp;&nbsp;less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
+                            </Text>
+                            <Text variant="bodyXs" tone="critical">-${activeModalProduct.baseCosts.toFixed(2)}</Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
+                            <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.profitAfterBaseCosts.toFixed(2)}</Text>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="caution">
+                              &nbsp;&nbsp;less: Discounting ({activeModalProduct.discountPercent}% of ${activeModalProduct.salePrice.toFixed(2)})
+                            </Text>
+                            <Text variant="bodyXs" tone="caution">
+                              -${activeModalProduct.discountPerUnit.toFixed(2)} → ${activeModalProduct.profitAfterDiscount.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: Transaction Fee</Text>
+                            <Text variant="bodyXs" tone="critical">
+                              -${activeModalProduct.gatewayFee.toFixed(2)} → ${activeModalProduct.profitAfterTransactionFee.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <InlineStack align="space-between">
+                            <Text variant="bodyXs" tone="critical">&nbsp;&nbsp;less: Customer Return Cost</Text>
+                            <Text variant="bodyXs" tone="critical">
+                              -${activeModalProduct.returnLoss.toFixed(2)} → ${activeModalProduct.netProfit.toFixed(2)}
+                            </Text>
+                          </InlineStack>
+                          <Divider />
+                          <InlineStack align="space-between">
+                            <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
+                              Final Profit &amp; Margin
+                            </Text>
+                            <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
+                              ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
+                            </Text>
+                          </InlineStack>
+                        </BlockStack>
+                      </Box>
+
+                      <Divider />
+
+                      <Text variant="headingSm" as="h4">
+                        Simulate Margin Recovery
+                      </Text>
+                      <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                        <PercentageField
+                          label="Simulated Discount (%)"
+                          min={0}
+                          max={100}
+                          value={plugSimulationDiscount}
+                          onChange={setPlugSimulationDiscount}
+                          helpText="Discount % deducted from profit after base & hidden costs."
+                        />
+                        <DollarField
+                          label="Simulated Transaction Fee ($)"
+                          step="0.1"
+                          value={plugSimulationGatewayFee}
+                          onChange={setPlugSimulationGatewayFee}
+                          helpText="Transaction fee deducted after discount."
+                        />
+                        <DollarField
+                          label="Simulated Customer Return Cost ($)"
+                          step="0.25"
+                          value={plugSimulationReturnCost}
+                          onChange={setPlugSimulationReturnCost}
+                          helpText="Customer return cost deducted after transaction fee."
+                        />
+                      </InlineGrid>
+
+                      {(() => {
+                        const simWaterfall = computeLeakageWaterfall({
+                          salePrice: activeModalProduct.salePrice,
+                          baseCosts: activeModalProduct.baseCosts,
+                          discountPercent: parseFloat(plugSimulationDiscount) || 0,
+                          transactionFee: parseFloat(plugSimulationGatewayFee) || 0,
+                          customerReturnCost: parseFloat(plugSimulationReturnCost) || 0,
+                        });
+                        const simNetProfit = simWaterfall.finalNetProfit;
+                        const simMargin = simWaterfall.netMarginPercent;
+                        const recoveredPerMonth = (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
+
+                        return (
+                          <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <BlockStack gap="050">
+                                <Text variant="bodyMd" fontWeight="semibold" tone="success">
+                                  Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued">
+                                  Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
+                                </Text>
+                              </BlockStack>
+                              <BlockStack gap="050" align="end">
+                                <Text variant="headingSm" tone="success">
+                                  +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
+                                </Text>
+                                <Text variant="bodyXs" tone="subdued">
+                                  Recovered Profit
+                                </Text>
                               </BlockStack>
                             </InlineStack>
-                          ))
-                        ) : (
-                          <Text variant="bodySm" tone="subdued" as="p">
-                            No saved profit history yet. Save this product&apos;s cost profile to start tracking changes.
-                          </Text>
-                        )}
-                      </BlockStack>
-                    </Box>
-
-                    <InlineGrid columns={2} gap="300">
-                      <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued">Retail Selling Price</Text>
-                        <Text variant="headingMd">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                      </Box>
-                      <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="subdued">COGS + Freight</Text>
-                        <Text variant="headingMd">${(activeModalProduct.cogs + activeModalProduct.shippingCost).toFixed(2)}</Text>
-                      </Box>
-                      <Box background="bg-surface-warning-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="caution">Discount Per Unit</Text>
-                        <Text variant="headingMd" tone="caution">-${activeModalProduct.discountPerUnit.toFixed(2)}</Text>
-                      </Box>
-                      <Box background="bg-surface-critical-subdued" padding="300" borderRadius="200">
-                        <Text variant="bodyXs" tone="critical">Return Loss Per Unit</Text>
-                        <Text variant="headingMd" tone="critical">-${activeModalProduct.returnLoss.toFixed(2)}</Text>
-                      </Box>
-                    </InlineGrid>
-
-                    {/* Sequential Profit Leakage Waterfall Breakdown */}
-                    <Box background="bg-surface-magic-subdued" padding="300" borderRadius="200">
-                      <BlockStack gap="150">
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold">Sequential Profit Leakage Waterfall:</Text>
-                          <Badge tone="info">Per Unit Breakdown</Badge>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">Selling Price</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.salePrice.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">
-                            &nbsp;&nbsp;less: Base &amp; Hidden Costs (AI Profit Calculator + Hidden Cost Detector)
-                          </Text>
-                          <Text variant="bodyXs" tone="critical">-${activeModalProduct.baseCosts.toFixed(2)}</Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" fontWeight="semibold">Profit After Base &amp; Hidden Costs</Text>
-                          <Text variant="bodyXs" fontWeight="semibold">${activeModalProduct.profitAfterBaseCosts.toFixed(2)}</Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="caution">
-                            &nbsp;&nbsp;less: Discounting ({activeModalProduct.discountPercent}% of ${activeModalProduct.salePrice.toFixed(2)})
-                          </Text>
-                          <Text variant="bodyXs" tone="caution">
-                            -${activeModalProduct.discountPerUnit.toFixed(2)} → ${activeModalProduct.profitAfterDiscount.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="subdued">&nbsp;&nbsp;less: Transaction Fee</Text>
-                          <Text variant="bodyXs" tone="critical">
-                            -${activeModalProduct.gatewayFee.toFixed(2)} → ${activeModalProduct.profitAfterTransactionFee.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <InlineStack align="space-between">
-                          <Text variant="bodyXs" tone="critical">&nbsp;&nbsp;less: Customer Return Cost</Text>
-                          <Text variant="bodyXs" tone="critical">
-                            -${activeModalProduct.returnLoss.toFixed(2)} → ${activeModalProduct.netProfit.toFixed(2)}
-                          </Text>
-                        </InlineStack>
-                        <Divider />
-                        <InlineStack align="space-between">
-                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
-                            Final Profit &amp; Margin
-                          </Text>
-                          <Text variant="bodySm" fontWeight="bold" tone={activeModalProduct.netProfit > 0 ? "success" : "critical"}>
-                            ${activeModalProduct.netProfit.toFixed(2)} ({activeModalProduct.netMarginPercent}%)
-                          </Text>
-                        </InlineStack>
-                      </BlockStack>
-                    </Box>
-
-                    <Divider />
-
-                    <Text variant="headingSm" as="h4">
-                      Simulate Margin Recovery
-                    </Text>
-                    <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                      <PercentageField
-                        label="Simulated Discount (%)"
-                        min={0}
-                        max={100}
-                        value={plugSimulationDiscount}
-                        onChange={setPlugSimulationDiscount}
-                        helpText="Discount % deducted from profit after base & hidden costs."
-                      />
-                      <DollarField
-                        label="Simulated Transaction Fee ($)"
-                        step="0.1"
-                        value={plugSimulationGatewayFee}
-                        onChange={setPlugSimulationGatewayFee}
-                        helpText="Transaction fee deducted after discount."
-                      />
-                      <DollarField
-                        label="Simulated Customer Return Cost ($)"
-                        step="0.25"
-                        value={plugSimulationReturnCost}
-                        onChange={setPlugSimulationReturnCost}
-                        helpText="Customer return cost deducted after transaction fee."
-                      />
-                    </InlineGrid>
-
-                    {(() => {
-                      const simWaterfall = computeLeakageWaterfall({
-                        salePrice: activeModalProduct.salePrice,
-                        baseCosts: activeModalProduct.baseCosts,
-                        discountPercent: parseFloat(plugSimulationDiscount) || 0,
-                        transactionFee: parseFloat(plugSimulationGatewayFee) || 0,
-                        customerReturnCost: parseFloat(plugSimulationReturnCost) || 0,
-                      });
-                      const simNetProfit = simWaterfall.finalNetProfit;
-                      const simMargin = simWaterfall.netMarginPercent;
-                      const recoveredPerMonth = (simNetProfit - activeModalProduct.netProfit) * activeModalProduct.monthlyVolume;
-
-                      return (
-                        <Box background="bg-surface-success-subdued" padding="400" borderRadius="200">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <BlockStack gap="050">
-                              <Text variant="bodyMd" fontWeight="semibold" tone="success">
-                                Simulated Margin: {simMargin.toFixed(1)}% (${simNetProfit.toFixed(2)}/unit)
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued">
-                                Original: {activeModalProduct.netMarginPercent}% (${activeModalProduct.netProfit.toFixed(2)}/unit)
-                              </Text>
-                            </BlockStack>
-                            <BlockStack gap="050" align="end">
-                              <Text variant="headingSm" tone="success">
-                                +${Math.max(0, Math.round(recoveredPerMonth)).toLocaleString()}/mo
-                              </Text>
-                              <Text variant="bodyXs" tone="subdued">
-                                Recovered Profit
-                              </Text>
-                            </BlockStack>
-                          </InlineStack>
-                        </Box>
-                      );
-                    })()}
-                  </BlockStack>
+                          </Box>
+                        );
+                      })()}
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               </Modal>

@@ -807,47 +807,47 @@ export default function AutomatedProfitReports({ onNavigate }) {
             >
               <Modal.Section>
                 <Box paddingInline={{ xs: "300", sm: "0" }}>
-                <BlockStack gap="300">
-                  <TextField
-                    label="Filter products"
-                    labelHidden
-                    placeholder="Filter by product title, SKU, or supplier vendor..."
-                    value={selectedProductSearch}
-                    onChange={setSelectedProductSearch}
-                    prefix={<Icon source={SearchIcon} />}
-                    clearButton
-                    onClearButtonClick={() => setSelectedProductSearch("")}
-                    autoComplete="off"
-                  />
-                  <Scrollable shadow>
-                    <DataTable
-                      columnContentTypes={[
-                        "text",
-                        "numeric",
-                        "numeric",
-                        "numeric",
-                        "numeric",
-                        "numeric",
-                        "numeric",
-                        "numeric",
-                      ]}
-                      headings={[
-                        "Product SKU & Title",
-                        "Units",
-                        "Net Sales",
-                        "COGS",
-                        "Ship + Gate",
-                        "Ad CAC",
-                        "Net Profit",
-                        "Margin %",
-                      ]}
-                      rows={modalBreakdownRows}
+                  <BlockStack gap="300">
+                    <TextField
+                      label="Filter products"
+                      labelHidden
+                      placeholder="Filter by product title, SKU, or supplier vendor..."
+                      value={selectedProductSearch}
+                      onChange={setSelectedProductSearch}
+                      prefix={<Icon source={SearchIcon} />}
+                      clearButton
+                      onClearButtonClick={() => setSelectedProductSearch("")}
+                      autoComplete="off"
                     />
-                  </Scrollable>
-                  <Text as="p" variant="bodySm" tone="subdued">
-                    Displaying {filteredBreakdown.length} active SKUs reconciled in {cadence} statement.
-                  </Text>
-                </BlockStack>
+                    <Scrollable shadow>
+                      <DataTable
+                        columnContentTypes={[
+                          "text",
+                          "numeric",
+                          "numeric",
+                          "numeric",
+                          "numeric",
+                          "numeric",
+                          "numeric",
+                          "numeric",
+                        ]}
+                        headings={[
+                          "Product SKU & Title",
+                          "Units",
+                          "Net Sales",
+                          "COGS",
+                          "Ship + Gate",
+                          "Ad CAC",
+                          "Net Profit",
+                          "Margin %",
+                        ]}
+                        rows={modalBreakdownRows}
+                      />
+                    </Scrollable>
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      Displaying {filteredBreakdown.length} active SKUs reconciled in {cadence} statement.
+                    </Text>
+                  </BlockStack>
                 </Box>
               </Modal.Section>
             </Modal>

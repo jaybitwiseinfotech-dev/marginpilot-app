@@ -466,68 +466,68 @@ export default function ProductProfitabilityRanking() {
               {activeModalProduct && (
                 <Modal.Section>
                   <Box paddingInline={{ xs: "300", sm: "0" }}>
-                  <BlockStack gap="200">
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd">Sale Price:</Text>
-                      <Text as="span" variant="bodyMd" fontWeight="bold">
-                        ${activeModalProduct.salePrice.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Product Cost (COGS):</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.cogs.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Shipping:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.shippingCost.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Packaging &amp; Handling Labor:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.pkgLabor.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Payment Fees:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.gatewayFee.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Ad Spend:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.adSpendPerUnit.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Discounts:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.discountPerUnit.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="bodyMd" tone="critical">- Amortized Returns:</Text>
-                      <Text as="span" variant="bodyMd" tone="critical">
-                        -${activeModalProduct.returnLoss.toFixed(2)}
-                      </Text>
-                    </InlineStack>
-                    <Divider />
-                    <InlineStack align="space-between">
-                      <Text as="span" variant="headingSm">Net Profit:</Text>
-                      <Text
-                        as="span"
-                        variant="headingSm"
-                        tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
-                      >
-                        ${activeModalProduct.netProfit.toFixed(2)} (
-                        {activeModalProduct.netMarginPercent.toFixed(1)}%)
-                      </Text>
-                    </InlineStack>
-                  </BlockStack>
+                    <BlockStack gap="200">
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd">Sale Price:</Text>
+                        <Text as="span" variant="bodyMd" fontWeight="bold">
+                          ${activeModalProduct.salePrice.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Product Cost (COGS):</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.cogs.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Shipping:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.shippingCost.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Packaging &amp; Handling Labor:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.pkgLabor.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Payment Fees:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.gatewayFee.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Ad Spend:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.adSpendPerUnit.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Discounts:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.discountPerUnit.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="bodyMd" tone="critical">- Amortized Returns:</Text>
+                        <Text as="span" variant="bodyMd" tone="critical">
+                          -${activeModalProduct.returnLoss.toFixed(2)}
+                        </Text>
+                      </InlineStack>
+                      <Divider />
+                      <InlineStack align="space-between">
+                        <Text as="span" variant="headingSm">Net Profit:</Text>
+                        <Text
+                          as="span"
+                          variant="headingSm"
+                          tone={activeModalProduct.netProfit <= 0 ? "critical" : "success"}
+                        >
+                          ${activeModalProduct.netProfit.toFixed(2)} (
+                          {activeModalProduct.netMarginPercent.toFixed(1)}%)
+                        </Text>
+                      </InlineStack>
+                    </BlockStack>
                   </Box>
                 </Modal.Section>
               )}

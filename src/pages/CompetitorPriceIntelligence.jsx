@@ -1158,76 +1158,76 @@ export default function CompetitorPriceIntelligence({ onNavigate }) {
         >
           <Modal.Section>
             <Box paddingInline={{ xs: "300", sm: "0" }}>
-            <BlockStack gap="400">
-              <Text as="p" variant="bodySm" tone="subdued">
-                Configure competitor economics fields matching your store loaded cost structure to model head-to-head unit profitability and price gaps accurately.
-              </Text>
+              <BlockStack gap="400">
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Configure competitor economics fields matching your store loaded cost structure to model head-to-head unit profitability and price gaps accurately.
+                </Text>
 
-              <TextField
-                label="Competitor Store Name"
-                value={editForm.storeName}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, storeName: value }))}
-                placeholder="e.g. Amazon, Rival Boutique, Walmart"
-                autoComplete="off"
-              />
+                <TextField
+                  label="Competitor Store Name"
+                  value={editForm.storeName}
+                  onChange={(value) => setEditForm((prev) => ({ ...prev, storeName: value }))}
+                  placeholder="e.g. Amazon, Rival Boutique, Walmart"
+                  autoComplete="off"
+                />
 
-              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                <DollarField
-                  label="Competitor Selling Price ($)"
-                  step="0.01"
-                  value={editForm.salePrice}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, salePrice: value }))}
-                  autoComplete="off"
-                />
-                <DollarField
-                  label="Product Cost (COGS) ($)"
-                  step="0.01"
-                  value={editForm.cogs}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, cogs: value }))}
-                  autoComplete="off"
-                />
-                <DollarField
-                  label="Packaging & Handling Labor ($)"
-                  step="0.01"
-                  value={editForm.pkgLabor}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, pkgLabor: value }))}
-                  helpText="Standard: $3.00 ($1.80 materials + $1.20 labor)"
-                  autoComplete="off"
-                />
-                <DollarField
-                  label="Carrier Shipping Gap ($)"
-                  step="0.01"
-                  value={editForm.shippingCost}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, shippingCost: value }))}
-                  helpText="Standard carrier deficit: $2.50"
-                  autoComplete="off"
-                />
-                <DollarField
-                  label="Payment Gateway Fee ($)"
-                  step="0.01"
-                  value={editForm.gatewayFee}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, gatewayFee: value }))}
-                  helpText="Leave blank for auto 2.9% + $0.30"
-                  autoComplete="off"
-                />
-                <DollarField
-                  label="Ad Spend CAC ($)"
-                  step="0.01"
-                  value={editForm.adSpendPerUnit}
-                  onChange={(value) => setEditForm((prev) => ({ ...prev, adSpendPerUnit: value }))}
-                  autoComplete="off"
-                />
-              </InlineGrid>
+                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                  <DollarField
+                    label="Competitor Selling Price ($)"
+                    step="0.01"
+                    value={editForm.salePrice}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, salePrice: value }))}
+                    autoComplete="off"
+                  />
+                  <DollarField
+                    label="Product Cost (COGS) ($)"
+                    step="0.01"
+                    value={editForm.cogs}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, cogs: value }))}
+                    autoComplete="off"
+                  />
+                  <DollarField
+                    label="Packaging & Handling Labor ($)"
+                    step="0.01"
+                    value={editForm.pkgLabor}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, pkgLabor: value }))}
+                    helpText="Standard: $3.00 ($1.80 materials + $1.20 labor)"
+                    autoComplete="off"
+                  />
+                  <DollarField
+                    label="Carrier Shipping Gap ($)"
+                    step="0.01"
+                    value={editForm.shippingCost}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, shippingCost: value }))}
+                    helpText="Standard carrier deficit: $2.50"
+                    autoComplete="off"
+                  />
+                  <DollarField
+                    label="Payment Gateway Fee ($)"
+                    step="0.01"
+                    value={editForm.gatewayFee}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, gatewayFee: value }))}
+                    helpText="Leave blank for auto 2.9% + $0.30"
+                    autoComplete="off"
+                  />
+                  <DollarField
+                    label="Ad Spend CAC ($)"
+                    step="0.01"
+                    value={editForm.adSpendPerUnit}
+                    onChange={(value) => setEditForm((prev) => ({ ...prev, adSpendPerUnit: value }))}
+                    autoComplete="off"
+                  />
+                </InlineGrid>
 
-              <DollarField
-                label="Amortized Return Loss ($)"
-                step="0.01"
-                value={editForm.returnLoss}
-                onChange={(value) => setEditForm((prev) => ({ ...prev, returnLoss: value }))}
-                helpText="Standard 6% return rate model (~$0.90)"
-                autoComplete="off"
-              />
-            </BlockStack>
+                <DollarField
+                  label="Amortized Return Loss ($)"
+                  step="0.01"
+                  value={editForm.returnLoss}
+                  onChange={(value) => setEditForm((prev) => ({ ...prev, returnLoss: value }))}
+                  helpText="Standard 6% return rate model (~$0.90)"
+                  autoComplete="off"
+                />
+              </BlockStack>
             </Box>
           </Modal.Section>
         </Modal>
