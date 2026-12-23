@@ -1,6 +1,8 @@
 const Order = require("../models/Order");
 const ProductCostProfile = require("../models/ProductCostProfile");
 const HiddenCostSettings = require("../models/HiddenCostSettings");
+const ProfitLeakageSettings = require("../models/ProfitLeakageSettings");
+const { resolveProfitLeakageDeductions } = require("./profitLeakageHelper");
 
 function round2(v) {
   return Number((Number(v) || 0).toFixed(2));
@@ -90,9 +92,9 @@ function lookupCostData(productId, variantId, profileMap, overrideMap, hiddenSet
   const savedAmortized = Number(profile?.amortizedReturnLoss);
   const unitReturnLoss =
     profile?.amortizedReturnLoss !== undefined &&
-    profile?.amortizedReturnLoss !== null &&
-    Number.isFinite(savedAmortized) &&
-    savedAmortized > 0
+      profile?.amortizedReturnLoss !== null &&
+      Number.isFinite(savedAmortized) &&
+      savedAmortized > 0
       ? round2(savedAmortized)
       : round2(returnRate * returnCostPerUnit);
 
@@ -125,7 +127,13 @@ function lookupCostData(productId, variantId, profileMap, overrideMap, hiddenSet
  * Compute all line-item and order-level costs and profits using the latest
  * ProductCostProfile (matching Interactive Unit Profit Simulator).
  */
-function computeOrderFinancials(orderLike, profileMap, overrideMap, hiddenSettings) {
+function computeOrderFinancials(
+  orderLike,
+  profileMap,
+  overrideMap,
+  hiddenSettings,
+  profitLeakageSettings = null
+) {
   const isCancelled = Boolean(orderLike.isCancelled);
   const financialStatus = String(orderLike.financialStatus || "paid").toLowerCase();
   const isPaidOrPartial =
@@ -175,32 +183,46 @@ function computeOrderFinancials(orderLike, profileMap, overrideMap, hiddenSettin
     const actualUnitSellingPrice =
       quantity > 0 ? round2(lineNetBeforeRefund / quantity) : round2(unitPrice);
 
+    const leakage =
+      netQuantity > 0
+        ? resolveProfitLeakageDeductions(
+            { productId: li.productId, variantId: li.variantId },
+            actualUnitSellingPrice,
+            profitLeakageSettings,
+            "merchant"
+          )
+        : { discountAmount: 0, gatewayFee: 0, returnLoss: 0 };
+
     const lineCogs = round2(cost.unitCogs * netQuantity);
     const lineShip = round2(cost.unitShippingCost * netQuantity);
     const linePack = round2(cost.unitPackagingCost * netQuantity);
     const lineHandle = round2(cost.unitHandlingCost * netQuantity);
     const lineCarrierDeficit = round2(cost.unitCarrierDeficit * netQuantity);
     const lineAds = round2(cost.unitAdSpend * netQuantity);
-    const lineReturnLoss = round2(cost.unitReturnLoss * netQuantity);
-    const lineSimDiscount =
-      lineDiscount === 0 && cost.unitDiscount > 0
-        ? round2(cost.unitDiscount * netQuantity)
-        : 0;
+    const lineReturnLoss = round2((cost.unitReturnLoss + leakage.returnLoss) * netQuantity);
+    const lineSimDiscount = round2(
+      (lineDiscount === 0 && cost.unitDiscount > 0 ? cost.unitDiscount * netQuantity : 0) +
+        leakage.discountAmount * netQuantity
+    );
     const lineGatewayFee =
       isPaidOrPartial && lineNetSales > 0 && netQuantity > 0
-        ? round2(lineNetSales * cost.gatewayRate + cost.gatewayFixed * netQuantity)
+        ? round2(
+            lineNetSales * cost.gatewayRate +
+              cost.gatewayFixed * netQuantity +
+              leakage.gatewayFee * netQuantity
+          )
         : 0;
 
     const lineTotalCost = round2(
       lineCogs +
-        lineShip +
-        linePack +
-        lineHandle +
-        lineCarrierDeficit +
-        lineAds +
-        lineGatewayFee +
-        lineReturnLoss +
-        lineSimDiscount
+      lineShip +
+      linePack +
+      lineHandle +
+      lineCarrierDeficit +
+      lineAds +
+      lineGatewayFee +
+      lineReturnLoss +
+      lineSimDiscount
     );
     const lineNetProfit = round2(lineNetSales - lineTotalCost);
     const lineMarginPercent =
@@ -499,19 +521,27 @@ async function computeAndUpsertOrder(shop, rawOrder, source = "sync", context = 
     throw new Error("shopifyOrderId is required");
   }
 
-  let profiles, hiddenSettings;
+  let profiles, hiddenSettings, profitLeakageSettings;
   if (context) {
     profiles = context.profiles;
     hiddenSettings = context.hiddenSettings;
+    profitLeakageSettings = context.profitLeakageSettings || null;
   } else {
-    [profiles, hiddenSettings] = await Promise.all([
+    [profiles, hiddenSettings, profitLeakageSettings] = await Promise.all([
       ProductCostProfile.find({ shop: cleanShop }).lean(),
       HiddenCostSettings.findOne({ shop: cleanShop }).lean(),
+      ProfitLeakageSettings.findOne({ shop: cleanShop }).lean(),
     ]);
   }
 
   const { profileMap, overrideMap } = buildProfileMaps(profiles, hiddenSettings);
-  const computed = computeOrderFinancials(normalized, profileMap, overrideMap, hiddenSettings);
+  const computed = computeOrderFinancials(
+    normalized,
+    profileMap,
+    overrideMap,
+    hiddenSettings,
+    profitLeakageSettings
+  );
 
   const doc = await Order.findOneAndUpdate(
     { shop: cleanShop, shopifyOrderId: normalized.shopifyOrderId },
@@ -548,17 +578,24 @@ async function recalculateOrdersForShop(shop) {
   const cleanShop = String(shop || "").trim();
   if (!cleanShop) return { updatedCount: 0 };
 
-  const [orders, profiles, hiddenSettings] = await Promise.all([
+  const [orders, profiles, hiddenSettings, profitLeakageSettings] = await Promise.all([
     Order.find({ shop: cleanShop }).lean(),
     ProductCostProfile.find({ shop: cleanShop }).lean(),
     HiddenCostSettings.findOne({ shop: cleanShop }).lean(),
+    ProfitLeakageSettings.findOne({ shop: cleanShop }).lean(),
   ]);
 
   if (!orders.length) return { updatedCount: 0 };
 
   const { profileMap, overrideMap } = buildProfileMaps(profiles, hiddenSettings);
   const bulkOps = orders.map((ord) => {
-    const computed = computeOrderFinancials(ord, profileMap, overrideMap, hiddenSettings);
+    const computed = computeOrderFinancials(
+      ord,
+      profileMap,
+      overrideMap,
+      hiddenSettings,
+      profitLeakageSettings
+    );
     return {
       updateOne: {
         filter: { _id: ord._id },
@@ -581,12 +618,13 @@ async function syncOrdersBatch(shop, orders = [], source = "sync") {
     return { syncedCount: 0, orders: [] };
   }
 
-  const [profiles, hiddenSettings] = await Promise.all([
+  const [profiles, hiddenSettings, profitLeakageSettings] = await Promise.all([
     ProductCostProfile.find({ shop: cleanShop }).lean(),
     HiddenCostSettings.findOne({ shop: cleanShop }).lean(),
+    ProfitLeakageSettings.findOne({ shop: cleanShop }).lean(),
   ]);
 
-  const context = { profiles, hiddenSettings };
+  const context = { profiles, hiddenSettings, profitLeakageSettings };
   const results = [];
   for (const rawOrder of orders) {
     const saved = await computeAndUpsertOrder(cleanShop, rawOrder, source, context);
@@ -855,16 +893,17 @@ async function getRealTimeProfitSummary(shop, options = {}) {
     if (end) query.processedAt.$lte = end;
   }
 
-  const [rawOrders, profiles, hiddenSettings] = await Promise.all([
+  const [rawOrders, profiles, hiddenSettings, profitLeakageSettings] = await Promise.all([
     Order.find(query).sort({ processedAt: -1 }).lean(),
     ProductCostProfile.find({ shop: cleanShop }).lean(),
     HiddenCostSettings.findOne({ shop: cleanShop }).lean(),
+    ProfitLeakageSettings.findOne({ shop: cleanShop }).lean(),
   ]);
 
   const { profileMap, overrideMap } = buildProfileMaps(profiles, hiddenSettings);
   const orders = rawOrders.map((ord) => ({
     ...ord,
-    ...computeOrderFinancials(ord, profileMap, overrideMap, hiddenSettings),
+    ...computeOrderFinancials(ord, profileMap, overrideMap, hiddenSettings, profitLeakageSettings),
   }));
 
   let orderCount = 0;

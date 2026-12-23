@@ -1,4 +1,4 @@
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 
 /**
  * Logs a manual page sync event to the MarginPilot backend activity feed.
@@ -13,7 +13,7 @@ export async function handlePageSyncAction({
   route,
 }) {
   try {
-    await fetch(`${BACKEND_URL}/api/dashboard/activity`, {
+    await backendFetch(`${BACKEND_URL}/api/dashboard/activity`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

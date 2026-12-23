@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useState } from "react";
-import { TextField } from "@shopify/polaris";
+import { Box, TextField } from "@shopify/polaris";
 
 const PERCENT_INPUT_REGEX = /^\d*(\.\d*)?$/;
 
@@ -40,12 +40,13 @@ export default function PercentageRateField({ value, onChange, step: _step = 0.1
       onChange("");
       return;
     }
-    if (!PERCENT_INPUT_REGEX.test(val)) return;
-    const num = Number(val);
+    const normalized = val.replace(/^0+(?=\d)/, "");
+    if (!PERCENT_INPUT_REGEX.test(normalized)) return;
+    const num = Number(normalized);
     if (Number.isNaN(num)) return;
     if (min !== undefined && num < min) return;
     if (max !== undefined && num > max) return;
-    setDisplayValue(val);
+    setDisplayValue(normalized);
     onChange(String(Number((num / 100).toFixed(6))));
   };
 
@@ -61,8 +62,7 @@ export default function PercentageRateField({ value, onChange, step: _step = 0.1
   };
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div onKeyDown={handleKeyDown}>
+    <Box onKeyDown={handleKeyDown}>
       <TextField
         type="text"
         inputMode="decimal"
@@ -72,6 +72,6 @@ export default function PercentageRateField({ value, onChange, step: _step = 0.1
         value={displayValue}
         onChange={handleChange}
       />
-    </div>
+    </Box>
   );
 }

@@ -8,14 +8,19 @@ function calculateProfit(params = {}) {
   const salePrice = Math.max(0, safeNumber(params.salePrice, 0));
   const cogs = Math.max(0, safeNumber(params.cogs, 0));
   const shippingCost = Math.max(0, safeNumber(params.shippingCost, 0));
-  const paymentGatewayRate = safeNumber(params.paymentGatewayRate ?? 0.029, 0.029);
-  const paymentGatewayFixed = safeNumber(params.paymentGatewayFixed ?? 0.30, 0.30);
+  const paymentGatewayRate = Math.max(0, safeNumber(params.paymentGatewayRate ?? 0.029, 0.029));
+  const paymentGatewayFixed = Math.max(0, safeNumber(params.paymentGatewayFixed ?? 0.30, 0.30));
   const adSpendPerUnit = Math.max(0, safeNumber(params.adSpendPerUnit, 0));
   const discountPerUnit = Math.max(0, safeNumber(params.discountPerUnit, 0));
   const returnRate = Math.max(0, safeNumber(params.returnRate ?? 0.05, 0.05));
 
-  const returnCostPerUnit = params.returnCostPerUnit !== undefined && params.returnCostPerUnit !== null
-    ? Math.max(0, parseFloat(params.returnCostPerUnit))
+  const hasExplicitReturnCost =
+    params.returnCostPerUnit !== undefined &&
+    params.returnCostPerUnit !== null &&
+    params.returnCostPerUnit !== "" &&
+    Number.isFinite(Number(params.returnCostPerUnit));
+  const returnCostPerUnit = hasExplicitReturnCost
+    ? Math.max(0, Number(params.returnCostPerUnit))
     : (shippingCost * 1.5 + cogs * 0.2);
 
   // 1. Payment Gateway Fee

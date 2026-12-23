@@ -6,7 +6,7 @@ import { RefreshIcon } from "@shopify/polaris-icons";
 /**
  * Provides working Sync Store and Refresh Page actions for Polaris <Page> secondaryActions.
  * - Sync Store: posts `intent=log_sync` to the route action and revalidates loader data.
- * - Refresh: reloads the current page without logging a sync event.
+ * - Refresh: performs a full browser reload of the current page (preserving Shopify embedded context).
  */
 export function usePageSyncAndRefresh({
   syncLabel = "Sync Store",
@@ -22,8 +22,10 @@ export function usePageSyncAndRefresh({
   const hasStartedRef = useRef(false);
   const [activeMode, setActiveMode] = useState(null);
 
-  const isBusy = fetcher.state !== "idle" || revalidator.state === "loading";
   const isSyncing = activeMode === "sync";
+  const isRefreshing = activeMode === "refresh";
+  const isBusy =
+    fetcher.state !== "idle" || revalidator.state === "loading" || isRefreshing;
 
   useEffect(() => {
     if (!activeModeRef.current) return;
@@ -84,12 +86,42 @@ export function usePageSyncAndRefresh({
     fetcher.submit({ intent: "log_sync" }, { method: "post" });
   };
 
-  const handleRefresh = () => {
-    if (isBusy || isSyncing) return;
+  const handleRefresh = async () => {
+    if (isBusy || isSyncing || isRefreshing) return;
+    activeModeRef.current = "refresh";
+    hasStartedRef.current = false;
+    setActiveMode("refresh");
+
     if (typeof onRefresh === "function") {
       onRefresh();
     }
-    window.location.reload();
+
+    try {
+      const url = new URL(window.location.href);
+      const shop = shopify?.config?.shop;
+      const host = shopify?.config?.host;
+
+      if (shop && !url.searchParams.get("shop")) {
+        url.searchParams.set("shop", shop);
+      }
+      if (host && !url.searchParams.get("host")) {
+        url.searchParams.set("host", host);
+      }
+      if ((shop || host) && !url.searchParams.get("embedded")) {
+        url.searchParams.set("embedded", "1");
+      }
+
+      if (typeof shopify?.idToken === "function") {
+        const token = await shopify.idToken();
+        if (token) {
+          url.searchParams.set("id_token", token);
+        }
+      }
+
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
   };
 
   const syncAction = {
@@ -101,14 +133,16 @@ export function usePageSyncAndRefresh({
   };
 
   const refreshAction = {
-    content: refreshLabel,
+    content: isRefreshing ? "Refreshing..." : refreshLabel,
     icon: RefreshIcon,
-    disabled: isBusy || isSyncing,
+    loading: isRefreshing,
+    disabled: isBusy && !isRefreshing,
     onAction: handleRefresh,
   };
 
   return {
     isSyncing,
+    isRefreshing,
     handleSync,
     handleRefresh,
     syncAction,

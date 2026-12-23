@@ -1,8 +1,22 @@
 import prisma from "../db.server";
 import { unauthenticated } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
+import { graphqlWithRetry } from "./shopifyGraphql.server";
 
 const syncingShops = new Set();
+const processingCampaigns = new Set();
+const MAX_PRODUCT_CONCURRENCY = 5;
+const MAX_SHOP_CONCURRENCY = 5;
+
+async function runWithConcurrency(items, limit, worker) {
+  const results = [];
+  for (let i = 0; i < items.length; i += limit) {
+    const batch = items.slice(i, i + limit);
+    const batchResults = await Promise.all(batch.map(worker));
+    results.push(...batchResults);
+  }
+  return results;
+}
 
 function toProductGid(id) {
   const s = String(id || "").trim();
@@ -48,7 +62,8 @@ export async function snapshotVariantsForProducts(
   }
 
   for (const [productGid, allowedVariantIds] of requestedByProduct.entries()) {
-    const res = await admin.graphql(
+    const json = await graphqlWithRetry(
+      admin,
       `#graphql
       query GetProductVariantsForSale($id: ID!) {
         product(id: $id) {
@@ -64,7 +79,6 @@ export async function snapshotVariantsForProducts(
       }`,
       { variables: { id: productGid } }
     );
-    const json = await res.json();
     const nodes = json?.data?.product?.variants?.nodes || [];
 
     for (const v of nodes) {
@@ -96,7 +110,8 @@ export async function snapshotVariantsForProducts(
 async function bulkUpdateVariants(admin, productId, variantsPayload) {
   if (!productId || !variantsPayload.length) return false;
 
-  const res = await admin.graphql(
+  const json = await graphqlWithRetry(
+    admin,
     `#graphql
     mutation SaleCampaignVariantsBulkUpdate($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
       productVariantsBulkUpdate(productId: $productId, variants: $variants) {
@@ -118,8 +133,6 @@ async function bulkUpdateVariants(admin, productId, variantsPayload) {
       },
     }
   );
-
-  const json = await res.json();
   const userErrors = json?.data?.productVariantsBulkUpdate?.userErrors || [];
   if (userErrors.length > 0) {
     console.error(
@@ -145,44 +158,47 @@ export async function applyCampaignPricesToStore(admin, campaign) {
   const grouped = groupSnapshotsByProduct(campaign?.variantSnapshots);
   if (grouped.size === 0) return false;
 
-  let allOk = true;
-  for (const [productId, snaps] of grouped.entries()) {
-    const variants = snaps.map((s) => ({
-      id: s.variantId,
-      price: String(s.salePrice),
-      compareAtPrice: String(s.originalPrice),
-    }));
-    const ok = await bulkUpdateVariants(admin, productId, variants);
-    if (!ok) allOk = false;
-  }
-  return allOk;
+  const results = await runWithConcurrency(
+    Array.from(grouped.entries()),
+    MAX_PRODUCT_CONCURRENCY,
+    ([productId, snaps]) => {
+      const variants = snaps.map((s) => ({
+        id: s.variantId,
+        price: String(s.salePrice),
+        compareAtPrice: String(s.originalPrice),
+      }));
+      return bulkUpdateVariants(admin, productId, variants);
+    }
+  );
+  return results.every(Boolean);
 }
 
 export async function restoreCampaignPricesInStore(admin, campaign) {
   const grouped = groupSnapshotsByProduct(campaign?.variantSnapshots);
   if (grouped.size === 0) return false;
 
-  let allOk = true;
-  for (const [productId, snaps] of grouped.entries()) {
-    const variants = snaps.map((s) => ({
-      id: s.variantId,
-      price: String(s.originalPrice),
-      compareAtPrice:
-        s.originalCompareAtPrice !== null &&
-        s.originalCompareAtPrice !== undefined &&
-        s.originalCompareAtPrice !== ""
-          ? String(s.originalCompareAtPrice)
-          : null,
-    }));
-    const ok = await bulkUpdateVariants(admin, productId, variants);
-    if (!ok) allOk = false;
-  }
-  return allOk;
+  const results = await runWithConcurrency(
+    Array.from(grouped.entries()),
+    MAX_PRODUCT_CONCURRENCY,
+    ([productId, snaps]) => {
+      const variants = snaps.map((s) => ({
+        id: s.variantId,
+        price: String(s.originalPrice),
+        compareAtPrice:
+          s.originalCompareAtPrice !== null &&
+            s.originalCompareAtPrice !== undefined &&
+            s.originalCompareAtPrice !== ""
+            ? String(s.originalCompareAtPrice)
+            : null,
+      }));
+      return bulkUpdateVariants(admin, productId, variants);
+    }
+  );
+  return results.every(Boolean);
 }
 
 async function patchCampaignPriceState(campaignId, updates) {
-  const res = await fetch(
-    `${BACKEND_URL}/api/sales-campaigns/${encodeURIComponent(campaignId)}/price-state`,
+  const res = await backendFetch(`${BACKEND_URL}/api/sales-campaigns/${encodeURIComponent(campaignId)}/price-state`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -214,6 +230,48 @@ export function clearCampaignTimers(campaignId) {
   }
 }
 
+async function executeCampaignApply(admin, camp) {
+  const lockKey = `${camp._id}:apply`;
+  const endsAt = new Date(camp.endsAt).getTime();
+  if (
+    processingCampaigns.has(lockKey) ||
+    camp.priceApplied ||
+    camp.priceRestored ||
+    (Number.isFinite(endsAt) && Date.now() >= endsAt)
+  ) {
+    return false;
+  }
+  processingCampaigns.add(lockKey);
+  try {
+    const applied = await applyCampaignPricesToStore(admin, camp);
+    if (applied) {
+      camp.priceApplied = true;
+      await patchCampaignPriceState(camp._id, { priceApplied: true });
+    }
+    return applied;
+  } finally {
+    processingCampaigns.delete(lockKey);
+  }
+}
+
+async function executeCampaignRestore(admin, camp) {
+  const lockKey = `${camp._id}:restore`;
+  if (processingCampaigns.has(lockKey) || camp.priceRestored) {
+    return false;
+  }
+  processingCampaigns.add(lockKey);
+  try {
+    const restored = await restoreCampaignPricesInStore(admin, camp);
+    if (restored) {
+      camp.priceRestored = true;
+      await patchCampaignPriceState(camp._id, { priceRestored: true });
+    }
+    return restored;
+  } finally {
+    processingCampaigns.delete(lockKey);
+  }
+}
+
 export function scheduleExactTimersForShop(shop, campaigns = []) {
   if (!shop || !Array.isArray(campaigns)) return;
   const timers = getExactTimersMap();
@@ -229,20 +287,20 @@ export function scheduleExactTimersForShop(shop, campaigns = []) {
     const endsAt = new Date(camp.endsAt).getTime();
     if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) continue;
 
-    // Schedule exact start timer
+    // Schedule exact start timer (fires directly without waiting for shop lock or full list fetch)
     const startKey = `${camp._id}:start`;
-    if (!camp.priceApplied && !camp.priceRestored && startsAt > now) {
-      const delay = startsAt - now;
+    if (!camp.priceApplied && !camp.priceRestored && endsAt > now) {
+      const delay = Math.max(0, startsAt - now);
       if (delay <= MAX_TIMEOUT_MS && !timers.has(startKey)) {
         const handle = setTimeout(async () => {
           timers.delete(startKey);
           try {
             const { admin } = await unauthenticated.admin(shop);
-            await syncScheduledSalePrices(admin, shop);
+            await executeCampaignApply(admin, camp);
           } catch (err) {
             console.error(`[SalePriceSync] Exact start timer failed for ${shop}:`, err?.message || err);
           }
-        }, delay + 50);
+        }, delay);
         timers.set(startKey, handle);
       }
     } else if (timers.has(startKey)) {
@@ -253,17 +311,17 @@ export function scheduleExactTimersForShop(shop, campaigns = []) {
     // Schedule exact end timer
     const endKey = `${camp._id}:end`;
     if (!camp.priceRestored && endsAt > now) {
-      const delay = endsAt - now;
+      const delay = Math.max(0, endsAt - now);
       if (delay <= MAX_TIMEOUT_MS && !timers.has(endKey)) {
         const handle = setTimeout(async () => {
           timers.delete(endKey);
           try {
             const { admin } = await unauthenticated.admin(shop);
-            await syncScheduledSalePrices(admin, shop);
+            await executeCampaignRestore(admin, camp);
           } catch (err) {
             console.error(`[SalePriceSync] Exact end timer failed for ${shop}:`, err?.message || err);
           }
-        }, delay + 50);
+        }, delay);
         timers.set(endKey, handle);
       }
     } else if (timers.has(endKey)) {
@@ -278,8 +336,7 @@ export async function syncScheduledSalePrices(admin, shop) {
   syncingShops.add(shop);
 
   try {
-    const res = await fetch(
-      `${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}`
+    const res = await backendFetch(`${BACKEND_URL}/api/sales-campaigns?shop=${encodeURIComponent(shop)}&syncOnly=1`
     );
     if (!res.ok) return;
     const data = await res.json();
@@ -300,19 +357,11 @@ export async function syncScheduledSalePrices(admin, shop) {
 
       // 1. Sale window is active and storefront prices not yet applied
       if (!camp.priceApplied && !camp.priceRestored && now >= startsAt && now < endsAt) {
-        const applied = await applyCampaignPricesToStore(admin, camp);
-        if (applied) {
-          camp.priceApplied = true;
-          await patchCampaignPriceState(camp._id, { priceApplied: true });
-        }
+        await executeCampaignApply(admin, camp);
       }
       // 2. Sale window has ended and storefront prices were not yet restored -> restore original prices
       else if (!camp.priceRestored && now >= endsAt) {
-        const restored = await restoreCampaignPricesInStore(admin, camp);
-        if (restored) {
-          camp.priceRestored = true;
-          await patchCampaignPriceState(camp._id, { priceRestored: true });
-        }
+        await executeCampaignRestore(admin, camp);
       }
     }
 
@@ -334,8 +383,8 @@ export function startSalePriceScheduler() {
         distinct: ["shop"],
         select: { shop: true },
       });
-      for (const { shop } of sessions) {
-        if (!shop) continue;
+      const shops = sessions.map((s) => s.shop).filter(Boolean);
+      await runWithConcurrency(shops, MAX_SHOP_CONCURRENCY, async (shop) => {
         try {
           const { admin } = await unauthenticated.admin(shop);
           await syncScheduledSalePrices(admin, shop);
@@ -345,7 +394,7 @@ export function startSalePriceScheduler() {
             shopErr?.message || shopErr
           );
         }
-      }
+      });
     } catch (err) {
       console.error("[SalePriceSync] Scheduler tick error:", err?.message || err);
     }

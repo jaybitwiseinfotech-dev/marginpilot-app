@@ -1,5 +1,6 @@
 const ProductCost = require("../models/ProductCostProfile");
 const CompetitorTracker = require("../models/CompetitorTracker");
+const ProfitLeakageSettings = require("../models/ProfitLeakageSettings");
 const {
   buildStoreAnalytics,
   buildCompetitorAnalytics,
@@ -26,11 +27,11 @@ function mergeProfileCompetitorsIntoTrackers(profiles = [], trackers = []) {
     const myPrice = Number(p.salePrice || 0);
     const totalCost = Number(
       p.totalDeductions ||
-        (Number(p.cogs || 0) +
-          Number(p.shippingCost || 0) +
-          Number(p.adSpendPerUnit || 0) +
-          Number(p.amortizedReturnLoss || p.returnLoss || 0) +
-          (myPrice > 0 ? myPrice * 0.029 + 0.3 : 0))
+      (Number(p.cogs || 0) +
+        Number(p.shippingCost || 0) +
+        Number(p.adSpendPerUnit || 0) +
+        Number(p.amortizedReturnLoss || p.returnLoss || 0) +
+        (myPrice > 0 ? myPrice * 0.029 + 0.3 : 0))
     );
     const myMarginPercent =
       p.netMarginPercent !== undefined
@@ -90,18 +91,20 @@ async function getAnalytics(req, res, next) {
 
     let dbProducts = [];
     let competitorTrackers = [];
+    let profitLeakageSettings = null;
 
     try {
-      [dbProducts, competitorTrackers] = await Promise.all([
+      [dbProducts, competitorTrackers, profitLeakageSettings] = await Promise.all([
         ProductCost.find({ shop }).lean(),
         CompetitorTracker.find({ shop }).lean(),
+        ProfitLeakageSettings.findOne({ shop }).lean(),
       ]);
     } catch (dbErr) {
       console.warn("[Analytics] MongoDB query skipped:", dbErr.message);
     }
 
     const mergedTrackers = mergeProfileCompetitorsIntoTrackers(dbProducts, competitorTrackers);
-    const analytics = buildStoreAnalytics(dbProducts, { range, vendor, tier });
+    const analytics = buildStoreAnalytics(dbProducts, { range, vendor, tier, profitLeakageSettings });
     const competitorAnalytics = buildCompetitorAnalytics(mergedTrackers);
 
     return res.json({

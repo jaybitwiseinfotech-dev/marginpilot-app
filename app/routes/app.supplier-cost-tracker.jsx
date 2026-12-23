@@ -21,6 +21,7 @@ import {
   Modal,
   Tabs,
   Checkbox,
+  Scrollable,
   useBreakpoints,
 } from "@shopify/polaris";
 import {
@@ -33,74 +34,36 @@ import {
   CheckIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { fetchAllShopifyProducts } from "../utils/shopifyCatalog.server";
+import { buildShopifyProductLookup, findShopifyMatch } from "../utils/shopifyProductMatch";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import DollarField from "../components/DollarField";
-import { calculateMerchantEconomics } from "../utils/merchantEconomics";
+import { calculateMerchantEconomics, calculateCompetitorEconomics } from "../utils/merchantEconomics";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements, applyProductLimit } from "../utils/planLimits";
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
   const shop = session.shop || "demo.myshopify.com";
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
 
   let shopifyCollections = [];
   let shopifyProducts = [];
 
-  // 1. Fetch live catalog via Shopify Admin GraphQL
+  // 1. Fetch live catalog via Shopify Admin GraphQL (paginated)
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query getCatalogForSupplierCosts {
-        collections(first: 50) {
-          nodes {
-            id
-            title
-            handle
-            productsCount {
-              count
-            }
-          }
-        }
-        products(first: 100) {
-          nodes {
-            id
-            title
-            handle
-            vendor
-            featuredImage {
-              url
-            }
-            collections(first: 10) {
-              nodes {
-                id
-                title
-              }
-            }
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                price
-                sku
-                image {
-                  url
-                }
-                inventoryItem {
-                  unitCost {
-                    amount
-                  }
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    shopifyCollections = json.data?.collections?.nodes || [];
-    shopifyProducts = json.data?.products?.nodes || [];
+    const catalogData = await fetchAllShopifyProducts(admin, {
+      includeCollections: true,
+      includeHandle: true,
+      includeVendor: true,
+      includeInventory: false,
+    });
+    shopifyCollections = catalogData.collections || [];
+    shopifyProducts = catalogData.products || [];
   } catch (err) {
     console.warn("[GraphQL] Could not query Shopify catalog for supplier costs:", err.message);
   }
@@ -108,7 +71,7 @@ export const loader = async ({ request }) => {
   // 2. Fetch stored product cost profiles & supplier histories from backend MongoDB
   let mongoProfiles = [];
   try {
-    const res = await fetch(`${BACKEND_URL}/api/profit/products?shop=${shop}`);
+    const res = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${shop}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
@@ -122,7 +85,7 @@ export const loader = async ({ request }) => {
   // 3. Fetch Hidden Cost Detector overrides so loaded cost matches Smart Pricing Advisor & Hidden Cost Detector
   let hiddenCostSummary = null;
   try {
-    const hcRes = await fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
+    const hcRes = await backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
     if (hcRes.ok) {
       const hcData = await hcRes.json();
       hiddenCostSummary = hcData.data || null;
@@ -137,6 +100,7 @@ export const loader = async ({ request }) => {
     shopifyProducts,
     mongoProfiles,
     hiddenCostSummary,
+    activePlanKey,
   };
 };
 
@@ -154,7 +118,7 @@ export const action = async ({ request }) => {
         return { success: false, error: "No products selected to update." };
       }
 
-      const res = await fetch(`${BACKEND_URL}/api/supplier-costs/apply-bulk`, {
+      const res = await backendFetch(`${BACKEND_URL}/api/supplier-costs/apply-bulk`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ shop, updates }),
@@ -164,7 +128,7 @@ export const action = async ({ request }) => {
         // Fallback if backend process has not restarted yet: use existing /api/profit/product-cost endpoint
         let existingProfiles = [];
         try {
-          const listRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+          const listRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
           if (listRes.ok) {
             const listData = await listRes.json();
             if (listData?.success && Array.isArray(listData.data)) {
@@ -181,7 +145,7 @@ export const action = async ({ request }) => {
             (p) => p.productId === item.productId && (p.variantId || "") === (item.variantId || "")
           ) || existingProfiles.find((p) => p.productId === item.productId);
 
-          const saveRes = await fetch(`${BACKEND_URL}/api/profit/product-cost?shop=${encodeURIComponent(shop)}`, {
+          const saveRes = await backendFetch(`${BACKEND_URL}/api/profit/product-cost?shop=${encodeURIComponent(shop)}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -261,7 +225,8 @@ export const action = async ({ request }) => {
 };
 
 export default function SupplierCostTrackerPage() {
-  const { shopifyProducts = [], mongoProfiles = [], hiddenCostSummary = null } = useLoaderData();
+  const { shopifyProducts = [], mongoProfiles = [], hiddenCostSummary = null, activePlanKey = "free" } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const navigate = useNavigate();
   const applyFetcher = useFetcher();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
@@ -307,6 +272,7 @@ export default function SupplierCostTrackerPage() {
   const [simulatedInflationPct, setSimulatedInflationPct] = useState("0");
   const [customInflationType, setCustomInflationType] = useState("percent"); // "percent" | "dollar"
   const [customInflationValue, setCustomInflationValue] = useState("0");
+  const [customInflationError, setCustomInflationError] = useState("");
   const [selectedInflationKeys, setSelectedInflationKeys] = useState([]);
   const [tableCheckedKeys, setTableCheckedKeys] = useState([]);
   const [productInflationOverrides, setProductInflationOverrides] = useState({});
@@ -389,7 +355,7 @@ export default function SupplierCostTrackerPage() {
     const compCount = competitorEntriesCount;
 
     return { merchantTabCount: merchCount, competitorTabCount: compCount };
-  }, [savedProfiles, competitorEntriesCount, shopifyProducts]);
+  }, [savedProfiles, competitorEntriesCount]);
 
   const tabs = [
     {
@@ -430,19 +396,18 @@ export default function SupplierCostTrackerPage() {
             sp.variantTitle || (rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "");
 
           return compsList.map((comp, cIdx) => {
-            const compId = comp.competitorId || `comp-${cIdx + 1}`;
-            const salePrice = Number(comp.salePrice ?? sp.salePrice ?? 50);
-            const currentCost = Number(comp.cogs ?? comp.competitorBenchmarkCost ?? sp.cogs ?? 15);
+            const compEco = calculateCompetitorEconomics(comp, sp, {
+              hiddenCostSummary,
+              compIdx: cIdx,
+            });
+            const compId = compEco.competitorId;
+            const salePrice = compEco.salePrice;
+            const currentCost = compEco.cogs;
             const previousCost = Number(comp.previousCost || (currentCost * 0.92).toFixed(2));
-            const shippingCost = Number(comp.shippingCost ?? sp.shippingCost ?? 6);
-            const adSpendPerUnit = Number(comp.adSpendPerUnit ?? sp.adSpendPerUnit ?? 10);
-            const returnLoss = Number(comp.returnLoss ?? sp.amortizedReturnLoss ?? 0.7);
-            const gwRate = Number(comp.paymentGatewayRate ?? 0.029);
-            const gwFixed = Number(comp.paymentGatewayFixed ?? 0.3);
-            const gatewayFee =
-              comp.gatewayFee !== undefined && !isNaN(Number(comp.gatewayFee))
-                ? Number(comp.gatewayFee)
-                : Number((salePrice > 0 ? salePrice * gwRate + gwFixed : 0).toFixed(2));
+            const shippingCost = compEco.shippingCost;
+            const adSpendPerUnit = compEco.adSpendPerUnit;
+            const returnLoss = compEco.returnLoss;
+            const gatewayFee = compEco.gatewayFee;
             const volume = Number(comp.monthlyVolume || comp.monthlyUnits || sp.monthlyVolume || Math.max(30, Math.round(150 - idx * 15)));
 
             return {
@@ -460,9 +425,11 @@ export default function SupplierCostTrackerPage() {
               salePrice,
               previousCost,
               currentCost,
+              pkgLabor: compEco.pkgLabor,
               shippingCost,
               gatewayFee,
               adSpendPerUnit,
+              discountPerUnit: compEco.discountPerUnit,
               returnLoss,
               monthlyVolume: volume,
               competitorBenchmarkCost: currentCost,
@@ -481,26 +448,33 @@ export default function SupplierCostTrackerPage() {
     let baseList = [];
 
     if (savedProfiles.length > 0) {
+      const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
       baseList = savedProfiles.map((sp, idx) => {
-        const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
-        const matchedVariant =
-          matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-          matchedShopify?.variants?.nodes?.[0];
+        const { product: matchedShopify, variant: matchedVariant, imageUrl: shopifyImg } =
+          findShopifyMatch(shopifyLookup, {
+            productId: sp.productId,
+            variantId: sp.variantId,
+            sku: sp.sku,
+            title: sp.title,
+          });
         const rawVariantTitle = matchedVariant?.title || "";
         const variantTitle =
           sp.variantTitle || (rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "");
 
         const savedSalePrice = Number(sp.salePrice);
         const liveVariantPrice = parseFloat(matchedVariant?.price);
-        const eco = calculateMerchantEconomics(sp, {
-          hiddenCostSummary,
-          liveSalePrice:
-            Number.isFinite(savedSalePrice) && savedSalePrice > 0
-              ? savedSalePrice
-              : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
-                ? liveVariantPrice
-                : null,
-        });
+        const eco = calculateMerchantEconomics(
+          { ...sp, variantId: sp.variantId || matchedVariant?.id || "" },
+          {
+            hiddenCostSummary,
+            liveSalePrice:
+              Number.isFinite(savedSalePrice) && savedSalePrice > 0
+                ? savedSalePrice
+                : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
+                  ? liveVariantPrice
+                  : null,
+          }
+        );
 
         const currentCost = eco.cogs;
         const previousCost = Number(sp.previousCost || (currentCost * 0.88));
@@ -516,7 +490,7 @@ export default function SupplierCostTrackerPage() {
           supplierName: sp.vendor || matchedShopify?.vendor || "Direct Factory",
           supplierLeadTimeDays: 14,
           minimumOrderQty: 50,
-          imageUrl: sp.imageUrl || matchedVariant?.image?.url || matchedShopify?.featuredImage?.url || "",
+          imageUrl: sp.imageUrl || shopifyImg || "",
           salePrice: eco.salePrice,
           previousCost,
           currentCost,
@@ -831,10 +805,10 @@ export default function SupplierCostTrackerPage() {
                       <Text
                         as="span"
                         variant="bodySm"
-                        tone={portfolioSummary.totalCogsDiff > 0 ? "critical" : "success"}
+                        tone={portfolioSummary.totalCogsDiff >= 0 ? "success" : "critical"}
                         fontWeight="semibold"
                       >
-                        {portfolioSummary.totalCogsDiff >= 0 ? `+$${portfolioSummary.totalCogsDiff.toLocaleString()}` : `-$${Math.abs(portfolioSummary.totalCogsDiff).toLocaleString()}`} ({portfolioSummary.overallCogsInflationPercent >= 0 ? `+${portfolioSummary.overallCogsInflationPercent}%` : `${portfolioSummary.overallCogsInflationPercent}%`})
+                        {portfolioSummary.totalCogsDiff >= 0 ? `+$${portfolioSummary.totalCogsDiff.toLocaleString()}` : `-$${Math.abs(portfolioSummary.totalCogsDiff).toLocaleString()}`} ({portfolioSummary.overallCogsInflationPercent >= 0 ? `+${Number(portfolioSummary.overallCogsInflationPercent || 0).toFixed(2)}%` : `${Number(portfolioSummary.overallCogsInflationPercent || 0).toFixed(2)}%`})
                       </Text>
                     </InlineStack>
                   </BlockStack>
@@ -859,7 +833,7 @@ export default function SupplierCostTrackerPage() {
                     <Text as="h3" variant="headingSm" tone="subdued">
                       Catalog Inflation Status
                     </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount > 0 ? "critical" : "success"}>
+                    <Text as="p" variant="headingLg" fontWeight="bold" tone={portfolioSummary.criticalCount > 0 ? "caution" : "success"}>
                       {portfolioSummary.criticalCount} Critical Hike{portfolioSummary.criticalCount === 1 ? "" : "s"}
                     </Text>
                     <Text as="span" variant="bodySm" tone="subdued">
@@ -895,6 +869,7 @@ export default function SupplierCostTrackerPage() {
                   const hasAnyProductOverride = Object.keys(productInflationOverrides).length > 0;
 
                   const handleSelectPreset = (pct) => {
+                    setCustomInflationError("");
                     if (isAllSelected) {
                       setCustomInflationValue("");
                       setCustomInflationType("percent");
@@ -920,7 +895,39 @@ export default function SupplierCostTrackerPage() {
                       const num = Number(val);
                       if (Number.isNaN(num) || num < 0) return;
                       if (currentType === "percent" && num > 100) return;
+
+                      const oldNum = parseFloat(currentCustom) || 0;
+                      const targetItems = isAllSelected
+                        ? analyzedCatalog
+                        : analyzedCatalog.filter((item) =>
+                          targetKeys.includes(item.variantId || item.productId)
+                        );
+
+                      const wouldCauseNegative = targetItems.some((item) => {
+                        const baseCogs = Number(item.currentCost || 0);
+                        const nextCogs =
+                          currentType === "dollar"
+                            ? Math.max(0, num)
+                            : Math.max(0, baseCogs * (1 + num / 100));
+                        const otherCosts =
+                          Number(item.pkgLabor ?? 0) +
+                          Number(item.shippingCost ?? 0) +
+                          Number(item.gatewayFee ?? 0) +
+                          Number(item.adSpendPerUnit ?? 0) +
+                          Number(item.discountPerUnit ?? 0) +
+                          Number(item.returnLoss ?? 0);
+                        const nextProfit = Number(item.salePrice || 0) - (nextCogs + otherCosts);
+                        return nextProfit < 0 && (item.currentNetProfit >= 0 || num > oldNum);
+                      });
+
+                      if (wouldCauseNegative) {
+                        setCustomInflationError(
+                          "Not a valid value: total costs exceed selling price and would cause negative profit."
+                        );
+                        return;
+                      }
                     }
+                    setCustomInflationError("");
                     if (isAllSelected) {
                       setCustomInflationValue(val);
                       setProductInflationOverrides({});
@@ -1087,35 +1094,79 @@ export default function SupplierCostTrackerPage() {
                         };
 
                         return (
-                          <InlineStack gap="200" blockAlign="center" wrap>
-                            <Text as="span" variant="bodySm" fontWeight="semibold">Apply Cost Hike To:</Text>
-                            <Button
-                              size="slim"
-                              variant={isAllSelected ? "primary" : "secondary"}
-                              onClick={() => {
-                                setSelectedInflationKeys([]);
-                                setTableCheckedKeys([]);
-                                setCatalogPage(1);
-                              }}
-                            >
-                              All Products ({uniqueProductButtons.length})
-                            </Button>
-                            {uniqueProductButtons.map((group) => {
-                              const isPicked = group.memberKeys.some((k) => selectedInflationKeys.includes(k));
-                              return (
+                          <BlockStack gap="200">
+                            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                              <InlineStack gap="200" blockAlign="center" wrap>
+                                <Text as="span" variant="bodySm" fontWeight="semibold">
+                                  Apply Cost Hike To:
+                                </Text>
+                                <Badge tone={isAllSelected ? "info" : "success"}>
+                                  {isAllSelected
+                                    ? `All Products (${uniqueProductButtons.length})`
+                                    : `${selectedInflationKeys.length} of ${uniqueProductButtons.length} Selected`}
+                                </Badge>
+                              </InlineStack>
+                              {!isAllSelected && (
                                 <Button
-                                  key={group.groupKey}
                                   size="slim"
-                                  variant={isPicked ? "primary" : "secondary"}
-                                  pressed={isPicked}
-                                  onClick={() => toggleInflationGroup(group.memberKeys)}
+                                  variant="plain"
+                                  onClick={() => {
+                                    setSelectedInflationKeys([]);
+                                    setTableCheckedKeys([]);
+                                    setCatalogPage(1);
+                                  }}
                                 >
-                                  {group.title}
-                                  {group.variantTitle ? ` (${group.variantTitle})` : ""}
+                                  Clear Selection
                                 </Button>
-                              );
-                            })}
-                          </InlineStack>
+                              )}
+                            </InlineStack>
+
+                            <Box
+                              padding="300"
+                              borderWidth="025"
+                              borderColor="border"
+                              borderRadius="200"
+                              background="bg-surface-secondary"
+                            >
+                              {uniqueProductButtons.length === 0 ? (
+                                <Text variant="bodySm" tone="subdued" as="p">
+                                  No {selectedTab === 1 ? "competitor benchmark" : "merchant store"} products available yet.
+                                </Text>
+                              ) : (
+                                <Scrollable shadow>
+                                  <InlineGrid columns={{ xs: 1, sm: 2, md: 3 }} gap="200">
+                                    <Button
+                                      fullWidth
+                                      size="slim"
+                                      variant={isAllSelected ? "primary" : "secondary"}
+                                      onClick={() => {
+                                        setSelectedInflationKeys([]);
+                                        setTableCheckedKeys([]);
+                                        setCatalogPage(1);
+                                      }}
+                                    >
+                                      {`All Products (${uniqueProductButtons.length})`}
+                                    </Button>
+                                    {applyProductLimit(uniqueProductButtons, planLimits.productLimit).map((group) => {
+                                      const isPicked = group.memberKeys.some((k) => selectedInflationKeys.includes(k));
+                                      const labelText = `${group.title}${group.variantTitle ? ` (${group.variantTitle})` : ""}`;
+                                      return (
+                                        <Button
+                                          key={group.groupKey}
+                                          fullWidth
+                                          size="slim"
+                                          variant={isPicked ? "primary" : "secondary"}
+                                          onClick={() => toggleInflationGroup(group.memberKeys)}
+                                        >
+                                          {labelText}
+                                        </Button>
+                                      );
+                                    })}
+                                  </InlineGrid>
+                                </Scrollable>
+                              )}
+                            </Box>
+                          </BlockStack>
                         );
                       })()}
 
@@ -1158,11 +1209,13 @@ export default function SupplierCostTrackerPage() {
                               step={currentType === "percent" ? "1" : "0.01"}
                               value={currentCustom}
                               onChange={handleCustomValChange}
+                              error={customInflationError}
                               prefix={currentType === "dollar" ? "$" : undefined}
                               suffix={currentType === "percent" ? "%" : undefined}
                               placeholder={currentType === "dollar" ? "Enter actual COGS" : "0"}
                               autoComplete="off"
                               clearButton
+                              disabled={planLimits.lockSupplierCustomHike}
                               onClearButtonClick={() => handleCustomValChange("")}
                             />
                           </Box>
@@ -1170,6 +1223,7 @@ export default function SupplierCostTrackerPage() {
                             <Select
                               label="Type"
                               labelHidden
+                              disabled={planLimits.lockSupplierCustomHike}
                               options={[
                                 { label: "% Increase", value: "percent" },
                                 { label: "$ Set Supplier COGS", value: "dollar" },
@@ -1366,11 +1420,18 @@ export default function SupplierCostTrackerPage() {
                                       <TextField
                                         label="Monthly Volume"
                                         labelHidden
-                                        type="number"
-                                        min={0}
-                                        step="1"
+                                        type="text"
+                                        inputMode="numeric"
                                         value={editingVolumeValue}
-                                        onChange={setEditingVolumeValue}
+                                        onChange={(val) => {
+                                          if (val === "") {
+                                            setEditingVolumeValue("");
+                                            return;
+                                          }
+                                          const normalized = val.replace(/^0+(?=\d)/, "");
+                                          if (!/^\d*$/.test(normalized)) return;
+                                          setEditingVolumeValue(normalized);
+                                        }}
                                         autoComplete="off"
                                       />
                                     </Box>
@@ -1666,11 +1727,18 @@ export default function SupplierCostTrackerPage() {
                                         <TextField
                                           label="Monthly Volume"
                                           labelHidden
-                                          type="number"
-                                          min={0}
-                                          step="1"
+                                          type="text"
+                                          inputMode="numeric"
                                           value={editingVolumeValue}
-                                          onChange={setEditingVolumeValue}
+                                          onChange={(val) => {
+                                            if (val === "") {
+                                              setEditingVolumeValue("");
+                                              return;
+                                            }
+                                            const normalized = val.replace(/^0+(?=\d)/, "");
+                                            if (!/^\d*$/.test(normalized)) return;
+                                            setEditingVolumeValue(normalized);
+                                          }}
                                           autoComplete="off"
                                         />
                                       </Box>

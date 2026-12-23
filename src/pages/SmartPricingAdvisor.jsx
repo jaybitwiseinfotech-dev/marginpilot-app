@@ -769,7 +769,7 @@ export default function SmartPricingAdvisor() {
             </Card>
 
             {/* Interactive Simulator */}
-            <div id="simulator-section">
+            <Box id="simulator-section">
               <Card>
                 <BlockStack gap="400">
                   <InlineStack align="space-between" blockAlign="center" wrap gap="300">
@@ -1232,7 +1232,7 @@ export default function SmartPricingAdvisor() {
                   )}
                 </BlockStack>
               </Card>
-            </div>
+            </Box>
 
             {/* Catalog Matrix */}
             <Card padding="0">
@@ -1400,7 +1400,7 @@ export default function SmartPricingAdvisor() {
                         </IndexTable.Cell>
 
                         <IndexTable.Cell>
-                          <div onClick={(e) => e.stopPropagation()}>
+                          <Box onClick={(e) => e.stopPropagation()}>
                             <InlineStack gap="200" wrap={false}>
                               <Button
                                 size="slim"
@@ -1421,7 +1421,7 @@ export default function SmartPricingAdvisor() {
                                 </Button>
                               )}
                             </InlineStack>
-                          </div>
+                          </Box>
                         </IndexTable.Cell>
                       </IndexTable.Row>
                     );

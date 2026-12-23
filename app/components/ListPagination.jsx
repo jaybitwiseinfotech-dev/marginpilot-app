@@ -2,14 +2,14 @@
 import { useEffect, useState } from "react";
 import { Box, InlineStack, Pagination, Text } from "@shopify/polaris";
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 6;
 
-export function usePagination(items = []) {
+export function usePagination(items = [], pageSize = PAGE_SIZE) {
   const [page, setPage] = useState(1);
   const totalItems = items.length;
-  const totalPages = Math.max(1, Math.ceil(totalItems / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const currentPage = Math.min(page, totalPages);
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const startIndex = (currentPage - 1) * pageSize;
 
   useEffect(() => {
     setPage(1);
@@ -20,15 +20,15 @@ export function usePagination(items = []) {
     setPage,
     totalPages,
     totalItems,
-    paginatedItems: items.slice(startIndex, startIndex + PAGE_SIZE),
+    paginatedItems: items.slice(startIndex, startIndex + pageSize),
   };
 }
 
-export default function ListPagination({ page, totalPages, totalItems, onPageChange }) {
+export default function ListPagination({ page, totalPages, totalItems, onPageChange, pageSize = PAGE_SIZE }) {
   if (totalPages <= 1) return null;
 
-  const firstItem = (page - 1) * PAGE_SIZE + 1;
-  const lastItem = Math.min(page * PAGE_SIZE, totalItems);
+  const firstItem = (page - 1) * pageSize + 1;
+  const lastItem = Math.min(page * pageSize, totalItems);
 
   return (
     <Box padding="300">

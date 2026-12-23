@@ -15,12 +15,12 @@ import {
   Icon,
   Modal,
   Tabs,
+  Pagination,
 } from "@shopify/polaris";
 import {
   StoreIcon,
   OrganizationIcon,
   AlertTriangleIcon,
-  LightbulbIcon,
   ExportIcon,
   AdjustIcon,
   ShieldCheckMarkIcon,
@@ -29,62 +29,44 @@ import {
   ChartVerticalIcon,
   PageIcon,
   StarIcon,
+  LockIcon,
 } from "@shopify/polaris-icons";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements } from "../utils/planLimits";
+import { PlanLockOverlay } from "../components/PlanLockOverlay";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { fetchAllShopifyProducts } from "../utils/shopifyCatalog.server";
+import {
+  getShopifyProductImageUrl,
+  buildShopifyProductLookup,
+  findShopifyMatch,
+} from "../utils/shopifyProductMatch";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
+import { resolveProfitLeakageDeductions, calculateCompetitorEconomics } from "../utils/merchantEconomics";
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
   const shop = session.shop || "demo.myshopify.com";
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
 
   let shopifyProducts = [];
 
-  // 1. Fetch live catalog via Shopify Admin GraphQL
+  // 1. Fetch live catalog via Shopify Admin GraphQL (paginated across all products)
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query getCatalogForProfitReports {
-        products(first: 50) {
-          nodes {
-            id
-            title
-            handle
-            vendor
-            featuredImage {
-              url
-            }
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                price
-                sku
-                inventoryQuantity
-                image {
-                  url
-                }
-                inventoryItem {
-                  unitCost {
-                    amount
-                  }
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    shopifyProducts = json.data?.products?.nodes || [];
+    shopifyProducts = await fetchAllShopifyProducts(admin, {
+      includeHandle: true,
+      includeVendor: true,
+    });
   } catch (err) {
     console.warn("[GraphQL] Could not query Shopify catalog for profit reports:", err.message);
   }
 
   // 2. Fetch stored product cost profiles & real storefront order profit summaries in parallel
   let mongoProfiles = [];
+  let profitLeakageSettings = null;
   const orderReports = {
     today: null,
     yesterday: null,
@@ -95,8 +77,7 @@ export const loader = async ({ request }) => {
 
   const fetchOrderSummary = async (period) => {
     try {
-      const res = await fetch(
-        `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${period}`
+      const res = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${period}`
       );
       if (!res.ok) return null;
       const json = await res.json();
@@ -109,8 +90,9 @@ export const loader = async ({ request }) => {
   };
 
   try {
-    const [profilesRes, todayRes, yesterdayRes, d7Res, d30Res, d90Res] = await Promise.all([
-      fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`),
+    const [profilesRes, hcRes, todayRes, yesterdayRes, d7Res, d30Res, d90Res] = await Promise.all([
+      backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`),
+      backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`),
       fetchOrderSummary("today"),
       fetchOrderSummary("yesterday"),
       fetchOrderSummary("7d"),
@@ -123,6 +105,10 @@ export const loader = async ({ request }) => {
       if (data && data.success && Array.isArray(data.data)) {
         mongoProfiles = data.data;
       }
+    }
+    if (hcRes.ok) {
+      const hcData = await hcRes.json();
+      profitLeakageSettings = hcData?.data?.profitLeakageSettings || null;
     }
     orderReports.today = todayRes;
     orderReports.yesterday = yesterdayRes;
@@ -137,7 +123,9 @@ export const loader = async ({ request }) => {
     shop,
     shopifyProducts,
     mongoProfiles,
+    profitLeakageSettings,
     orderReports,
+    activePlanKey,
   };
 };
 
@@ -161,7 +149,14 @@ export const action = async ({ request }) => {
 };
 
 export default function AutomatedProfitReportsPage() {
-  const { shopifyProducts = [], mongoProfiles = [], orderReports = {} } = useLoaderData();
+  const {
+    shopifyProducts = [],
+    mongoProfiles = [],
+    profitLeakageSettings = null,
+    orderReports = {},
+    activePlanKey = "free",
+  } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const navigate = useNavigate();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Profit reports synced & refreshed",
@@ -177,6 +172,9 @@ export default function AutomatedProfitReportsPage() {
 
   // Tab State: 0 = Store Performance Reports, 1 = Industry & Competitor Benchmark Reports
   const [selectedTab, setSelectedTab] = useState(0);
+  const ITEMS_PER_PAGE = 6;
+  const [topDriversPage, setTopDriversPage] = useState(1);
+  const [bleedersPage, setBleedersPage] = useState(1);
   const tabs = [
     {
       id: "store-reports-tab",
@@ -208,6 +206,8 @@ export default function AutomatedProfitReportsPage() {
   const [cadence, setCadence] = useState("weekly");
   const [activeModalStatement, setActiveModalStatement] = useState(false);
 
+  const shopifyLookup = useMemo(() => buildShopifyProductLookup(shopifyProducts), [shopifyProducts]);
+
   // Raw Products List
   const rawProducts = useMemo(() => {
     let list = [];
@@ -217,10 +217,13 @@ export default function AutomatedProfitReportsPage() {
 
     if (saved.length > 0) {
       list = saved.map((sp, idx) => {
-        const matched = shopifyProducts.find((p) => p.id === sp.productId);
-        const matchedVariant =
-          matched?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-          matched?.variants?.nodes?.[0];
+        const { product: matched, variant: matchedVariant, imageUrl: shopifyImg } =
+          findShopifyMatch(shopifyLookup, {
+            productId: sp.productId,
+            variantId: sp.variantId,
+            sku: sp.sku,
+            title: sp.title,
+          });
         const rawVariantTitle = matchedVariant?.title || "";
         const variantTitle =
           sp.variantTitle || (rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "");
@@ -237,7 +240,7 @@ export default function AutomatedProfitReportsPage() {
           title: sp.title || matched?.title || "Product",
           sku: sp.sku || matchedVariant?.sku || "N/A",
           vendor: sp.vendor || matched?.vendor || "Vendor",
-          imageUrl: sp.imageUrl || matchedVariant?.image?.url || matched?.featuredImage?.url || "",
+          imageUrl: sp.imageUrl || shopifyImg || "",
           salePrice: Number(sp.salePrice || 50),
           cogs: Number(sp.cogs || 16),
           shippingCost: Number(sp.shippingCost || 6.5),
@@ -261,7 +264,7 @@ export default function AutomatedProfitReportsPage() {
           title: p.title || "Product",
           sku: firstVariant?.sku || "N/A",
           vendor: p.vendor || "My Store",
-          imageUrl: firstVariant?.image?.url || p.featuredImage?.url || "",
+          imageUrl: getShopifyProductImageUrl(p, firstVariant),
           salePrice,
           cogs,
           shippingCost: 6.5,
@@ -274,7 +277,7 @@ export default function AutomatedProfitReportsPage() {
     }
 
     return list;
-  }, [mongoProfiles, shopifyProducts]);
+  }, [mongoProfiles, shopifyProducts, shopifyLookup]);
 
   // Compile Period Report Math (Real Storefront Orders for Store Tab; Benchmarks for Tab 2)
   const reportData = useMemo(() => {
@@ -393,7 +396,15 @@ export default function AutomatedProfitReportsPage() {
             variantTitle: rawVar && rawVar !== "Default Title" ? rawVar : "",
             sku: p.sku || "N/A",
             vendor: matchedRaw?.vendor || "My Store",
-            imageUrl: matchedRaw?.imageUrl || null,
+            imageUrl:
+              matchedRaw?.imageUrl ||
+              findShopifyMatch(shopifyLookup, {
+                productId: p.productId,
+                variantId: p.variantId,
+                sku: p.sku,
+                title: p.title,
+              }).imageUrl ||
+              null,
             unitsSold: pUnits,
             grossSales: Number(Number(p.grossSales || 0).toFixed(2)),
             discountsSurrendered: Number(Number(p.discounts || 0).toFixed(2)),
@@ -519,16 +530,23 @@ export default function AutomatedProfitReportsPage() {
         const unitsSold = Math.max(1, Math.round((monthlyVolume / 30) * multiplier));
         const discountRate = !p.isActualCompetitor ? 0.12 : 0.08;
         const grossSales = Number((salePrice * unitsSold).toFixed(2));
+        const leakage = !p.isActualCompetitor
+          ? resolveProfitLeakageDeductions(p, salePrice, profitLeakageSettings, "merchant")
+          : { hasOverride: false, discountAmount: 0, gatewayFee: 0, returnLoss: 0 };
         const discountsSurrendered = p.isActualCompetitor
           ? Number((Number(p.discountPerUnit || 0) * unitsSold).toFixed(2))
-          : Number((grossSales * discountRate).toFixed(2));
+          : leakage.hasOverride
+            ? Number((leakage.discountAmount * unitsSold).toFixed(2))
+            : Number((grossSales * discountRate).toFixed(2));
         const netSales = Number((grossSales - discountsSurrendered).toFixed(2));
 
         const totalProductCogs = Number((cogs * unitsSold).toFixed(2));
         const totalProductShipping = Number((shipping * unitsSold).toFixed(2));
-        const gatewayFee = Number(((netSales * 0.029) + (unitsSold * 0.30)).toFixed(2));
+        const gatewayFee = Number(
+          (netSales * 0.029 + unitsSold * 0.30 + leakage.gatewayFee * unitsSold).toFixed(2)
+        );
         const totalProductAdSpend = Number((adSpend * unitsSold).toFixed(2));
-        const totalProductReturnLoss = Number((returnLoss * unitsSold).toFixed(2));
+        const totalProductReturnLoss = Number(((returnLoss + leakage.returnLoss) * unitsSold).toFixed(2));
 
         const totalProductLoadedCost = Number((totalProductCogs + totalProductShipping + gatewayFee + totalProductAdSpend + totalProductReturnLoss).toFixed(2));
         const prodNetProfit = Number((netSales - totalProductLoadedCost).toFixed(2));
@@ -577,40 +595,24 @@ export default function AutomatedProfitReportsPage() {
     }
 
     const sortedByProfit = [...productBreakdown].sort((a, b) => b.netProfitTakeHome - a.netProfitTakeHome);
-    const topProfitDrivers = sortedByProfit.slice(0, 3);
-    const marginBleeders = sortedByProfit.slice(-3).reverse();
+    const topProfitDrivers = sortedByProfit;
+    const marginBleeders = [...sortedByProfit].reverse();
 
     // Build all-competitor profit & pricing recommendations per product
     const competitorRecommendations = rawProducts
       .filter((p) => Array.isArray(p.competitors) && p.competitors.length > 0)
       .map((p) => {
         const comps = p.competitors.map((c, idx) => {
-          const cPrice = Number(c.salePrice || 0);
-          const cCost =
-            c.totalDeductions !== undefined && Number(c.totalDeductions) > 0
-              ? Number(c.totalDeductions)
-              : Number(c.cogs || 0) +
-              Number(c.shippingCost || 0) +
-              Number(c.adSpendPerUnit || 0) +
-              Number(c.discountPerUnit || 0) +
-              Number(c.returnLoss || 0) +
-              Number((cPrice * 0.029 + 0.3).toFixed(2));
-          const cProfit =
-            c.netProfit !== undefined && !isNaN(Number(c.netProfit))
-              ? Number(parseFloat(c.netProfit).toFixed(2))
-              : Number((cPrice - cCost).toFixed(2));
-          const cMargin =
-            c.netMarginPercent !== undefined && !isNaN(Number(c.netMarginPercent))
-              ? Number(parseFloat(c.netMarginPercent).toFixed(1))
-              : cPrice > 0
-                ? Number(((cProfit / cPrice) * 100).toFixed(1))
-                : 0;
+          const compEco = calculateCompetitorEconomics(c, p, {
+            compIdx: idx,
+            profitLeakageSettings,
+          });
           return {
-            competitorId: c.competitorId || `comp-${idx + 1}`,
+            competitorId: compEco.competitorId,
             storeName: c.storeName || `Competitor ${idx + 1}`,
-            salePrice: cPrice,
-            netProfit: cProfit,
-            netMarginPercent: cMargin,
+            salePrice: compEco.salePrice,
+            netProfit: compEco.netProfit,
+            netMarginPercent: compEco.netMarginPercent,
           };
         });
 
@@ -699,7 +701,7 @@ export default function AutomatedProfitReportsPage() {
       trendBuckets,
       competitorRecommendations,
     };
-  }, [rawProducts, cadence, selectedTab, orderReports]);
+  }, [rawProducts, cadence, selectedTab, orderReports, shopifyLookup, profitLeakageSettings]);
 
   return (
     <Page
@@ -783,17 +785,25 @@ export default function AutomatedProfitReportsPage() {
                     </Button>
                     <Button
                       size="slim"
-                      icon={ChartVerticalIcon}
+                      icon={!planLimits.allowedReportCadences.includes("weekly") ? LockIcon : ChartVerticalIcon}
                       variant={cadence === "weekly" ? "primary" : "secondary"}
-                      onClick={() => setCadence("weekly")}
+                      disabled={!planLimits.allowedReportCadences.includes("weekly")}
+                      onClick={() => {
+                        if (!planLimits.allowedReportCadences.includes("weekly")) return;
+                        setCadence("weekly");
+                      }}
                     >
                       Weekly Brief
                     </Button>
                     <Button
                       size="slim"
-                      icon={PageIcon}
+                      icon={!planLimits.allowedReportCadences.includes("monthly") ? LockIcon : PageIcon}
                       variant={cadence === "monthly" ? "primary" : "secondary"}
-                      onClick={() => setCadence("monthly")}
+                      disabled={!planLimits.allowedReportCadences.includes("monthly")}
+                      onClick={() => {
+                        if (!planLimits.allowedReportCadences.includes("monthly")) return;
+                        setCadence("monthly");
+                      }}
                     >
                       Monthly Statement
                     </Button>
@@ -802,69 +812,75 @@ export default function AutomatedProfitReportsPage() {
               </Card>
 
               {/* Top 4 Executive KPI Cards */}
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-                <Card>
-                  <BlockStack gap="100">
-                    <Text as="h3" variant="headingSm" tone="subdued">
-                      Net Take-Home Cash Profit
-                    </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold" tone={reportData.summary.netProfitTakeHome >= 0 ? "success" : "critical"}>
-                      {reportData.summary.netProfitTakeHome < 0 ? "-" : ""}${Math.abs(reportData.summary.netProfitTakeHome).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Text>
-                    <InlineStack gap="100" align="start">
-                      <Text as="span" variant="bodySm" tone={reportData.summary.netProfitMargin >= 0 ? "success" : "critical"} fontWeight="semibold">
-                        {reportData.summary.netProfitMargin}% Net Margin
+              <PlanLockOverlay
+                isLocked={planLimits.lockReportsKpiBoxes}
+                title="Executive KPI Summary Locked"
+                description="Executive profit KPI cards are not available on the Free plan. Upgrade to unlock."
+              >
+                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                  <Card>
+                    <BlockStack gap="100">
+                      <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                        Net Take-Home Profit
                       </Text>
-                      <Text as="span" variant="bodySm" tone="subdued">
-                        ({reportData.summary.profitChangePercent >= 0 ? "+" : ""}{reportData.summary.profitChangePercent}% {reportData.summary.comparisonLabel})
+                      <Text as="p" variant="headingLg" fontWeight="bold" tone={reportData.summary.netProfitTakeHome >= 0 ? "success" : "critical"}>
+                        {reportData.summary.netProfitTakeHome < 0 ? "-" : ""}${Math.abs(reportData.summary.netProfitTakeHome).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </Text>
-                    </InlineStack>
-                  </BlockStack>
-                </Card>
+                      <InlineStack gap="100" align="start">
+                        <Text as="span" variant="bodySm" tone={reportData.summary.netProfitMargin >= 0 ? "success" : "critical"} fontWeight="semibold">
+                          {reportData.summary.netProfitMargin}% Net Margin
+                        </Text>
+                        <Text as="span" variant="bodySm" tone="subdued">
+                          ({reportData.summary.profitChangePercent >= 0 ? "+" : ""}{reportData.summary.profitChangePercent}% {reportData.summary.comparisonLabel})
+                        </Text>
+                      </InlineStack>
+                    </BlockStack>
+                  </Card>
 
-                <Card>
-                  <BlockStack gap="100">
-                    <Text as="h3" variant="headingSm" tone="subdued">
-                      Net Sales Revenue
-                    </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold">
-                      ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Text>
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      Gross: ${reportData.summary.totalGrossRevenue.toLocaleString()} (-${reportData.summary.totalDiscounts.toLocaleString()} discounts)
-                    </Text>
-                  </BlockStack>
-                </Card>
+                  <Card>
+                    <BlockStack gap="100">
+                      <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                        Net Sales Revenue
+                      </Text>
+                      <Text as="p" variant="headingLg" fontWeight="bold">
+                        ${reportData.summary.netRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </Text>
+                      <Text as="span" variant="bodySm" tone="subdued" truncate>
+                        Gross: ${reportData.summary.totalGrossRevenue.toLocaleString()} (-${reportData.summary.totalDiscounts.toLocaleString()} discounts)
+                      </Text>
+                    </BlockStack>
+                  </Card>
 
-                <Card>
-                  <BlockStack gap="100">
-                    <Text as="h3" variant="headingSm" tone="subdued">
-                      Total Operating Deductions
-                    </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
-                      -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Text>
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      COGS, freight, gateway, ads & returns
-                    </Text>
-                  </BlockStack>
-                </Card>
+                  <Card>
+                    <BlockStack gap="100">
+                      <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                        Operating Deductions
+                      </Text>
+                      <Text as="p" variant="headingLg" fontWeight="bold" tone="critical">
+                        -${reportData.summary.totalLoadedCosts.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </Text>
+                      <Text as="span" variant="bodySm" tone="subdued" truncate>
+                        COGS, freight, gateway, ads & returns
+                      </Text>
+                    </BlockStack>
+                  </Card>
 
-                <Card>
-                  <BlockStack gap="100">
-                    <Text as="h3" variant="headingSm" tone="subdued">
-                      {reportData.isBenchmark ? "Period Unit Velocity" : "Orders & Units Sold"}
-                    </Text>
-                    <Text as="p" variant="headingLg" fontWeight="bold">
-                      {reportData.summary.totalUnitsSold.toLocaleString()} Units
-                    </Text>
-                    <Text as="span" variant="bodySm" tone="subdued">
-                      {!reportData.isBenchmark ? `${reportData.summary.orderCount} orders • ` : ""}
-                      ~${(reportData.summary.netProfitTakeHome / Math.max(1, reportData.summary.totalUnitsSold)).toFixed(2)} profit / unit
-                    </Text>
-                  </BlockStack>
-                </Card>
-              </InlineGrid>
+                  <Card>
+                    <BlockStack gap="100">
+                      <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                        {reportData.isBenchmark ? "Period Unit Velocity" : "Orders & Units Sold"}
+                      </Text>
+                      <Text as="p" variant="headingLg" fontWeight="bold">
+                        {reportData.summary.totalUnitsSold.toLocaleString()} Units
+                      </Text>
+                      <Text as="span" variant="bodySm" tone="subdued" truncate>
+                        {!reportData.isBenchmark ? `${reportData.summary.orderCount} orders • ` : ""}
+                        ~${(reportData.summary.netProfitTakeHome / Math.max(1, reportData.summary.totalUnitsSold)).toFixed(2)} profit / unit
+                      </Text>
+                    </BlockStack>
+                  </Card>
+                </InlineGrid>
+              </PlanLockOverlay>
 
               {/* Dual-Tab Navigation: Store Reports vs Benchmark */}
               <Card padding="0">
@@ -873,55 +889,61 @@ export default function AutomatedProfitReportsPage() {
 
               {/* Standing Profit Trend Over Time (Real Storefront History) */}
               {!reportData.isBenchmark && (
-                <Card>
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center" wrap>
-                      <InlineStack gap="200" blockAlign="center" wrap={false}>
-                        <Icon source={ChartVerticalIcon} tone="primary" />
-                        <Text as="h3" variant="headingMd" fontWeight="bold">
-                          Standing {cadence === "daily" ? "Daily" : cadence === "weekly" ? "Weekly" : "Monthly"} Profit Trend Over Time
-                        </Text>
+                <PlanLockOverlay
+                  isLocked={planLimits.lockReportsTrend}
+                  title="Profit Trend Locked"
+                  description="Standing Profit Trend Over Time requires Essential or Professional plan. Upgrade to unlock."
+                >
+                  <Card>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <InlineStack gap="200" blockAlign="center" wrap={false}>
+                          <Icon source={ChartVerticalIcon} tone="primary" />
+                          <Text as="h3" variant="headingMd" fontWeight="bold">
+                            Standing {cadence === "daily" ? "Daily" : cadence === "weekly" ? "Weekly" : "Monthly"} Profit Trend Over Time
+                          </Text>
+                        </InlineStack>
+                        <Badge tone="info">
+                          {reportData.trendBuckets.length} {cadence === "daily" ? "day" : cadence === "weekly" ? "week" : "month"} period{reportData.trendBuckets.length === 1 ? "" : "s"}
+                        </Badge>
                       </InlineStack>
-                      <Badge tone="info">
-                        {reportData.trendBuckets.length} {cadence === "daily" ? "day" : cadence === "weekly" ? "week" : "month"} period{reportData.trendBuckets.length === 1 ? "" : "s"}
-                      </Badge>
-                    </InlineStack>
 
-                    {reportData.trendBuckets.length === 0 ? (
-                      <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                        <Text as="p" variant="bodySm" tone="subdued">
-                          No synced storefront orders found yet for this {cadence} cadence. Click &quot;Sync Data&quot; in the top bar once orders arrive in your store.
-                        </Text>
-                      </Box>
-                    ) : (
-                      <Box padding="200" background="bg-surface-secondary" borderRadius="200">
-                        <BlockStack gap="150">
-                          <InlineGrid columns={6} gap="200">
-                            <Text as="span" variant="bodySm" fontWeight="bold">Period</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Orders</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Units</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Sales</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">All Costs</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Profit</Text>
-                          </InlineGrid>
-                          <Divider />
-                          {reportData.trendBuckets.map((b) => (
-                            <InlineGrid key={b.key} columns={6} gap="200">
-                              <Text as="span" variant="bodySm" fontWeight="semibold">{b.label || b.key}</Text>
-                              <Text as="span" variant="bodySm" alignment="end">{Number(b.orders || 0).toLocaleString()}</Text>
-                              <Text as="span" variant="bodySm" alignment="end">{Number(b.unitsSold || 0).toLocaleString()}</Text>
-                              <Text as="span" variant="bodySm" alignment="end">${Number(b.netSales || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-                              <Text as="span" variant="bodySm" alignment="end" tone="critical">-${Number(b.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-                              <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone={Number(b.netProfit || 0) >= 0 ? "success" : "critical"}>
-                                {Number(b.netProfit || 0) < 0 ? "-" : ""}${Math.abs(Number(b.netProfit || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({Number(b.marginPercent || 0)}%)
-                              </Text>
+                      {reportData.trendBuckets.length === 0 ? (
+                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            No synced storefront orders found yet for this {cadence} cadence. Click &quot;Sync Data&quot; in the top bar once orders arrive in your store.
+                          </Text>
+                        </Box>
+                      ) : (
+                        <Box padding="200" background="bg-surface-secondary" borderRadius="200">
+                          <BlockStack gap="150">
+                            <InlineGrid columns={6} gap="200">
+                              <Text as="span" variant="bodySm" fontWeight="bold">Period</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Orders</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Units</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Sales</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">All Costs</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" alignment="end">Net Profit</Text>
                             </InlineGrid>
-                          ))}
-                        </BlockStack>
-                      </Box>
-                    )}
-                  </BlockStack>
-                </Card>
+                            <Divider />
+                            {reportData.trendBuckets.map((b) => (
+                              <InlineGrid key={b.key} columns={6} gap="200">
+                                <Text as="span" variant="bodySm" fontWeight="semibold">{b.label || b.key}</Text>
+                                <Text as="span" variant="bodySm" alignment="end">{Number(b.orders || 0).toLocaleString()}</Text>
+                                <Text as="span" variant="bodySm" alignment="end">{Number(b.unitsSold || 0).toLocaleString()}</Text>
+                                <Text as="span" variant="bodySm" alignment="end">${Number(b.netSales || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                                <Text as="span" variant="bodySm" alignment="end" tone="critical">-${Number(b.totalCost || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                                <Text as="span" variant="bodySm" alignment="end" fontWeight="bold" tone={Number(b.netProfit || 0) >= 0 ? "success" : "critical"}>
+                                  {Number(b.netProfit || 0) < 0 ? "-" : ""}${Math.abs(Number(b.netProfit || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({Number(b.marginPercent || 0)}%)
+                                </Text>
+                              </InlineGrid>
+                            ))}
+                          </BlockStack>
+                        </Box>
+                      )}
+                    </BlockStack>
+                  </Card>
+                </PlanLockOverlay>
               )}
 
               {/* Section 3 Reconciliation Table (Where the Profit Actually Goes) */}
@@ -1029,107 +1051,161 @@ export default function AutomatedProfitReportsPage() {
               </Card>
 
               {/* Top Profit Drivers vs Margin Bleeders Leaderboard */}
-              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="400">
-                {/* Top Profit Drivers */}
-                <Card>
-                  <BlockStack gap="200">
-                    <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={StarIcon} tone="base" />
-                      </Box>
-                      <Text as="h3" variant="headingSm" fontWeight="bold">
-                        Top Profit Contributors (Star Drivers)
+              <PlanLockOverlay
+                isLocked={planLimits.lockReportsDrivers}
+                title="Top Contributors & Margin Bleeders Locked"
+                description="Top Profit Contributors and Lowest Margin Yields require Professional plan. Upgrade to unlock."
+              >
+                <InlineGrid columns={{ xs: 1, sm: 2 }} gap="400">
+                  {/* Top Profit Drivers */}
+                  <Card>
+                    <BlockStack gap="200">
+                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                        <Box minWidth="20px">
+                          <Icon source={StarIcon} tone="base" />
+                        </Box>
+                        <Text as="h3" variant="headingSm" fontWeight="bold">
+                          Top Profit Contributors (Star Drivers)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Products generating the highest absolute net cash profit this period.
                       </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Products generating the highest absolute net cash profit this period.
-                    </Text>
 
-                    <BlockStack gap="150">
-                      {reportData.topProfitDrivers.length === 0 ? (
-                        <Box padding="200" background="bg-surface-secondary" borderRadius="100">
-                          <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
-                        </Box>
-                      ) : reportData.topProfitDrivers.map((p, idx) => (
-                        <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <BlockStack gap="050">
-                              <InlineStack gap="150" blockAlign="center" wrap>
-                                <Text as="span" variant="bodySm" fontWeight="bold">
-                                  {p.title}
-                                </Text>
-                                {p.variantTitle && p.variantTitle !== "Default Title" && (
-                                  <Badge tone="attention" size="small">
-                                    {p.variantTitle}
-                                  </Badge>
-                                )}
-                              </InlineStack>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
-                              </Text>
-                            </BlockStack>
-                            <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                              +${p.netProfitTakeHome.toLocaleString()}
-                            </Text>
-                          </InlineStack>
-                        </Box>
-                      ))}
+                      <BlockStack gap="150">
+                        {reportData.topProfitDrivers.length === 0 ? (
+                          <Box padding="200" background="bg-surface-secondary" borderRadius="100">
+                            <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
+                          </Box>
+                        ) : (
+                          <>
+                            {reportData.topProfitDrivers
+                              .slice((topDriversPage - 1) * ITEMS_PER_PAGE, topDriversPage * ITEMS_PER_PAGE)
+                              .map((p, idx) => (
+                                <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text as="span" variant="bodySm" fontWeight="bold">
+                                          {p.title}
+                                        </Text>
+                                        {p.variantTitle && p.variantTitle !== "Default Title" && (
+                                          <Badge tone="attention" size="small">
+                                            {p.variantTitle}
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+                                      <Text as="span" variant="bodySm" tone="subdued">
+                                        {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
+                                      </Text>
+                                    </BlockStack>
+                                    <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                                      +${p.netProfitTakeHome.toLocaleString()}
+                                    </Text>
+                                  </InlineStack>
+                                </Box>
+                              ))}
+                            {Math.ceil(reportData.topProfitDrivers.length / ITEMS_PER_PAGE) > 1 && (
+                              <Box paddingBlockStart="200">
+                                <InlineStack align="center">
+                                  <Pagination
+                                    hasPrevious={topDriversPage > 1}
+                                    onPrevious={() => setTopDriversPage((p) => Math.max(1, p - 1))}
+                                    hasNext={topDriversPage < Math.ceil(reportData.topProfitDrivers.length / ITEMS_PER_PAGE)}
+                                    onNext={() =>
+                                      setTopDriversPage((p) =>
+                                        Math.min(Math.ceil(reportData.topProfitDrivers.length / ITEMS_PER_PAGE), p + 1)
+                                      )
+                                    }
+                                    label={`Page ${topDriversPage} of ${Math.ceil(reportData.topProfitDrivers.length / ITEMS_PER_PAGE)}`}
+                                  />
+                                </InlineStack>
+                              </Box>
+                            )}
+                          </>
+                        )}
+                      </BlockStack>
                     </BlockStack>
-                  </BlockStack>
-                </Card>
+                  </Card>
 
-                {/* Margin Bleeders */}
-                <Card>
-                  <BlockStack gap="200">
-                    <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                      <Box minWidth="20px">
-                        <Icon source={AlertTriangleIcon} tone="base" />
-                      </Box>
-                      <Text as="h3" variant="headingSm" fontWeight="bold">
-                        Lowest Margin Yields (Profit Bleeders)
+                  {/* Margin Bleeders */}
+                  <Card>
+                    <BlockStack gap="200">
+                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
+                        <Box minWidth="20px">
+                          <Icon source={AlertTriangleIcon} tone="base" />
+                        </Box>
+                        <Text as="h3" variant="headingSm" fontWeight="bold">
+                          Lowest Margin Yields (Profit Bleeders)
+                        </Text>
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Products dragging down catalog margins due to high COGS or ad spend.
                       </Text>
-                    </InlineStack>
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Products dragging down catalog margins due to high COGS or ad spend.
-                    </Text>
 
-                    <BlockStack gap="150">
-                      {reportData.marginBleeders.length === 0 ? (
-                        <Box padding="200" background="bg-surface-secondary" borderRadius="100">
-                          <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
-                        </Box>
-                      ) : reportData.marginBleeders.map((p, idx) => (
-                        <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <BlockStack gap="050">
-                              <InlineStack gap="150" blockAlign="center" wrap>
-                                <Text as="span" variant="bodySm" fontWeight="bold">
-                                  {p.title}
-                                </Text>
-                                {p.variantTitle && p.variantTitle !== "Default Title" && (
-                                  <Badge tone="attention" size="small">
-                                    {p.variantTitle}
-                                  </Badge>
-                                )}
-                              </InlineStack>
-                              <Text as="span" variant="bodySm" tone="subdued">
-                                {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
-                              </Text>
-                            </BlockStack>
-                            <Button
-                              size="slim"
-                              tone="critical"
-                              onClick={() => navigate("/app/smart-pricing-advisor")}
-                            >
-                              Reprice SKU
-                            </Button>
-                          </InlineStack>
-                        </Box>
-                      ))}
+                      <BlockStack gap="150">
+                        {reportData.marginBleeders.length === 0 ? (
+                          <Box padding="200" background="bg-surface-secondary" borderRadius="100">
+                            <Text as="span" variant="bodySm" tone="subdued">No product sales recorded in this {cadence} period.</Text>
+                          </Box>
+                        ) : (
+                          <>
+                            {reportData.marginBleeders
+                              .slice((bleedersPage - 1) * ITEMS_PER_PAGE, bleedersPage * ITEMS_PER_PAGE)
+                              .map((p, idx) => (
+                                <Box key={p.productId || idx} padding="200" background="bg-surface-secondary" borderRadius="100">
+                                  <InlineStack align="space-between" blockAlign="center" wrap={false} gap="300">
+                                    <Box style={{ flex: 1, minWidth: 0 }}>
+                                      <BlockStack gap="050">
+                                        <InlineStack gap="150" blockAlign="center" wrap>
+                                          <Text as="span" variant="bodySm" fontWeight="bold" truncate>
+                                            {p.title}
+                                          </Text>
+                                          {p.variantTitle && p.variantTitle !== "Default Title" && (
+                                            <Badge tone="attention" size="small">
+                                              {p.variantTitle}
+                                            </Badge>
+                                          )}
+                                        </InlineStack>
+                                        <Text as="span" variant="bodySm" tone="subdued">
+                                          {p.unitsSold} units • Net Margin: {p.netMarginPercent}%
+                                        </Text>
+                                      </BlockStack>
+                                    </Box>
+                                    <Button
+                                      size="slim"
+                                      tone="critical"
+                                      onClick={() => navigate("/app/smart-pricing-advisor")}
+                                    >
+                                      Reprice SKU
+                                    </Button>
+                                  </InlineStack>
+                                </Box>
+                              ))}
+                            {Math.ceil(reportData.marginBleeders.length / ITEMS_PER_PAGE) > 1 && (
+                              <Box paddingBlockStart="200">
+                                <InlineStack align="center">
+                                  <Pagination
+                                    hasPrevious={bleedersPage > 1}
+                                    onPrevious={() => setBleedersPage((p) => Math.max(1, p - 1))}
+                                    hasNext={bleedersPage < Math.ceil(reportData.marginBleeders.length / ITEMS_PER_PAGE)}
+                                    onNext={() =>
+                                      setBleedersPage((p) =>
+                                        Math.min(Math.ceil(reportData.marginBleeders.length / ITEMS_PER_PAGE), p + 1)
+                                      )
+                                    }
+                                    label={`Page ${bleedersPage} of ${Math.ceil(reportData.marginBleeders.length / ITEMS_PER_PAGE)}`}
+                                  />
+                                </InlineStack>
+                              </Box>
+                            )}
+                          </>
+                        )}
+                      </BlockStack>
                     </BlockStack>
-                  </BlockStack>
-                </Card>
-              </InlineGrid>
+                  </Card>
+                </InlineGrid>
+              </PlanLockOverlay>
 
               {/* All-Competitors Profit & Pricing Recommendations */}
               {Array.isArray(reportData.competitorRecommendations) &&
@@ -1208,67 +1284,6 @@ export default function AutomatedProfitReportsPage() {
                     </BlockStack>
                   </Card>
                 )}
-
-              {/* Automated Standing Schedule Settings */}
-              <Card>
-                <BlockStack gap="300">
-                  <InlineStack align="space-between" blockAlign="center">
-                    <InlineStack gap="200" blockAlign="center" align="start" wrap={false}>
-                      <Icon source={LightbulbIcon} tone="primary" />
-                      <Text as="h3" variant="headingMd" fontWeight="bold">
-                        Automated Report Delivery Schedule (Doc Section 2.D)
-                      </Text>
-                    </InlineStack>
-                    <Badge tone="success">Active Delivery</Badge>
-                  </InlineStack>
-
-                  <Divider />
-
-                  <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                    <BlockStack gap="100">
-                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                        <Box minWidth="20px">
-                          <Icon source={CalendarIcon} tone="base" />
-                        </Box>
-                        <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Daily Flash (8:00 AM)
-                        </Text>
-                      </InlineStack>
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        Sends yesterday&apos;s order net take-home and flags any sudden fee surges or single-day margin dips below 10%.
-                      </Text>
-                    </BlockStack>
-
-                    <BlockStack gap="100">
-                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                        <Box minWidth="20px">
-                          <Icon source={ChartVerticalIcon} tone="base" />
-                        </Box>
-                        <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Weekly Brief (Mondays)
-                        </Text>
-                      </InlineStack>
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        Delivers Week-over-Week profit trajectory, top driver leaderboard, and audits actions taken from AI Recommendations.
-                      </Text>
-                    </BlockStack>
-
-                    <BlockStack gap="100">
-                      <InlineStack gap="150" blockAlign="center" align="start" wrap={false}>
-                        <Box minWidth="20px">
-                          <Icon source={PageIcon} tone="base" />
-                        </Box>
-                        <Text as="h4" variant="headingSm" fontWeight="bold">
-                          Monthly P&L (1st of Month)
-                        </Text>
-                      </InlineStack>
-                      <Text as="p" variant="bodySm" tone="subdued">
-                        Formal financial statement with full 6-item cost waterfall reconciliation for store owners, accountants, and CFOs.
-                      </Text>
-                    </BlockStack>
-                  </InlineGrid>
-                </BlockStack>
-              </Card>
 
             </BlockStack>
 

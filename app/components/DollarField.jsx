@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { TextField } from "@shopify/polaris";
+import { Box, TextField } from "@shopify/polaris";
 
 export const MAX_DOLLAR_VALUE = 100000;
 const DOLLAR_INPUT_REGEX = /^\d*(\.\d{0,4})?$/;
@@ -25,12 +25,13 @@ export default function DollarField({
       onChange("");
       return;
     }
-    if (!DOLLAR_INPUT_REGEX.test(val)) return;
-    const num = Number(val);
+    const normalized = val.replace(/^0+(?=\d)/, "");
+    if (!DOLLAR_INPUT_REGEX.test(normalized)) return;
+    const num = Number(normalized);
     if (Number.isNaN(num)) return;
     if (min !== undefined && num < min) return;
     if (max !== undefined && num > max) return;
-    onChange(val);
+    onChange(normalized);
   };
 
   const handleKeyDown = (e) => {
@@ -45,8 +46,7 @@ export default function DollarField({
   };
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div onKeyDown={handleKeyDown}>
+    <Box onKeyDown={handleKeyDown}>
       <TextField
         type="text"
         inputMode="decimal"
@@ -55,6 +55,6 @@ export default function DollarField({
         value={stringValue}
         onChange={handleChange}
       />
-    </div>
+    </Box>
   );
 }

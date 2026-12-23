@@ -1,4 +1,5 @@
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
+import { graphqlWithRetry } from "./shopifyGraphql.server";
 
 const ORDERS_GRAPHQL_QUERY = `#graphql
   query FetchStoreOrders($first: Int!, $after: String) {
@@ -99,10 +100,9 @@ export async function syncShopifyOrdersToBackend(admin, shop, { maxPages = 5 } =
   let pageCount = 0;
 
   while (hasNextPage && pageCount < maxPages) {
-    const response = await admin.graphql(ORDERS_GRAPHQL_QUERY, {
+    const json = await graphqlWithRetry(admin, ORDERS_GRAPHQL_QUERY, {
       variables: { first: 50, after },
     });
-    const json = await response.json();
 
     if (json.errors?.length) {
       throw new Error(json.errors.map((e) => e.message).join("; "));
@@ -121,7 +121,7 @@ export async function syncShopifyOrdersToBackend(admin, shop, { maxPages = 5 } =
     return { ok: true, fetchedCount: 0, syncedCount: 0 };
   }
 
-  const backendRes = await fetch(`${BACKEND_URL}/api/orders/sync`, {
+  const backendRes = await backendFetch(`${BACKEND_URL}/api/orders/sync`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ shop, orders: allOrders }),

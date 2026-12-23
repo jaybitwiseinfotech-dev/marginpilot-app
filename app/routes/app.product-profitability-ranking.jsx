@@ -35,76 +35,44 @@ import {
   AlertTriangleIcon,
   RefreshIcon,
   EditIcon,
+  LockIcon,
 } from "@shopify/polaris-icons";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements, applyProductLimit, applyUnitCap } from "../utils/planLimits";
+import { PlanLockOverlay } from "../components/PlanLockOverlay";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
+import { fetchAllShopifyProducts } from "../utils/shopifyCatalog.server";
+import {
+  getShopifyProductImageUrl,
+  buildShopifyProductLookup,
+  findShopifyMatch,
+} from "../utils/shopifyProductMatch";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import PercentageField from "../components/PercentageField";
-import { calculateMerchantEconomics } from "../utils/merchantEconomics";
+import { calculateMerchantEconomics, calculateCompetitorEconomics } from "../utils/merchantEconomics";
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
 
   let shopifyCollections = [];
   let shopifyProducts = [];
 
-  // 1. Query store catalog from Shopify Admin GraphQL
+  // 1. Query store catalog from Shopify Admin GraphQL (paginated)
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query getStoreCatalogForProfitabilityRanking {
-        collections(first: 50) {
-          nodes {
-            id
-            title
-            handle
-            productsCount {
-              count
-            }
-          }
-        }
-        products(first: 100) {
-          nodes {
-            id
-            title
-            handle
-            featuredImage {
-              url
-            }
-            collections(first: 10) {
-              nodes {
-                id
-                title
-              }
-            }
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                price
-                sku
-                image {
-                  url
-                }
-                inventoryItem {
-                  unitCost {
-                    amount
-                  }
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    shopifyCollections = json.data?.collections?.nodes || [];
-    shopifyProducts = json.data?.products?.nodes || [];
+    const catalogData = await fetchAllShopifyProducts(admin, {
+      includeCollections: true,
+      includeHandle: true,
+      includeInventory: false,
+    });
+    shopifyCollections = catalogData.collections || [];
+    shopifyProducts = catalogData.products || [];
   } catch (err) {
     console.error("[GraphQL] Failed to query catalog:", err.message);
   }
@@ -112,7 +80,7 @@ export const loader = async ({ request }) => {
   // 2. Fetch stored product cost profiles from backend MongoDB
   let mongoProfiles = [];
   try {
-    const pRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+    const pRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
     if (pRes.ok) {
       const pData = await pRes.json();
       mongoProfiles = pData.data || [];
@@ -124,7 +92,7 @@ export const loader = async ({ request }) => {
   // 3. Fetch pre-calculated ranking data from backend
   let backendRanking = null;
   try {
-    const rRes = await fetch(`${BACKEND_URL}/api/profitability-ranking?shop=${encodeURIComponent(shop)}`);
+    const rRes = await backendFetch(`${BACKEND_URL}/api/profitability-ranking?shop=${encodeURIComponent(shop)}`);
     if (rRes.ok) {
       const rData = await rRes.json();
       backendRanking = rData.data || null;
@@ -136,7 +104,7 @@ export const loader = async ({ request }) => {
   // 4. Fetch Hidden Cost Detector overrides so loaded cost & margin match across all pages
   let hiddenCostSummary = null;
   try {
-    const hcRes = await fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
+    const hcRes = await backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
     if (hcRes.ok) {
       const hcData = await hcRes.json();
       hiddenCostSummary = hcData.data || null;
@@ -152,8 +120,7 @@ export const loader = async ({ request }) => {
     const entries = await Promise.all(
       PRESET_PERIODS.map(async (pKey) => {
         try {
-          const rtRes = await fetch(
-            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
           );
           if (rtRes.ok) {
             return [pKey, await rtRes.json()];
@@ -179,6 +146,7 @@ export const loader = async ({ request }) => {
     backendRanking,
     hiddenCostSummary,
     realTimeProfitByPeriod,
+    activePlanKey,
   };
 };
 
@@ -196,7 +164,7 @@ export const action = async ({ request }) => {
       const period = String(formData.get("period") || "30d");
       const units = Math.max(0, parseInt(formData.get("units"), 10) || 0);
 
-      const listRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+      const listRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
       const listJson = listRes.ok ? await listRes.json() : { data: [] };
       const profiles = Array.isArray(listJson.data) ? listJson.data : [];
       const existing =
@@ -257,7 +225,7 @@ export const action = async ({ request }) => {
         },
       };
 
-      const saveRes = await fetch(`${BACKEND_URL}/api/profit/product-cost`, {
+      const saveRes = await backendFetch(`${BACKEND_URL}/api/profit/product-cost`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -293,7 +261,7 @@ export const action = async ({ request }) => {
       const rtParams = new URLSearchParams({ shop, period: "custom" });
       if (startDate) rtParams.set("startDate", startDate);
       if (endDate) rtParams.set("endDate", endDate);
-      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
       const data = rtRes.ok ? await rtRes.json() : null;
       return { success: true, ok: true, intent: "fetch_custom_orders", data };
     } catch (err) {
@@ -323,7 +291,9 @@ export default function ProductProfitabilityRanking() {
     mongoProfiles,
     hiddenCostSummary = null,
     realTimeProfitByPeriod = {},
+    activePlanKey = "free",
   } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const navigate = useNavigate();
   const orderFetcher = useFetcher();
   const customOrderFetcher = useFetcher();
@@ -332,7 +302,7 @@ export default function ProductProfitabilityRanking() {
   const { mdUp } = useBreakpoints({ defaults: { mdUp: true } });
 
   const [rankingTab, setRankingTab] = useState(0);
-  const [merchantRankPeriod, setMerchantRankPeriod] = useState("30d");
+  const [merchantRankPeriod, setMerchantRankPeriod] = useState(planLimits.defaultPeriod);
   const [compRankPeriod, setCompRankPeriod] = useState("30d");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
@@ -367,7 +337,7 @@ export default function ProductProfitabilityRanking() {
     };
     for (const sp of shopifyProducts || []) {
       const pid = stripGid(sp.id);
-      const featUrl = sp.featuredImage?.url || "";
+      const featUrl = getShopifyProductImageUrl(sp);
       if (pid && featUrl) map.set(`${pid}::`, featUrl);
       for (const v of sp.variants?.nodes || []) {
         const vid = stripGid(v.id);
@@ -396,9 +366,41 @@ export default function ProductProfitabilityRanking() {
       const m = s.match(/\/(\d+)$/);
       return m ? m[1] : s;
     };
+
+    const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
+    const ecoByKey = new Map();
+    for (const sp of mongoProfiles || []) {
+      if (["SSD-01", "PLB-02", "MPC-03", "WNE-04", "OGT-05"].includes(sp.sku)) continue;
+      const { variant: matchedVariant } = findShopifyMatch(shopifyLookup, {
+        productId: sp.productId,
+        variantId: sp.variantId,
+        sku: sp.sku,
+        title: sp.title,
+      });
+      const resolvedVid = sp.variantId || matchedVariant?.id || "";
+      const savedSalePrice = Number(sp.salePrice);
+      const liveVariantPrice = parseFloat(matchedVariant?.price);
+      const eco = calculateMerchantEconomics(
+        { ...sp, variantId: resolvedVid },
+        {
+          hiddenCostSummary,
+          liveSalePrice:
+            Number.isFinite(savedSalePrice) && savedSalePrice > 0
+              ? savedSalePrice
+              : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
+                ? liveVariantPrice
+                : null,
+        }
+      );
+      const pid = stripGid(sp.productId);
+      const vid = stripGid(resolvedVid);
+      if (pid && vid) ecoByKey.set(`${pid}::${vid}`, eco);
+      if (pid && !ecoByKey.has(`${pid}::`)) ecoByKey.set(`${pid}::`, eco);
+      if (sp.sku) ecoByKey.set(`sku::${String(sp.sku).trim().toLowerCase()}`, eco);
+    }
+
     return list
-      .sort((a, b) => Number(b.netProfit || 0) - Number(a.netProfit || 0))
-      .map((item, idx) => {
+      .map((item) => {
         const pid = stripGid(item.productId);
         const vid = stripGid(item.variantId);
         const imageUrl =
@@ -412,9 +414,38 @@ export default function ProductProfitabilityRanking() {
           matchedShopify?.variants?.nodes?.[0];
         const rawVar = item.variantTitle || matchedVariant?.title || "";
         const variantTitle = rawVar && rawVar !== "Default Title" ? rawVar : "";
-        return { ...item, variantTitle, imageUrl, rank: idx + 1 };
-      });
-  }, [activeMerchantRt, productImageMap, shopifyProducts]);
+
+        const matchedEco =
+          (pid && vid ? ecoByKey.get(`${pid}::${vid}`) : null) ||
+          (pid ? ecoByKey.get(`${pid}::`) : null) ||
+          (item.sku ? ecoByKey.get(`sku::${String(item.sku).trim().toLowerCase()}`) : null) ||
+          null;
+
+        const units = Math.max(0, Number(item.unitsSold || 0));
+        const netSalesVal = Number(item.netSales || 0);
+        const totalCostVal =
+          matchedEco && units > 0
+            ? Number((matchedEco.totalCost * units).toFixed(2))
+            : Number(item.totalCost || 0);
+        const netProfitVal =
+          matchedEco && units > 0
+            ? Number((netSalesVal - totalCostVal).toFixed(2))
+            : Number(item.netProfit || 0);
+        const marginPercentVal =
+          netSalesVal > 0 ? Number(((netProfitVal / netSalesVal) * 100).toFixed(1)) : 0;
+
+        return {
+          ...item,
+          totalCost: totalCostVal,
+          netProfit: netProfitVal,
+          marginPercent: marginPercentVal,
+          variantTitle,
+          imageUrl,
+        };
+      })
+      .sort((a, b) => Number(b.netProfit || 0) - Number(a.netProfit || 0))
+      .map((item, idx) => ({ ...item, rank: idx + 1 }));
+  }, [activeMerchantRt, productImageMap, shopifyProducts, mongoProfiles, hiddenCostSummary]);
 
   // Competitor Store Products Ranking (Most Profitable -> Least Profitable)
   const competitorRanked = useMemo(() => {
@@ -444,23 +475,16 @@ export default function ProductProfitabilityRanking() {
                 ? Math.max(0, Number(comp.yearlyUnits ?? baseMonthly * 12) || 0)
                 : baseMonthly;
 
-        const cogs = Math.max(0, Number(comp.cogs || 0));
-        const pkgLabor = Math.max(0, Number(comp.pkgLabor ?? ((comp.packagingCost || 0) + (comp.handlingLabor || 0))) || 0);
-        const ship = Math.max(0, Number(comp.shippingCost || 0));
-        const gwFee = Math.max(0, Number(comp.gatewayFee || (price > 0 ? price * 0.029 + 0.3 : 0)));
-        const ads = Math.max(0, Number(comp.adSpendPerUnit || 0));
-        const discount = Math.max(0, Number(comp.discountPerUnit || 0));
-        const returns = Math.max(0, Number(comp.returnLoss ?? comp.returnCostPerUnit ?? 0));
-        const unitCost = Number(
-          (comp.totalDeliveredCost > 0
-            ? comp.totalDeliveredCost
-            : cogs + pkgLabor + ship + gwFee + ads + discount + returns).toFixed(2)
-        );
-        const unitProfit = Number((price - unitCost).toFixed(2));
+        const compEco = calculateCompetitorEconomics(comp, p, {
+          hiddenCostSummary,
+          compIdx: i,
+        });
+        const unitCost = compEco.totalCost;
+        const unitProfit = compEco.netProfit;
         const revenue = Number((price * units).toFixed(2));
         const totalCost = Number((unitCost * units).toFixed(2));
         const totalProfit = Number((unitProfit * units).toFixed(2));
-        const marginPercent = price > 0 ? Number(((unitProfit / price) * 100).toFixed(1)) : 0;
+        const marginPercent = compEco.netMarginPercent;
 
         const stripGid = (v) => {
           const s = String(v || "").trim();
@@ -507,7 +531,7 @@ export default function ProductProfitabilityRanking() {
     return items
       .sort((a, b) => b.totalProfit - a.totalProfit)
       .map((item, idx) => ({ ...item, rank: idx + 1 }));
-  }, [mongoProfiles, compRankPeriod, productImageMap, shopifyProducts]);
+  }, [mongoProfiles, compRankPeriod, productImageMap, shopifyProducts, hiddenCostSummary]);
 
   const [pageReady, setPageReady] = useState(false);
 
@@ -588,28 +612,35 @@ export default function ProductProfitabilityRanking() {
     );
 
     if (savedProfiles.length > 0) {
+      const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
       rawList = savedProfiles.map((sp) => {
-        const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
-        const matchedVariant =
-          matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-          matchedShopify?.variants?.nodes?.[0];
+        const { product: matchedShopify, variant: matchedVariant, imageUrl: shopifyImg } =
+          findShopifyMatch(shopifyLookup, {
+            productId: sp.productId,
+            variantId: sp.variantId,
+            sku: sp.sku,
+            title: sp.title,
+          });
         const rawVariantTitle = matchedVariant?.title || "";
         const variantTitle =
           sp.variantTitle || (rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "");
         const collectionIds = matchedShopify?.collections?.nodes?.map((c) => c.id) || [];
-        const imageUrl = sp.imageUrl || matchedVariant?.image?.url || matchedShopify?.featuredImage?.url || "";
+        const imageUrl = sp.imageUrl || shopifyImg || "";
 
         const savedSalePrice = Number(sp.salePrice);
         const liveVariantPrice = parseFloat(matchedVariant?.price);
-        const eco = calculateMerchantEconomics(sp, {
-          hiddenCostSummary,
-          liveSalePrice:
-            Number.isFinite(savedSalePrice) && savedSalePrice > 0
-              ? savedSalePrice
-              : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
-                ? liveVariantPrice
-                : null,
-        });
+        const eco = calculateMerchantEconomics(
+          { ...sp, variantId: sp.variantId || matchedVariant?.id || "" },
+          {
+            hiddenCostSummary,
+            liveSalePrice:
+              Number.isFinite(savedSalePrice) && savedSalePrice > 0
+                ? savedSalePrice
+                : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
+                  ? liveVariantPrice
+                  : null,
+          }
+        );
 
         return {
           productId: sp.productId,
@@ -900,7 +931,20 @@ export default function ProductProfitabilityRanking() {
     totalPages: rankedTotalPages,
     paginatedItems: paginatedRankedItems,
     totalItems: rankedTotalItems,
-  } = usePagination(rankedItems);
+  } = usePagination(applyProductLimit(rankedItems, planLimits.productLimit));
+
+  const visibleMerchantRealTimeRanked = useMemo(() => {
+    return applyUnitCap(merchantRealTimeRanked, planLimits.maxUnitsSold, planLimits.productLimit);
+  }, [merchantRealTimeRanked, planLimits.maxUnitsSold, planLimits.productLimit]);
+
+  const visibleCompetitorRanked = useMemo(() => {
+    return applyUnitCap(competitorRanked, planLimits.maxUnitsSold, planLimits.productLimit);
+  }, [competitorRanked, planLimits.maxUnitsSold, planLimits.productLimit]);
+
+  const merchantRealTimePagination = usePagination(visibleMerchantRealTimeRanked);
+  const competitorRankedPagination = usePagination(visibleCompetitorRanked);
+  const topDriversPagination = usePagination(summary.topDrivers);
+  const marginDraggersPagination = usePagination(summary.marginDraggers);
 
   const rowMarkup = paginatedRankedItems.map((product, index) => {
     const isLoss = product.netProfit <= 0;
@@ -1451,7 +1495,7 @@ export default function ProductProfitabilityRanking() {
                           )}
 
                           <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                            <div className="mp-mobile-segmented-wrap">
+                            <Box className="mp-mobile-segmented-wrap">
                               <ButtonGroup variant="segmented">
                                 {[
                                   { id: "today", label: "Daywise (Today)" },
@@ -1465,13 +1509,18 @@ export default function ProductProfitabilityRanking() {
                                   <Button
                                     key={opt.id}
                                     pressed={merchantRankPeriod === opt.id}
-                                    onClick={() => setMerchantRankPeriod(opt.id)}
+                                    disabled={!planLimits.allowedPeriods.includes(opt.id)}
+                                    icon={!planLimits.allowedPeriods.includes(opt.id) ? LockIcon : undefined}
+                                    onClick={() => {
+                                      if (!planLimits.allowedPeriods.includes(opt.id)) return;
+                                      setMerchantRankPeriod(opt.id);
+                                    }}
                                   >
                                     {opt.label}
                                   </Button>
                                 ))}
                               </ButtonGroup>
-                            </div>
+                            </Box>
 
                             {merchantRankPeriod === "custom" && (
                               <InlineStack gap="200" blockAlign="end" wrap>
@@ -1505,8 +1554,8 @@ export default function ProductProfitabilityRanking() {
 
                           {merchantRealTimeRanked.length > 0 ? (
                             !mdUp ? (
-                              <BlockStack gap="250">
-                                {merchantRealTimeRanked.map((item, idx) => (
+                              <BlockStack gap="300">
+                                {merchantRealTimePagination.paginatedItems.map((item, idx) => (
                                   <Box
                                     key={`mr-mobile-${item.productId}-${idx}`}
                                     borderWidth="025"
@@ -1515,28 +1564,30 @@ export default function ProductProfitabilityRanking() {
                                     padding="300"
                                     background="bg-surface"
                                   >
-                                    <BlockStack gap="250">
+                                    <BlockStack gap="300">
                                       <InlineStack align="space-between" blockAlign="start" gap="200">
-                                        <InlineStack gap="250" blockAlign="center" wrap={false}>
+                                        <InlineStack gap="300" blockAlign="start" wrap={false}>
                                           <Thumbnail
                                             source={item.imageUrl || ProductIcon}
                                             alt={item.title}
                                             size="small"
                                           />
-                                          <BlockStack gap="050">
-                                            <InlineStack gap="150" blockAlign="center" wrap>
-                                              <Badge tone={item.rank === 1 ? "success" : item.netProfit < 0 ? "critical" : "info"}>
-                                                {`#${item.rank}`}
-                                              </Badge>
-                                              <Text as="span" variant="bodyMd" fontWeight="semibold">{item.title}</Text>
-                                              {item.variantTitle && item.variantTitle !== "Default Title" && (
-                                                <Badge tone="attention" size="small">
-                                                  {item.variantTitle}
+                                          <Box minWidth="0">
+                                            <BlockStack gap="050">
+                                              <InlineStack gap="150" blockAlign="center" wrap>
+                                                <Badge tone={item.rank === 1 ? "success" : item.netProfit < 0 ? "critical" : "info"}>
+                                                  {`#${item.rank}`}
                                                 </Badge>
-                                              )}
-                                            </InlineStack>
-                                            {item.sku && <Text as="span" variant="bodyXs" tone="subdued">SKU: {item.sku}</Text>}
-                                          </BlockStack>
+                                                <Text as="span" variant="bodyMd" fontWeight="semibold">{item.title}</Text>
+                                                {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                                  <Badge tone="attention" size="small">
+                                                    {item.variantTitle}
+                                                  </Badge>
+                                                )}
+                                              </InlineStack>
+                                              {item.sku && <Text as="span" variant="bodyXs" tone="subdued">SKU: {item.sku}</Text>}
+                                            </BlockStack>
+                                          </Box>
                                         </InlineStack>
                                         <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
                                           {`${item.marginPercent}%`}
@@ -1573,7 +1624,7 @@ export default function ProductProfitabilityRanking() {
                             ) : (
                               <IndexTable
                                 resourceName={{ singular: "merchant product", plural: "merchant products" }}
-                                itemCount={merchantRealTimeRanked.length}
+                                itemCount={merchantRealTimePagination.paginatedItems.length}
                                 selectable={false}
                                 headings={[
                                   { title: "Rank" },
@@ -1586,7 +1637,7 @@ export default function ProductProfitabilityRanking() {
                                   { title: "Margin" },
                                 ]}
                               >
-                                {merchantRealTimeRanked.map((item, idx) => (
+                                {merchantRealTimePagination.paginatedItems.map((item, idx) => (
                                   <IndexTable.Row id={`mr-${item.productId}-${idx}`} key={`mr-${item.productId}-${idx}`} position={idx}>
                                     <IndexTable.Cell>
                                       <Badge tone={item.rank === 1 ? "success" : item.netProfit < 0 ? "critical" : "info"}>
@@ -1636,6 +1687,12 @@ export default function ProductProfitabilityRanking() {
                               No real storefront orders found in this timeframe. Click &quot;Sync Store Orders&quot; above to pull orders, or switch to another period.
                             </Banner>
                           )}
+                          <ListPagination
+                            page={merchantRealTimePagination.page}
+                            totalPages={merchantRealTimePagination.totalPages}
+                            totalItems={merchantRealTimePagination.totalItems}
+                            onPageChange={merchantRealTimePagination.setPage}
+                          />
                         </BlockStack>
                       ) : (
                         <BlockStack gap="400">
@@ -1656,7 +1713,7 @@ export default function ProductProfitabilityRanking() {
                             </Button>
                           </InlineStack>
 
-                          <div className="mp-mobile-segmented-wrap">
+                          <Box className="mp-mobile-segmented-wrap">
                             <ButtonGroup variant="segmented">
                               {[
                                 { id: "today", label: "Daywise (Today)" },
@@ -1675,12 +1732,12 @@ export default function ProductProfitabilityRanking() {
                                 </Button>
                               ))}
                             </ButtonGroup>
-                          </div>
+                          </Box>
 
                           {competitorRanked.length > 0 ? (
                             !mdUp ? (
-                              <BlockStack gap="250">
-                                {competitorRanked.map((item, idx) => (
+                              <BlockStack gap="300">
+                                {competitorRankedPagination.paginatedItems.map((item, idx) => (
                                   <Box
                                     key={`cr-mobile-${item.key}-${idx}`}
                                     borderWidth="025"
@@ -1689,30 +1746,32 @@ export default function ProductProfitabilityRanking() {
                                     padding="300"
                                     background="bg-surface"
                                   >
-                                    <BlockStack gap="250">
+                                    <BlockStack gap="300">
                                       <InlineStack align="space-between" blockAlign="start" gap="200">
-                                        <InlineStack gap="250" blockAlign="center" wrap={false}>
+                                        <InlineStack gap="300" blockAlign="start" wrap={false}>
                                           <Thumbnail
                                             source={item.imageUrl || ProductIcon}
                                             alt={item.productTitle}
                                             size="small"
                                           />
-                                          <BlockStack gap="050">
-                                            <InlineStack gap="150" blockAlign="center" wrap>
-                                              <Badge tone={item.rank === 1 ? "success" : item.totalProfit < 0 ? "critical" : "warning"}>
-                                                {`#${item.rank}`}
-                                              </Badge>
-                                              <Text as="span" variant="bodyMd" fontWeight="semibold">{item.productTitle}</Text>
-                                              {item.variantTitle && item.variantTitle !== "Default Title" && (
-                                                <Badge tone="attention" size="small">
-                                                  {item.variantTitle}
+                                          <Box minWidth="0">
+                                            <BlockStack gap="050">
+                                              <InlineStack gap="150" blockAlign="center" wrap>
+                                                <Badge tone={item.rank === 1 ? "success" : item.totalProfit < 0 ? "critical" : "warning"}>
+                                                  {`#${item.rank}`}
                                                 </Badge>
-                                              )}
-                                            </InlineStack>
-                                            <Text as="span" variant="bodyXs" tone="subdued">
-                                              {item.storeName}{item.sku ? ` · SKU: ${item.sku}` : ""}
-                                            </Text>
-                                          </BlockStack>
+                                                <Text as="span" variant="bodyMd" fontWeight="semibold">{item.productTitle}</Text>
+                                                {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                                  <Badge tone="attention" size="small">
+                                                    {item.variantTitle}
+                                                  </Badge>
+                                                )}
+                                              </InlineStack>
+                                              <Text as="span" variant="bodyXs" tone="subdued">
+                                                {item.storeName}{item.sku ? ` · SKU: ${item.sku}` : ""}
+                                              </Text>
+                                            </BlockStack>
+                                          </Box>
                                         </InlineStack>
                                         <Badge tone={item.marginPercent >= 25 ? "success" : item.marginPercent >= 10 ? "info" : item.marginPercent >= 0 ? "warning" : "critical"}>
                                           {`${item.marginPercent}%`}
@@ -1727,10 +1786,19 @@ export default function ProductProfitabilityRanking() {
                                                 <TextField
                                                   label="Est. Units"
                                                   labelHidden
-                                                  type="number"
+                                                  type="text"
+                                                  inputMode="numeric"
                                                   size="slim"
                                                   value={editingCompUnits}
-                                                  onChange={setEditingCompUnits}
+                                                  onChange={(val) => {
+                                                    if (val === "") {
+                                                      setEditingCompUnits("");
+                                                      return;
+                                                    }
+                                                    const normalized = val.replace(/^0+(?=\d)/, "");
+                                                    if (!/^\d*$/.test(normalized)) return;
+                                                    setEditingCompUnits(normalized);
+                                                  }}
                                                   autoComplete="off"
                                                 />
                                               </Box>
@@ -1804,7 +1872,7 @@ export default function ProductProfitabilityRanking() {
                             ) : (
                               <IndexTable
                                 resourceName={{ singular: "competitor product", plural: "competitor products" }}
-                                itemCount={competitorRanked.length}
+                                itemCount={competitorRankedPagination.paginatedItems.length}
                                 selectable={false}
                                 headings={[
                                   { title: "Rank" },
@@ -1817,7 +1885,7 @@ export default function ProductProfitabilityRanking() {
                                   { title: "Margin" },
                                 ]}
                               >
-                                {competitorRanked.map((item, idx) => (
+                                {competitorRankedPagination.paginatedItems.map((item, idx) => (
                                   <IndexTable.Row id={`cr-${item.key}-${idx}`} key={`cr-${item.key}-${idx}`} position={idx}>
                                     <IndexTable.Cell>
                                       <Badge tone={item.rank === 1 ? "success" : item.totalProfit < 0 ? "critical" : "warning"}>
@@ -1853,10 +1921,19 @@ export default function ProductProfitabilityRanking() {
                                             <TextField
                                               label="Est. Units"
                                               labelHidden
-                                              type="number"
+                                              type="text"
+                                              inputMode="numeric"
                                               size="slim"
                                               value={editingCompUnits}
-                                              onChange={setEditingCompUnits}
+                                              onChange={(val) => {
+                                                if (val === "") {
+                                                  setEditingCompUnits("");
+                                                  return;
+                                                }
+                                                const normalized = val.replace(/^0+(?=\d)/, "");
+                                                if (!/^\d*$/.test(normalized)) return;
+                                                setEditingCompUnits(normalized);
+                                              }}
                                               autoComplete="off"
                                             />
                                           </Box>
@@ -1926,6 +2003,12 @@ export default function ProductProfitabilityRanking() {
                               No competitor benchmarks saved yet. Add competitor products in AI Profit Calculator or Competitor Price Intelligence to rank them here.
                             </Banner>
                           )}
+                          <ListPagination
+                            page={competitorRankedPagination.page}
+                            totalPages={competitorRankedPagination.totalPages}
+                            totalItems={competitorRankedPagination.totalItems}
+                            onPageChange={competitorRankedPagination.setPage}
+                          />
                         </BlockStack>
                       )}
                     </Box>
@@ -1933,317 +2016,349 @@ export default function ProductProfitabilityRanking() {
                 </Card>
 
                 {/* 2. Strategic Tier Distribution Overview */}
-                <Card>
-                  <BlockStack gap="300">
-                    <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                      <Text variant="headingMd" as="h2">
-                        Profitability Tiers &amp; Strategic Actions
-                      </Text>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleApplyTierThresholds();
-                        }}
-                      >
-                        <InlineStack gap="200" blockAlign="end" wrap>
-                          <Box minWidth="115px" maxWidth="115px">
-                            <PercentageField
-                              label="Star Min (%)"
-                              max={100}
-                              value={starThresholdInput}
-                              onChange={setStarThresholdInput}
-                              autoComplete="off"
-                            />
-                          </Box>
-                          <Box minWidth="120px" maxWidth="120px">
-                            <PercentageField
-                              label="Healthy Min (%)"
-                              max={100}
-                              value={healthyThresholdInput}
-                              onChange={setHealthyThresholdInput}
-                              autoComplete="off"
-                            />
-                          </Box>
-                          <Box minWidth="125px" maxWidth="125px">
-                            <PercentageField
-                              label="Bleeder Below (%)"
-                              max={100}
-                              value={bleederThresholdInput}
-                              onChange={setBleederThresholdInput}
-                              autoComplete="off"
-                            />
-                          </Box>
-                          <InlineStack gap="200" blockAlign="center">
-                            <Button variant="primary" size="slim" submit>
-                              Apply
-                            </Button>
-                            {(starThresholdInput !== "30" ||
-                              healthyThresholdInput !== "15" ||
-                              bleederThresholdInput !== "0" ||
-                              appliedTierThresholds.star !== 30 ||
-                              appliedTierThresholds.healthy !== 15 ||
-                              appliedTierThresholds.bleeder !== 0) && (
-                                <Button
-                                  size="slim"
-                                  onClick={() => {
-                                    setStarThresholdInput("30");
-                                    setHealthyThresholdInput("15");
-                                    setBleederThresholdInput("0");
-                                    setAppliedTierThresholds({ star: 30, healthy: 15, bleeder: 0 });
-                                    if (typeof window !== "undefined") {
-                                      try {
-                                        window.localStorage.removeItem(tierStorageKey);
-                                      } catch (err) {
-                                        console.warn("Could not clear tier thresholds:", err);
+                <PlanLockOverlay
+                  isLocked={planLimits.lockRankingTiers}
+                  title="Profitability Tiers Locked"
+                  description="Profitability Tiers & Strategic Actions require Essential or Professional plan. Upgrade to unlock."
+                >
+                  <Card>
+                    <BlockStack gap="300">
+                      <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                        <Text variant="headingMd" as="h2">
+                          Profitability Tiers &amp; Strategic Actions
+                        </Text>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleApplyTierThresholds();
+                          }}
+                        >
+                          <InlineStack gap="200" blockAlign="end" wrap>
+                            <Box minWidth="115px" maxWidth="115px">
+                              <PercentageField
+                                label="Star Min (%)"
+                                max={100}
+                                value={starThresholdInput}
+                                onChange={setStarThresholdInput}
+                                autoComplete="off"
+                              />
+                            </Box>
+                            <Box minWidth="120px" maxWidth="120px">
+                              <PercentageField
+                                label="Healthy Min (%)"
+                                max={100}
+                                value={healthyThresholdInput}
+                                onChange={setHealthyThresholdInput}
+                                autoComplete="off"
+                              />
+                            </Box>
+                            <Box minWidth="125px" maxWidth="125px">
+                              <PercentageField
+                                label="Bleeder Below (%)"
+                                max={100}
+                                value={bleederThresholdInput}
+                                onChange={setBleederThresholdInput}
+                                autoComplete="off"
+                              />
+                            </Box>
+                            <InlineStack gap="200" blockAlign="center">
+                              <Button variant="primary" size="slim" submit>
+                                Apply
+                              </Button>
+                              {(starThresholdInput !== "30" ||
+                                healthyThresholdInput !== "15" ||
+                                bleederThresholdInput !== "0" ||
+                                appliedTierThresholds.star !== 30 ||
+                                appliedTierThresholds.healthy !== 15 ||
+                                appliedTierThresholds.bleeder !== 0) && (
+                                  <Button
+                                    size="slim"
+                                    onClick={() => {
+                                      setStarThresholdInput("30");
+                                      setHealthyThresholdInput("15");
+                                      setBleederThresholdInput("0");
+                                      setAppliedTierThresholds({ star: 30, healthy: 15, bleeder: 0 });
+                                      if (typeof window !== "undefined") {
+                                        try {
+                                          window.localStorage.removeItem(tierStorageKey);
+                                        } catch (err) {
+                                          console.warn("Could not clear tier thresholds:", err);
+                                        }
                                       }
-                                    }
-                                  }}
-                                >
-                                  Reset
-                                </Button>
-                              )}
+                                    }}
+                                  >
+                                    Reset
+                                  </Button>
+                                )}
+                            </InlineStack>
                           </InlineStack>
-                        </InlineStack>
-                      </form>
-                    </InlineStack>
+                        </form>
+                      </InlineStack>
 
-                    <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
-                      {/* Star Tier */}
-                      <Box
-                        background={selectedTier === "STAR" ? "bg-surface-selected" : "bg-surface-secondary"}
-                        padding="200"
-                        borderRadius="200"
-                        borderWidth="025"
-                        borderColor={selectedTier === "STAR" ? "border-focus" : "border"}
-                      >
-                        <Button
-                          variant="tertiary"
-                          fullWidth
-                          textAlign="left"
-                          pressed={selectedTier === "STAR"}
-                          onClick={() => setSelectedTier(selectedTier === "STAR" ? "ALL" : "STAR")}
+                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="300">
+                        {/* Star Tier */}
+                        <Box
+                          background={selectedTier === "STAR" ? "bg-surface-selected" : "bg-surface-secondary"}
+                          padding="200"
+                          borderRadius="200"
+                          borderWidth="025"
+                          borderColor={selectedTier === "STAR" ? "border-focus" : "border"}
                         >
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <InlineStack gap="150" blockAlign="center">
-                                <Icon source={StarIcon} tone="success" />
-                                <Text variant="bodyMd" fontWeight="bold" as="span">
-                                  Star Drivers ({summary.starCount})
-                                </Text>
+                          <Button
+                            variant="tertiary"
+                            fullWidth
+                            textAlign="left"
+                            pressed={selectedTier === "STAR"}
+                            onClick={() => setSelectedTier(selectedTier === "STAR" ? "ALL" : "STAR")}
+                          >
+                            <BlockStack gap="100">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Icon source={StarIcon} tone="success" />
+                                  <Text variant="bodyMd" fontWeight="bold" as="span">
+                                    Star Drivers ({summary.starCount})
+                                  </Text>
+                                </InlineStack>
                               </InlineStack>
-                            </InlineStack>
-                            <div>
-                              <Badge tone="success" size="small">&ge; {starMinThreshold}%</Badge>
-                            </div>
-                            <Text variant="caption" tone="subdued">
-                              Action: Scale marketing & ad spend. High return per order.
-                            </Text>
-                          </BlockStack>
-                        </Button>
-                      </Box>
+                              <Box>
+                                <Badge tone="success" size="small">&ge; {starMinThreshold}%</Badge>
+                              </Box>
+                              <Text variant="caption" tone="subdued">
+                                Action: Scale marketing & ad spend. High return per order.
+                              </Text>
+                            </BlockStack>
+                          </Button>
+                        </Box>
 
-                      {/* Healthy Tier */}
-                      <Box
-                        background={selectedTier === "HEALTHY" ? "bg-surface-selected" : "bg-surface-secondary"}
-                        padding="200"
-                        borderRadius="200"
-                        borderWidth="025"
-                        borderColor={selectedTier === "HEALTHY" ? "border-focus" : "border"}
-                      >
-                        <Button
-                          variant="tertiary"
-                          fullWidth
-                          textAlign="left"
-                          pressed={selectedTier === "HEALTHY"}
-                          onClick={() => setSelectedTier(selectedTier === "HEALTHY" ? "ALL" : "HEALTHY")}
+                        {/* Healthy Tier */}
+                        <Box
+                          background={selectedTier === "HEALTHY" ? "bg-surface-selected" : "bg-surface-secondary"}
+                          padding="200"
+                          borderRadius="200"
+                          borderWidth="025"
+                          borderColor={selectedTier === "HEALTHY" ? "border-focus" : "border"}
                         >
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <InlineStack gap="150" blockAlign="center">
-                                <Icon source={CheckCircleIcon} tone="info" />
-                                <Text variant="bodyMd" fontWeight="bold" as="span">
-                                  Healthy Margin ({summary.healthyCount})
-                                </Text>
+                          <Button
+                            variant="tertiary"
+                            fullWidth
+                            textAlign="left"
+                            pressed={selectedTier === "HEALTHY"}
+                            onClick={() => setSelectedTier(selectedTier === "HEALTHY" ? "ALL" : "HEALTHY")}
+                          >
+                            <BlockStack gap="100">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Icon source={CheckCircleIcon} tone="info" />
+                                  <Text variant="bodyMd" fontWeight="bold" as="span">
+                                    Healthy Margin ({summary.healthyCount})
+                                  </Text>
+                                </InlineStack>
+                                <Badge tone="info" size="small">{healthyMinThreshold}% - {starMinThreshold}%</Badge>
                               </InlineStack>
-                              <Badge tone="info" size="small">{healthyMinThreshold}% - {starMinThreshold}%</Badge>
-                            </InlineStack>
-                            <Text variant="caption" tone="subdued">
-                              Action: Protect margins. Keep supplier and fulfillment costs stable.
-                            </Text>
-                          </BlockStack>
-                        </Button>
-                      </Box>
+                              <Text variant="caption" tone="subdued">
+                                Action: Protect margins. Keep supplier and fulfillment costs stable.
+                              </Text>
+                            </BlockStack>
+                          </Button>
+                        </Box>
 
-                      {/* Low Margin Tier */}
-                      <Box
-                        background={selectedTier === "LOW_MARGIN" ? "bg-surface-selected" : "bg-surface-secondary"}
-                        padding="200"
-                        borderRadius="200"
-                        borderWidth="025"
-                        borderColor={selectedTier === "LOW_MARGIN" ? "border-focus" : "border"}
-                      >
-                        <Button
-                          variant="tertiary"
-                          fullWidth
-                          textAlign="left"
-                          pressed={selectedTier === "LOW_MARGIN"}
-                          onClick={() => setSelectedTier(selectedTier === "LOW_MARGIN" ? "ALL" : "LOW_MARGIN")}
+                        {/* Low Margin Tier */}
+                        <Box
+                          background={selectedTier === "LOW_MARGIN" ? "bg-surface-selected" : "bg-surface-secondary"}
+                          padding="200"
+                          borderRadius="200"
+                          borderWidth="025"
+                          borderColor={selectedTier === "LOW_MARGIN" ? "border-focus" : "border"}
                         >
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <InlineStack gap="150" blockAlign="center">
-                                <Icon source={AlertCircleIcon} tone="warning" />
-                                <Text variant="bodyMd" fontWeight="bold" as="span">
-                                  Low Margin ({summary.lowMarginCount})
-                                </Text>
+                          <Button
+                            variant="tertiary"
+                            fullWidth
+                            textAlign="left"
+                            pressed={selectedTier === "LOW_MARGIN"}
+                            onClick={() => setSelectedTier(selectedTier === "LOW_MARGIN" ? "ALL" : "LOW_MARGIN")}
+                          >
+                            <BlockStack gap="100">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Icon source={AlertCircleIcon} tone="warning" />
+                                  <Text variant="bodyMd" fontWeight="bold" as="span">
+                                    Low Margin ({summary.lowMarginCount})
+                                  </Text>
+                                </InlineStack>
+                                <Badge tone="warning" size="small">{bleederMaxThreshold}% - {healthyMinThreshold}%</Badge>
                               </InlineStack>
-                              <Badge tone="warning" size="small">{bleederMaxThreshold}% - {healthyMinThreshold}%</Badge>
-                            </InlineStack>
-                            <Text variant="caption" tone="subdued">
-                              Action: Optimize packaging, shipping deficit, and small price adjustments.
-                            </Text>
-                          </BlockStack>
-                        </Button>
-                      </Box>
+                              <Text variant="caption" tone="subdued">
+                                Action: Optimize packaging, shipping deficit, and small price adjustments.
+                              </Text>
+                            </BlockStack>
+                          </Button>
+                        </Box>
 
-                      {/* Bleeder Tier */}
-                      <Box
-                        background={selectedTier === "BLEEDER" ? "bg-surface-selected" : "bg-surface-secondary"}
-                        padding="200"
-                        borderRadius="200"
-                        borderWidth="025"
-                        borderColor={selectedTier === "BLEEDER" ? "border-focus" : "border"}
-                      >
-                        <Button
-                          variant="tertiary"
-                          fullWidth
-                          textAlign="left"
-                          pressed={selectedTier === "BLEEDER"}
-                          onClick={() => setSelectedTier(selectedTier === "BLEEDER" ? "ALL" : "BLEEDER")}
+                        {/* Bleeder Tier */}
+                        <Box
+                          background={selectedTier === "BLEEDER" ? "bg-surface-selected" : "bg-surface-secondary"}
+                          padding="200"
+                          borderRadius="200"
+                          borderWidth="025"
+                          borderColor={selectedTier === "BLEEDER" ? "border-focus" : "border"}
                         >
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <InlineStack gap="150" blockAlign="center">
-                                <Icon source={AlertTriangleIcon} tone="critical" />
-                                <Text variant="bodyMd" fontWeight="bold" as="span" tone="critical">
-                                  Profit Bleeders ({summary.bleederCount})
-                                </Text>
+                          <Button
+                            variant="tertiary"
+                            fullWidth
+                            textAlign="left"
+                            pressed={selectedTier === "BLEEDER"}
+                            onClick={() => setSelectedTier(selectedTier === "BLEEDER" ? "ALL" : "BLEEDER")}
+                          >
+                            <BlockStack gap="100">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Icon source={AlertTriangleIcon} tone="critical" />
+                                  <Text variant="bodyMd" fontWeight="bold" as="span" tone="critical">
+                                    Profit Bleeders ({summary.bleederCount})
+                                  </Text>
+                                </InlineStack>
+                                <Badge tone="critical" size="small">&lt; {bleederMaxThreshold}%</Badge>
                               </InlineStack>
-                              <Badge tone="critical" size="small">&lt; {bleederMaxThreshold}%</Badge>
-                            </InlineStack>
-                            <Text variant="caption" tone="subdued">
-                              Action: Urgent reprice via Smart Advisor or eliminate discounts.
-                            </Text>
-                          </BlockStack>
-                        </Button>
-                      </Box>
-                    </InlineGrid>
-                  </BlockStack>
-                </Card>
+                              <Text variant="caption" tone="subdued">
+                                Action: Urgent reprice via Smart Advisor or eliminate discounts.
+                              </Text>
+                            </BlockStack>
+                          </Button>
+                        </Box>
+                      </InlineGrid>
+                    </BlockStack>
+                  </Card>
+                </PlanLockOverlay>
 
                 {/* 2b. At-a-Glance Priority Order: Marketing Investment vs Margin Drag */}
                 {rankedItems.length > 0 && (
-                  <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                    <Card>
-                      <BlockStack gap="300">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <Text variant="headingSm" as="h3" tone="success">
-                            Deserves More Marketing Investment
-                          </Text>
-                          <Badge tone="success">Top Profit Drivers</Badge>
-                        </InlineStack>
-                        {summary.topDrivers.length > 0 ? (
-                          <BlockStack gap="200">
-                            {summary.topDrivers.map((item, idx) => (
-                              <Box key={`top-${item.productId}-${idx}`} background="bg-surface-success-subdued" padding="250" borderRadius="200">
-                                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                                  <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                    <Thumbnail
-                                      source={item.imageUrl || ProductIcon}
-                                      alt={item.title}
-                                      size="small"
-                                    />
-                                    <BlockStack gap="050">
-                                      <Text variant="bodySm" fontWeight="bold" as="span">
-                                        #{idx + 1} {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
-                                      </Text>
-                                      <Text variant="bodyXs" tone="subdued" as="span">
-                                        Profit: +${item.netProfit.toFixed(2)}/unit &bull; Margin: {item.netMarginPercent.toFixed(1)}%
-                                      </Text>
-                                    </BlockStack>
+                  <PlanLockOverlay
+                    isLocked={planLimits.lockRankingMarketingDrag}
+                    title="Marketing & Margin Drag Locked"
+                    description="Deserves More Marketing Investment and Quietly Dragging on Margin require Essential or Professional plan. Upgrade to unlock."
+                  >
+                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400" alignItems="start">
+                      <Card>
+                        <BlockStack gap="300">
+                          <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                            <Text variant="headingSm" as="h3" tone="success">
+                              Deserves More Marketing Investment
+                            </Text>
+                            <Badge tone="success">Top Profit Drivers</Badge>
+                          </InlineStack>
+                          {summary.topDrivers.length > 0 ? (
+                            <BlockStack gap="200">
+                              {topDriversPagination.paginatedItems.map((item, idx) => (
+                                <Box key={`top-${item.productId}-${idx}`} background="bg-surface-success-subdued" padding="300" borderRadius="200">
+                                  <InlineStack align="space-between" blockAlign="center" wrap={false} gap="300">
+                                    <Box minWidth="0" width="100%">
+                                      <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                        <Thumbnail
+                                          source={item.imageUrl || ProductIcon}
+                                          alt={item.title}
+                                          size="small"
+                                        />
+                                        <Box minWidth="0" width="100%">
+                                          <BlockStack gap="050">
+                                            <Text variant="bodySm" fontWeight="bold" as="span" truncate>
+                                              #{(topDriversPagination.page - 1) * 6 + idx + 1} {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
+                                            </Text>
+                                            <Text variant="bodyXs" tone="subdued" as="span">
+                                              Profit: +${item.netProfit.toFixed(2)}/unit &bull; Margin: {item.netMarginPercent.toFixed(1)}%
+                                            </Text>
+                                          </BlockStack>
+                                        </Box>
+                                      </InlineStack>
+                                    </Box>
+                                    <Button size="slim" onClick={() => setActiveModalProduct(item)}>
+                                      Breakdown
+                                    </Button>
                                   </InlineStack>
-                                  <Button size="slim" onClick={() => setActiveModalProduct(item)}>
-                                    Breakdown
-                                  </Button>
-                                </InlineStack>
-                              </Box>
-                            ))}
-                          </BlockStack>
-                        ) : (
-                          <Text variant="bodySm" tone="subdued" as="p">
-                            No profitable products found in the current filter.
-                          </Text>
-                        )}
-                      </BlockStack>
-                    </Card>
+                                </Box>
+                              ))}
+                              <ListPagination
+                                page={topDriversPagination.page}
+                                totalPages={topDriversPagination.totalPages}
+                                totalItems={topDriversPagination.totalItems}
+                                onPageChange={topDriversPagination.setPage}
+                              />
+                            </BlockStack>
+                          ) : (
+                            <Text variant="bodySm" tone="subdued" as="p">
+                              No profitable products found in the current filter.
+                            </Text>
+                          )}
+                        </BlockStack>
+                      </Card>
 
-                    <Card>
-                      <BlockStack gap="300">
-                        <InlineStack align="space-between" blockAlign="center">
-                          <Text variant="headingSm" as="h3" tone="critical">
-                            Quietly Dragging on Margin
-                          </Text>
-                          <Badge tone={summary.marginDraggers.length > 0 ? "critical" : "success"}>
-                            {summary.marginDraggers.length > 0 ? "Needs Attention" : "No Margin Drag"}
-                          </Badge>
-                        </InlineStack>
-                        {summary.marginDraggers.length > 0 ? (
-                          <BlockStack gap="200">
-                            {summary.marginDraggers.map((item, idx) => (
-                              <Box
-                                key={`drag-${item.productId}-${idx}`}
-                                background={item.netProfit <= 0 ? "bg-surface-critical-subdued" : "bg-surface-warning-subdued"}
-                                padding="250"
-                                borderRadius="200"
-                              >
-                                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                                  <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                    <Thumbnail
-                                      source={item.imageUrl || ProductIcon}
-                                      alt={item.title}
-                                      size="small"
-                                    />
-                                    <BlockStack gap="050">
-                                      <Text variant="bodySm" fontWeight="bold" as="span">
-                                        {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
-                                      </Text>
-                                      <Text variant="bodyXs" tone={item.netProfit <= 0 ? "critical" : "caution"} as="span">
-                                        {item.netProfit <= 0
-                                          ? `-$${Math.abs(item.netProfit).toFixed(2)}/unit`
-                                          : `+$${item.netProfit.toFixed(2)}/unit`} &bull; Margin: {item.netMarginPercent.toFixed(1)}%
-                                      </Text>
-                                    </BlockStack>
+                      <Card>
+                        <BlockStack gap="300">
+                          <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                            <Text variant="headingSm" as="h3" tone="critical">
+                              Quietly Dragging on Margin
+                            </Text>
+                            <Badge tone={summary.marginDraggers.length > 0 ? "critical" : "success"}>
+                              {summary.marginDraggers.length > 0 ? "Needs Attention" : "No Margin Drag"}
+                            </Badge>
+                          </InlineStack>
+                          {summary.marginDraggers.length > 0 ? (
+                            <BlockStack gap="200">
+                              {marginDraggersPagination.paginatedItems.map((item, idx) => (
+                                <Box
+                                  key={`drag-${item.productId}-${idx}`}
+                                  background={item.netProfit <= 0 ? "bg-surface-critical-subdued" : "bg-surface-warning-subdued"}
+                                  padding="300"
+                                  borderRadius="200"
+                                >
+                                  <InlineStack align="space-between" blockAlign="center" wrap={false} gap="300">
+                                    <Box minWidth="0" width="100%">
+                                      <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                        <Thumbnail
+                                          source={item.imageUrl || ProductIcon}
+                                          alt={item.title}
+                                          size="small"
+                                        />
+                                        <Box minWidth="0" width="100%">
+                                          <BlockStack gap="050">
+                                            <Text variant="bodySm" fontWeight="bold" as="span" truncate>
+                                              {item.title}{item.variantTitle ? ` (${item.variantTitle})` : ""}
+                                            </Text>
+                                            <Text variant="bodyXs" tone={item.netProfit <= 0 ? "critical" : "caution"} as="span">
+                                              {item.netProfit <= 0
+                                                ? `-$${Math.abs(item.netProfit).toFixed(2)}/unit`
+                                                : `+$${item.netProfit.toFixed(2)}/unit`} &bull; Margin: {item.netMarginPercent.toFixed(1)}%
+                                            </Text>
+                                          </BlockStack>
+                                        </Box>
+                                      </InlineStack>
+                                    </Box>
+                                    <Button
+                                      size="slim"
+                                      variant={item.netProfit <= 0 ? "primary" : "secondary"}
+                                      tone={item.netProfit <= 0 ? "critical" : undefined}
+                                      onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(item.sku || item.productId)}`)}
+                                    >
+                                      {item.netProfit <= 0 ? "Fix Price" : "Optimize"}
+                                    </Button>
                                   </InlineStack>
-                                  <Button
-                                    size="slim"
-                                    variant={item.netProfit <= 0 ? "primary" : "secondary"}
-                                    tone={item.netProfit <= 0 ? "critical" : undefined}
-                                    onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(item.sku || item.productId)}`)}
-                                  >
-                                    {item.netProfit <= 0 ? "Fix Price" : "Optimize"}
-                                  </Button>
-                                </InlineStack>
-                              </Box>
-                            ))}
-                          </BlockStack>
-                        ) : (
-                          <Text variant="bodySm" tone="subdued" as="p">
-                            All filtered products maintain healthy margins (&ge; 15%).
-                          </Text>
-                        )}
-                      </BlockStack>
-                    </Card>
-                  </InlineGrid>
+                                </Box>
+                              ))}
+                              <ListPagination
+                                page={marginDraggersPagination.page}
+                                totalPages={marginDraggersPagination.totalPages}
+                                totalItems={marginDraggersPagination.totalItems}
+                                onPageChange={marginDraggersPagination.setPage}
+                              />
+                            </BlockStack>
+                          ) : (
+                            <Text variant="bodySm" tone="subdued" as="p">
+                              All filtered products maintain healthy margins (&ge; 15%).
+                            </Text>
+                          )}
+                        </BlockStack>
+                      </Card>
+                    </InlineGrid>
+                  </PlanLockOverlay>
                 )}
 
                 {/* 3. Search, Filters & Controls Card */}
@@ -2384,11 +2499,11 @@ export default function ProductProfitabilityRanking() {
                             <Text variant="caption" tone="subdued" as="span">
                               SKU: {activeModalProduct.sku} | Rank #{activeModalProduct.rank} in Catalog
                             </Text>
-                            <div>
+                            <Box>
                               <Badge tone={activeModalProduct.badgeTone}>
                                 {activeModalProduct.tierLabel}
                               </Badge>
-                            </div>
+                            </Box>
                           </BlockStack>
                         </InlineStack>
 

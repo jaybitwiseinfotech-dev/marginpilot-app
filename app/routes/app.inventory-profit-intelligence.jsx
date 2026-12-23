@@ -28,71 +28,35 @@ import {
   ExportIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
+import { fetchAllShopifyProducts } from "../utils/shopifyCatalog.server";
+import { buildShopifyProductLookup, findShopifyMatch } from "../utils/shopifyProductMatch";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
+import { PlanLockOverlay } from "../components/PlanLockOverlay";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import { calculateMerchantEconomics } from "../utils/merchantEconomics";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements } from "../utils/planLimits";
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, session, billing } = await authenticate.admin(request);
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
   const shop = session.shop || "demo.myshopify.com";
 
   let shopifyCollections = [];
   let shopifyProducts = [];
 
-  // 1. Fetch live storefront catalog & inventory levels via Shopify Admin GraphQL
+  // 1. Fetch live storefront catalog & inventory levels via Shopify Admin GraphQL (paginated)
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query getCatalogForInventoryProfit {
-        collections(first: 50) {
-          nodes {
-            id
-            title
-            handle
-          }
-        }
-        products(first: 100) {
-          nodes {
-            id
-            title
-            handle
-            vendor
-            featuredImage {
-              url
-            }
-            collections(first: 10) {
-              nodes {
-                id
-                title
-              }
-            }
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                price
-                sku
-                inventoryQuantity
-                image {
-                  url
-                }
-                inventoryItem {
-                  unitCost {
-                    amount
-                  }
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    shopifyCollections = json.data?.collections?.nodes || [];
-    shopifyProducts = json.data?.products?.nodes || [];
+    const catalogData = await fetchAllShopifyProducts(admin, {
+      includeCollections: true,
+      includeHandle: true,
+      includeVendor: true,
+    });
+    shopifyCollections = catalogData.collections || [];
+    shopifyProducts = catalogData.products || [];
   } catch (err) {
     console.warn("[GraphQL] Could not query Shopify catalog for inventory profit:", err.message);
   }
@@ -100,7 +64,7 @@ export const loader = async ({ request }) => {
   // 2. Fetch stored product cost profiles from backend MongoDB
   let mongoProfiles = [];
   try {
-    const res = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+    const res = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
@@ -114,7 +78,7 @@ export const loader = async ({ request }) => {
   // 3. Fetch Hidden Cost Detector overrides
   let hiddenCostSummary = null;
   try {
-    const hcRes = await fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
+    const hcRes = await backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
     if (hcRes.ok) {
       const hcData = await hcRes.json();
       hiddenCostSummary = hcData.data || null;
@@ -126,8 +90,7 @@ export const loader = async ({ request }) => {
   // 4. Fetch 30-day real storefront order summary for real sales velocity & profit ranking
   let orderSummary30d = null;
   try {
-    const ordRes = await fetch(
-      `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=30d`
+    const ordRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=30d`
     );
     if (ordRes.ok) {
       orderSummary30d = await ordRes.json();
@@ -138,6 +101,7 @@ export const loader = async ({ request }) => {
 
   return {
     shop,
+    activePlanKey,
     shopifyCollections,
     shopifyProducts,
     mongoProfiles,
@@ -183,11 +147,13 @@ function normalizeProductId(id) {
 export default function InventoryProfitIntelligencePage() {
   const {
     shop,
+    activePlanKey = "free",
     shopifyProducts = [],
     mongoProfiles = [],
     hiddenCostSummary = null,
     orderSummary30d = null,
   } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const navigate = useNavigate();
   const { syncAction, refreshAction } = usePageSyncAndRefresh({
     syncToast: "Inventory Profit Intelligence synced",
@@ -262,11 +228,15 @@ export default function InventoryProfitIntelligencePage() {
     const rawItems = [];
 
     if (savedProfiles.length > 0) {
+      const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
       for (const sp of savedProfiles) {
-        const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
-        const matchedVariant =
-          matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-          matchedShopify?.variants?.nodes?.[0];
+        const { product: matchedShopify, variant: matchedVariant, imageUrl: shopifyImg } =
+          findShopifyMatch(shopifyLookup, {
+            productId: sp.productId,
+            variantId: sp.variantId,
+            sku: sp.sku,
+            title: sp.title,
+          });
 
         const rawVariantTitle = matchedVariant?.title || "";
         const variantTitle =
@@ -275,15 +245,18 @@ export default function InventoryProfitIntelligencePage() {
 
         const savedSalePrice = Number(sp.salePrice);
         const liveVariantPrice = parseFloat(matchedVariant?.price);
-        const eco = calculateMerchantEconomics(sp, {
-          hiddenCostSummary,
-          liveSalePrice:
-            Number.isFinite(savedSalePrice) && savedSalePrice > 0
-              ? savedSalePrice
-              : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
-                ? liveVariantPrice
-                : null,
-        });
+        const eco = calculateMerchantEconomics(
+          { ...sp, variantId: sp.variantId || matchedVariant?.id || "" },
+          {
+            hiddenCostSummary,
+            liveSalePrice:
+              Number.isFinite(savedSalePrice) && savedSalePrice > 0
+                ? savedSalePrice
+                : Number.isFinite(liveVariantPrice) && liveVariantPrice > 0
+                  ? liveVariantPrice
+                  : null,
+          }
+        );
 
         const stockOnHand =
           matchedVariant?.inventoryQuantity !== undefined &&
@@ -304,11 +277,7 @@ export default function InventoryProfitIntelligencePage() {
           title: sp.title || matchedShopify?.title || "Untitled Product",
           variantTitle,
           sku: sp.sku || matchedVariant?.sku || "N/A",
-          imageUrl:
-            sp.imageUrl ||
-            matchedVariant?.image?.url ||
-            matchedShopify?.featuredImage?.url ||
-            "",
+          imageUrl: sp.imageUrl || shopifyImg || "",
           stockOnHand,
           salePrice: eco.salePrice,
           cogs: eco.cogs,
@@ -597,349 +566,356 @@ export default function InventoryProfitIntelligencePage() {
             description="Connecting live Shopify stock levels, loaded unit costs, and profitability rankings to working capital."
           />
         ) : (
-          <BlockStack gap="500">
-            {/* Explanation Banner */}
-            <Banner tone="info">
-              <Text variant="bodySm" as="p">
-                <strong>Working Capital vs. Profitability:</strong> Shows how much cash is locked inside your current Shopify stock (<strong>Stock × Unit Cost</strong>) and flags products that rank poorly on{" "}
-                <strong>Product Profitability Ranking</strong> so you can free trapped cash instead of restocking low-return SKUs.
-              </Text>
-            </Banner>
-
-            {/* Top 4 Working Capital KPI Cards */}
-            <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    WORKING CAPITAL TIED UP
-                  </Text>
-                  <Text variant="heading2xl" as="p">
-                    {formatCurrency(summary.totalCapitalLoaded)}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    {summary.totalStockUnits.toLocaleString()} units in stock • COGS basis {formatCurrency(summary.totalCapitalCogs)}
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    CAPITAL IN LOW-PROFIT SKUS
-                  </Text>
-                  <Text
-                    variant="heading2xl"
-                    as="p"
-                    tone={summary.trappedCapitalLoaded > 0 ? "critical" : "success"}
-                  >
-                    {formatCurrency(summary.trappedCapitalLoaded)}
-                  </Text>
-                  <Text
-                    variant="bodyXs"
-                    as="p"
-                    tone={summary.flaggedSkuCount > 0 ? "critical" : "subdued"}
-                  >
-                    {summary.trappedSharePct}% of capital • {summary.flaggedSkuCount} flagged SKU(s) ({summary.trappedUnits} units)
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    EXPECTED PROFIT FROM STOCK
-                  </Text>
-                  <Text
-                    variant="heading2xl"
-                    as="p"
-                    tone={summary.totalExpectedProfit >= 0 ? "success" : "critical"}
-                  >
-                    {formatCurrency(summary.totalExpectedProfit)}
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    From {formatCurrency(summary.totalExpectedRevenue)} stock retail value
-                  </Text>
-                </BlockStack>
-              </Card>
-
-              <Card>
-                <BlockStack gap="100">
-                  <Text variant="headingXs" as="h6" tone="subdued">
-                    CAPITAL RETURN ON STOCK
-                  </Text>
-                  <Text
-                    variant="heading2xl"
-                    as="p"
-                    tone={
-                      summary.overallCapitalReturnPct >= 20
-                        ? "success"
-                        : summary.overallCapitalReturnPct > 0
-                          ? "caution"
-                          : "critical"
-                    }
-                  >
-                    {summary.overallCapitalReturnPct}%
-                  </Text>
-                  <Text variant="bodyXs" as="p" tone="subdued">
-                    {summary.starSkuCount} Star SKU(s) vs {summary.flaggedSkuCount} Low-Profit Flag(s)
-                  </Text>
-                </BlockStack>
-              </Card>
-            </InlineGrid>
-
-            {/* Flagged Low-Profit Capital Trap Alert */}
-            {summary.flaggedSkuCount > 0 && (
-              <Banner
-                tone="warning"
-                title={`Working Capital Alert: ${formatCurrency(summary.trappedCapitalLoaded)} is tied up in ${summary.flaggedSkuCount} low-profit / poorly ranked product(s)`}
-                action={{
-                  content: "Show Flagged SKUs Only",
-                  onAction: () => setStatusFilter("TRAPPED_LOW_PROFIT"),
-                }}
-                secondaryAction={{
-                  content: "Open Smart Pricing Advisor",
-                  onAction: () => navigate("/app/smart-pricing-advisor"),
-                }}
-              >
-                <p>
-                  {summary.trappedUnits.toLocaleString()} units in stock sit in low-margin or poorly ranked SKUs. Consider pausing reorders, raising prices, or running a clearance sale to convert this stock back into cash for higher-profit products.
-                </p>
+          <PlanLockOverlay
+            isLocked={planLimits.lockInventoryIntelPage}
+            title="Inventory Profit Intelligence Locked"
+            description="Inventory Profit Intelligence requires Essential or Professional plan. Upgrade to unlock."
+          >
+            <BlockStack gap="500">
+              {/* Explanation Banner */}
+              <Banner tone="info">
+                <Text variant="bodySm" as="p">
+                  <strong>Working Capital vs. Profitability:</strong> Shows how much cash is locked inside your current Shopify stock (<strong>Stock × Unit Cost</strong>) and flags products that rank poorly on{" "}
+                  <strong>Product Profitability Ranking</strong> so you can free trapped cash instead of restocking low-return SKUs.
+                </Text>
               </Banner>
-            )}
 
-            {/* Capital Allocation Health Bar */}
-            <Card>
-              <BlockStack gap="200">
-                <InlineStack align="space-between" blockAlign="center" wrap>
-                  <Text variant="headingSm" as="h3">
-                    Working Capital Health Split
-                  </Text>
-                  <Text variant="bodyXs" tone="subdued">
-                    Healthy / Star Capital: {(100 - summary.trappedSharePct).toFixed(1)}% &bull; Flagged Low-Profit Capital: {summary.trappedSharePct}%
-                  </Text>
-                </InlineStack>
-                <ProgressBar
-                  progress={Math.max(0, Math.min(100, Math.round(100 - summary.trappedSharePct)))}
-                  tone={summary.trappedSharePct > 35 ? "critical" : summary.trappedSharePct > 15 ? "highlight" : "success"}
-                  size="small"
-                />
-              </BlockStack>
-            </Card>
-
-            {/* Search, Filter & Sort Toolbar */}
-            <Card>
-              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-                <TextField
-                  label="Search Product or SKU"
-                  value={searchValue}
-                  onChange={setSearchValue}
-                  placeholder="e.g. Snowboard, sku-hosted-1"
-                  prefix={<Icon source={SearchIcon} />}
-                  autoComplete="off"
-                  clearButton
-                  onClearButtonClick={() => setSearchValue("")}
-                />
-                <Select
-                  label="Capital & Rank Status"
-                  options={[
-                    { label: "All Products", value: "ALL" },
-                    { label: "Flagged: Low-Profit / Trapped Capital", value: "TRAPPED_LOW_PROFIT" },
-                    { label: "Star Capital Return", value: "STAR_RETURN" },
-                    { label: "Healthy Return", value: "HEALTHY" },
-                    { label: "Out of Stock (0 units)", value: "OUT_OF_STOCK" },
-                  ]}
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                />
-                <Select
-                  label="Sort By"
-                  options={[
-                    { label: "Most Working Capital Tied Up", value: "capital_desc" },
-                    { label: "Worst Profitability Rank First", value: "rank_worst" },
-                    { label: "Best Profitability Rank First", value: "rank_best" },
-                    { label: "Highest Expected Stock Profit", value: "profit_desc" },
-                    { label: "Highest Stock Units", value: "stock_desc" },
-                  ]}
-                  value={sortBy}
-                  onChange={setSortBy}
-                />
-              </InlineGrid>
-            </Card>
-
-            {/* Productwise Inventory & Working Capital Table */}
-            <Card padding="0">
-              {mdUp ? (
-                <IndexTable
-                  resourceName={{ singular: "inventory product", plural: "inventory products" }}
-                  itemCount={paginatedItems.length}
-                  selectable={false}
-                  headings={[
-                    { title: "Product & Profitability Rank" },
-                    { title: "Live Stock" },
-                    { title: "Price & Loaded Cost" },
-                    { title: "Unit Profit & Margin" },
-                    { title: "Working Capital Tied Up" },
-                    { title: "Expected Stock Profit" },
-                    { title: "Strategic Action" },
-                  ]}
-                >
-                  {paginatedItems.map((item, idx) => (
-                    <IndexTable.Row id={`ipi-${item.key}`} key={`ipi-${item.key}`} position={idx}>
-                      <IndexTable.Cell>
-                        <InlineStack gap="300" blockAlign="center" wrap={false}>
-                          {item.imageUrl ? (
-                            <Thumbnail source={item.imageUrl} alt={item.title} size="small" />
-                          ) : (
-                            <Box background="bg-surface-secondary" padding="200" borderRadius="200">
-                              <Icon source={ProductIcon} tone="subdued" />
-                            </Box>
-                          )}
-                          <BlockStack gap="050">
-                            <InlineStack gap="100" blockAlign="center" wrap>
-                              <Badge tone="info" size="small">{`Rank #${item.profitRank}/${item.totalRankedCount}`}</Badge>
-                              <Text as="span" variant="bodyMd" fontWeight="bold">
-                                {item.title}
-                              </Text>
-                              {item.variantTitle && item.variantTitle !== "Default Title" && (
-                                <Badge tone="attention" size="small">
-                                  {item.variantTitle}
-                                </Badge>
-                              )}
-                            </InlineStack>
-                            <InlineStack gap="100" blockAlign="center" wrap>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                SKU: {item.sku}
-                              </Text>
-                              <Badge tone={item.statusTone} size="small">
-                                {item.statusLabel}
-                              </Badge>
-                            </InlineStack>
-                          </BlockStack>
-                        </InlineStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                            {item.stockOnHand.toLocaleString()} units
-                          </Text>
-                          <Text as="span" variant="bodyXs" tone="subdued">
-                            {item.daysOfSupply !== null
-                              ? `${item.daysOfSupply}d supply (${item.realUnits30d} sold/30d)`
-                              : `${item.realUnits30d} sold/30d`}
-                          </Text>
-                        </BlockStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyMd" fontWeight="semibold">
-                            {formatCurrency(item.salePrice)}
-                          </Text>
-                          <Text as="span" variant="bodyXs" tone="critical">
-                            Cost -{formatCurrency(item.unitLoadedCost)}/unit
-                          </Text>
-                        </BlockStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <BlockStack gap="050">
-                          <Badge tone={item.netMarginPercent >= tierThresholds.healthy ? "success" : item.netMarginPercent > tierThresholds.bleeder ? "warning" : "critical"}>
-                            {`${item.netMarginPercent}%`}
-                          </Badge>
-                          <Text
-                            as="span"
-                            variant="bodyXs"
-                            fontWeight="semibold"
-                            tone={item.unitNetProfit >= 0 ? "success" : "critical"}
-                          >
-                            {formatCurrency(item.unitNetProfit)} / unit
-                          </Text>
-                        </BlockStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <BlockStack gap="050">
-                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                            {formatCurrency(item.capitalTiedLoaded)}
-                          </Text>
-                          <Text as="span" variant="bodyXs" tone="subdued">
-                            COGS only: {formatCurrency(item.capitalTiedCogs)}
-                          </Text>
-                        </BlockStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <BlockStack gap="050">
-                          <Text
-                            as="span"
-                            variant="bodyMd"
-                            fontWeight="bold"
-                            tone={item.expectedStockProfit >= 0 ? "success" : "critical"}
-                          >
-                            {formatCurrency(item.expectedStockProfit)}
-                          </Text>
-                          <Text as="span" variant="bodyXs" tone="subdued">
-                            {item.capitalReturnPercent}% capital return
-                          </Text>
-                        </BlockStack>
-                      </IndexTable.Cell>
-
-                      <IndexTable.Cell>
-                        <InlineStack gap="150" blockAlign="center">
-                          <Button size="slim" onClick={() => setActiveModalItem(item)}>
-                            Inspect &amp; Free Cash
-                          </Button>
-                        </InlineStack>
-                      </IndexTable.Cell>
-                    </IndexTable.Row>
-                  ))}
-                </IndexTable>
-              ) : (
-                <Box padding="400">
-                  <BlockStack gap="300">
-                    {paginatedItems.map((item) => (
-                      <Box
-                        key={`ipi-mob-${item.key}`}
-                        padding="300"
-                        borderWidth="025"
-                        borderColor="border"
-                        borderRadius="200"
-                        background="bg-surface-secondary"
-                      >
-                        <BlockStack gap="200">
-                          <InlineStack align="space-between" blockAlign="center" wrap gap="100">
-                            <Text variant="bodyMd" fontWeight="bold">
-                              #{item.profitRank} {item.title}
-                            </Text>
-                            <Badge tone={item.statusTone}>{item.statusLabel}</Badge>
-                          </InlineStack>
-                          <InlineGrid columns={2} gap="200">
-                            <Text variant="bodyXs">Stock: {item.stockOnHand} units</Text>
-                            <Text variant="bodyXs">Margin: {item.netMarginPercent}%</Text>
-                            <Text variant="bodyXs">Capital: {formatCurrency(item.capitalTiedLoaded)}</Text>
-                            <Text variant="bodyXs" tone={item.expectedStockProfit >= 0 ? "success" : "critical"}>
-                              Stock Profit: {formatCurrency(item.expectedStockProfit)}
-                            </Text>
-                          </InlineGrid>
-                          <Text variant="bodyXs" tone="subdued">{item.actionRecommendation}</Text>
-                          <Button size="slim" onClick={() => setActiveModalItem(item)}>
-                            Inspect &amp; Free Cash
-                          </Button>
-                        </BlockStack>
-                      </Box>
-                    ))}
+              {/* Top 4 Working Capital KPI Cards */}
+              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
+                      WORKING CAPITAL TIED UP
+                    </Text>
+                    <Text variant="heading2xl" as="p">
+                      {formatCurrency(summary.totalCapitalLoaded)}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      {summary.totalStockUnits.toLocaleString()} units • COGS {formatCurrency(summary.totalCapitalCogs)}
+                    </Text>
                   </BlockStack>
-                </Box>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
+                      LOW-PROFIT CAPITAL
+                    </Text>
+                    <Text
+                      variant="heading2xl"
+                      as="p"
+                      tone={summary.trappedCapitalLoaded > 0 ? "critical" : "success"}
+                    >
+                      {formatCurrency(summary.trappedCapitalLoaded)}
+                    </Text>
+                    <Text
+                      variant="bodyXs"
+                      as="p"
+                      tone={summary.flaggedSkuCount > 0 ? "critical" : "subdued"}
+                      truncate
+                    >
+                      {summary.trappedSharePct}% capital • {summary.flaggedSkuCount} flagged SKUs
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
+                      EXPECTED STOCK PROFIT
+                    </Text>
+                    <Text
+                      variant="heading2xl"
+                      as="p"
+                      tone={summary.totalExpectedProfit >= 0 ? "success" : "critical"}
+                    >
+                      {formatCurrency(summary.totalExpectedProfit)}
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      From {formatCurrency(summary.totalExpectedRevenue)} retail value
+                    </Text>
+                  </BlockStack>
+                </Card>
+
+                <Card>
+                  <BlockStack gap="100">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
+                      CAPITAL RETURN ON STOCK
+                    </Text>
+                    <Text
+                      variant="heading2xl"
+                      as="p"
+                      tone={
+                        summary.overallCapitalReturnPct >= 20
+                          ? "success"
+                          : summary.overallCapitalReturnPct > 0
+                            ? "caution"
+                            : "critical"
+                      }
+                    >
+                      {summary.overallCapitalReturnPct}%
+                    </Text>
+                    <Text variant="bodyXs" as="p" tone="subdued">
+                      {summary.starSkuCount} Star SKU(s) vs {summary.flaggedSkuCount} Low-Profit Flag(s)
+                    </Text>
+                  </BlockStack>
+                </Card>
+              </InlineGrid>
+
+              {/* Flagged Low-Profit Capital Trap Alert */}
+              {summary.flaggedSkuCount > 0 && (
+                <Banner
+                  tone="warning"
+                  title={`Working Capital Alert: ${formatCurrency(summary.trappedCapitalLoaded)} is tied up in ${summary.flaggedSkuCount} low-profit / poorly ranked product(s)`}
+                  action={{
+                    content: "Show Flagged SKUs Only",
+                    onAction: () => setStatusFilter("TRAPPED_LOW_PROFIT"),
+                  }}
+                  secondaryAction={{
+                    content: "Open Smart Pricing Advisor",
+                    onAction: () => navigate("/app/smart-pricing-advisor"),
+                  }}
+                >
+                  <p>
+                    {summary.trappedUnits.toLocaleString()} units in stock sit in low-margin or poorly ranked SKUs. Consider pausing reorders, raising prices, or running a clearance sale to convert this stock back into cash for higher-profit products.
+                  </p>
+                </Banner>
               )}
-              <ListPagination
-                page={page}
-                totalPages={totalPages}
-                totalItems={totalItems}
-                onPageChange={setPage}
-              />
-            </Card>
-          </BlockStack>
+
+              {/* Capital Allocation Health Bar */}
+              <Card>
+                <BlockStack gap="200">
+                  <InlineStack align="space-between" blockAlign="center" wrap>
+                    <Text variant="headingSm" as="h3">
+                      Working Capital Health Split
+                    </Text>
+                    <Text variant="bodyXs" tone="subdued">
+                      Healthy / Star Capital: {(100 - summary.trappedSharePct).toFixed(1)}% &bull; Flagged Low-Profit Capital: {summary.trappedSharePct}%
+                    </Text>
+                  </InlineStack>
+                  <ProgressBar
+                    progress={Math.max(0, Math.min(100, Math.round(100 - summary.trappedSharePct)))}
+                    tone={summary.trappedSharePct > 35 ? "critical" : summary.trappedSharePct > 15 ? "highlight" : "success"}
+                    size="small"
+                  />
+                </BlockStack>
+              </Card>
+
+              {/* Search, Filter & Sort Toolbar */}
+              <Card>
+                <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                  <TextField
+                    label="Search Product or SKU"
+                    value={searchValue}
+                    onChange={setSearchValue}
+                    placeholder="e.g. Snowboard, sku-hosted-1"
+                    prefix={<Icon source={SearchIcon} />}
+                    autoComplete="off"
+                    clearButton
+                    onClearButtonClick={() => setSearchValue("")}
+                  />
+                  <Select
+                    label="Capital & Rank Status"
+                    options={[
+                      { label: "All Products", value: "ALL" },
+                      { label: "Flagged: Low-Profit / Trapped Capital", value: "TRAPPED_LOW_PROFIT" },
+                      { label: "Star Capital Return", value: "STAR_RETURN" },
+                      { label: "Healthy Return", value: "HEALTHY" },
+                      { label: "Out of Stock (0 units)", value: "OUT_OF_STOCK" },
+                    ]}
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                  />
+                  <Select
+                    label="Sort By"
+                    options={[
+                      { label: "Most Working Capital Tied Up", value: "capital_desc" },
+                      { label: "Worst Profitability Rank First", value: "rank_worst" },
+                      { label: "Best Profitability Rank First", value: "rank_best" },
+                      { label: "Highest Expected Stock Profit", value: "profit_desc" },
+                      { label: "Highest Stock Units", value: "stock_desc" },
+                    ]}
+                    value={sortBy}
+                    onChange={setSortBy}
+                  />
+                </InlineGrid>
+              </Card>
+
+              {/* Productwise Inventory & Working Capital Table */}
+              <Card padding="0">
+                {mdUp ? (
+                  <IndexTable
+                    resourceName={{ singular: "inventory product", plural: "inventory products" }}
+                    itemCount={paginatedItems.length}
+                    selectable={false}
+                    headings={[
+                      { title: "Product & Profitability Rank" },
+                      { title: "Live Stock" },
+                      { title: "Price & Loaded Cost" },
+                      { title: "Unit Profit & Margin" },
+                      { title: "Working Capital Tied Up" },
+                      { title: "Expected Stock Profit" },
+                      { title: "Strategic Action" },
+                    ]}
+                  >
+                    {paginatedItems.map((item, idx) => (
+                      <IndexTable.Row id={`ipi-${item.key}`} key={`ipi-${item.key}`} position={idx}>
+                        <IndexTable.Cell>
+                          <InlineStack gap="300" blockAlign="center" wrap={false}>
+                            {item.imageUrl ? (
+                              <Thumbnail source={item.imageUrl} alt={item.title} size="small" />
+                            ) : (
+                              <Box background="bg-surface-secondary" padding="200" borderRadius="200">
+                                <Icon source={ProductIcon} tone="subdued" />
+                              </Box>
+                            )}
+                            <BlockStack gap="050">
+                              <InlineStack gap="100" blockAlign="center" wrap>
+                                <Badge tone="info" size="small">{`Rank #${item.profitRank}/${item.totalRankedCount}`}</Badge>
+                                <Text as="span" variant="bodyMd" fontWeight="bold">
+                                  {item.title}
+                                </Text>
+                                {item.variantTitle && item.variantTitle !== "Default Title" && (
+                                  <Badge tone="attention" size="small">
+                                    {item.variantTitle}
+                                  </Badge>
+                                )}
+                              </InlineStack>
+                              <InlineStack gap="100" blockAlign="center" wrap>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  SKU: {item.sku}
+                                </Text>
+                                <Badge tone={item.statusTone} size="small">
+                                  {item.statusLabel}
+                                </Badge>
+                              </InlineStack>
+                            </BlockStack>
+                          </InlineStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                              {item.stockOnHand.toLocaleString()} units
+                            </Text>
+                            <Text as="span" variant="bodyXs" tone="subdued">
+                              {item.daysOfSupply !== null
+                                ? `${item.daysOfSupply}d supply (${item.realUnits30d} sold/30d)`
+                                : `${item.realUnits30d} sold/30d`}
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyMd" fontWeight="semibold">
+                              {formatCurrency(item.salePrice)}
+                            </Text>
+                            <Text as="span" variant="bodyXs" tone="critical">
+                              Cost -{formatCurrency(item.unitLoadedCost)}/unit
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Badge tone={item.netMarginPercent >= tierThresholds.healthy ? "success" : item.netMarginPercent > tierThresholds.bleeder ? "warning" : "critical"}>
+                              {`${item.netMarginPercent}%`}
+                            </Badge>
+                            <Text
+                              as="span"
+                              variant="bodyXs"
+                              fontWeight="semibold"
+                              tone={item.unitNetProfit >= 0 ? "success" : "critical"}
+                            >
+                              {formatCurrency(item.unitNetProfit)} / unit
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                              {formatCurrency(item.capitalTiedLoaded)}
+                            </Text>
+                            <Text as="span" variant="bodyXs" tone="subdued">
+                              COGS only: {formatCurrency(item.capitalTiedCogs)}
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <BlockStack gap="050">
+                            <Text
+                              as="span"
+                              variant="bodyMd"
+                              fontWeight="bold"
+                              tone={item.expectedStockProfit >= 0 ? "success" : "critical"}
+                            >
+                              {formatCurrency(item.expectedStockProfit)}
+                            </Text>
+                            <Text as="span" variant="bodyXs" tone="subdued">
+                              {item.capitalReturnPercent}% capital return
+                            </Text>
+                          </BlockStack>
+                        </IndexTable.Cell>
+
+                        <IndexTable.Cell>
+                          <InlineStack gap="150" blockAlign="center">
+                            <Button size="slim" onClick={() => setActiveModalItem(item)}>
+                              Inspect &amp; Free Cash
+                            </Button>
+                          </InlineStack>
+                        </IndexTable.Cell>
+                      </IndexTable.Row>
+                    ))}
+                  </IndexTable>
+                ) : (
+                  <Box padding="400">
+                    <BlockStack gap="300">
+                      {paginatedItems.map((item) => (
+                        <Box
+                          key={`ipi-mob-${item.key}`}
+                          padding="300"
+                          borderWidth="025"
+                          borderColor="border"
+                          borderRadius="200"
+                          background="bg-surface-secondary"
+                        >
+                          <BlockStack gap="200">
+                            <InlineStack align="space-between" blockAlign="center" wrap gap="100">
+                              <Text variant="bodyMd" fontWeight="bold">
+                                #{item.profitRank} {item.title}
+                              </Text>
+                              <Badge tone={item.statusTone}>{item.statusLabel}</Badge>
+                            </InlineStack>
+                            <InlineGrid columns={2} gap="200">
+                              <Text variant="bodyXs">Stock: {item.stockOnHand} units</Text>
+                              <Text variant="bodyXs">Margin: {item.netMarginPercent}%</Text>
+                              <Text variant="bodyXs">Capital: {formatCurrency(item.capitalTiedLoaded)}</Text>
+                              <Text variant="bodyXs" tone={item.expectedStockProfit >= 0 ? "success" : "critical"}>
+                                Stock Profit: {formatCurrency(item.expectedStockProfit)}
+                              </Text>
+                            </InlineGrid>
+                            <Text variant="bodyXs" tone="subdued">{item.actionRecommendation}</Text>
+                            <Button size="slim" onClick={() => setActiveModalItem(item)}>
+                              Inspect &amp; Free Cash
+                            </Button>
+                          </BlockStack>
+                        </Box>
+                      ))}
+                    </BlockStack>
+                  </Box>
+                )}
+                <ListPagination
+                  page={page}
+                  totalPages={totalPages}
+                  totalItems={totalItems}
+                  onPageChange={setPage}
+                />
+              </Card>
+            </BlockStack>
+          </PlanLockOverlay>
         )}
 
         {/* Capital & Clearance Breakdown Modal */}
@@ -1058,11 +1034,20 @@ export default function InventoryProfitIntelligencePage() {
                       <Text variant="headingXs" as="h5">Clearance Cash-Release Simulator</Text>
                       <TextField
                         label="Clearance Discount (%)"
-                        type="number"
-                        min={0}
-                        max={80}
+                        type="text"
+                        inputMode="decimal"
                         value={clearanceDiscountPct}
-                        onChange={setClearanceDiscountPct}
+                        onChange={(val) => {
+                          if (val === "") {
+                            setClearanceDiscountPct("");
+                            return;
+                          }
+                          const normalized = val.replace(/^0+(?=\d)/, "");
+                          if (!/^\d*(\.\d*)?$/.test(normalized)) return;
+                          const num = Number(normalized);
+                          if (Number.isNaN(num) || num < 0 || num > 80) return;
+                          setClearanceDiscountPct(normalized);
+                        }}
                         autoComplete="off"
                       />
                       {(() => {

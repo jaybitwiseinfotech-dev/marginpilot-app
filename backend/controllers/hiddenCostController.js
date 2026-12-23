@@ -1,4 +1,5 @@
 const HiddenCostSettings = require("../models/HiddenCostSettings");
+const ProfitLeakageSettings = require("../models/ProfitLeakageSettings");
 const ProductCostProfile = require("../models/ProductCostProfile");
 const { auditHiddenCost } = require("../services/hiddenCostService");
 const { recalculateOrdersForShop } = require("../services/orderProfitService");
@@ -15,6 +16,7 @@ exports.getHiddenCostSummary = async (req, res) => {
     if (!settings) {
       settings = await HiddenCostSettings.create({ shop });
     }
+    const leakageSettingsDoc = await ProfitLeakageSettings.findOne({ shop }).lean();
 
     // Query saved product profiles to calculate store-wide leakage (strictly saved products)
     const rawProducts = await ProductCostProfile.find({ shop });
@@ -131,6 +133,10 @@ exports.getHiddenCostSummary = async (req, res) => {
         largestCulprit: `${largestCulprit.name} (${largestPercent}%)`,
         categories,
         settings,
+        profitLeakageSettings: {
+          merchant: leakageSettingsDoc?.merchantOverrides || {},
+          competitor: leakageSettingsDoc?.competitorOverrides || {},
+        },
         auditedProducts,
       },
     });

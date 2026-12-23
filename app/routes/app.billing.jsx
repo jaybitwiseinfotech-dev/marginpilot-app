@@ -24,7 +24,7 @@ import {
 } from "@shopify/polaris";
 import { CheckCircleIcon, XSmallIcon } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 
 const PLANS = [
   {
@@ -34,56 +34,86 @@ const PLANS = [
     shopifyPlan: null,
     badgeLabel: "Free Tier",
     badgeTone: "info",
-    subtitle: "Essential profit tracking for store trial & catalog testing",
+    subtitle: "Essential profit tracking for One Day across up to 2 products per module",
     price: "$0",
     period: "/ month",
     priceNote: "No credit card required • Forever free",
     limits: [
-      { label: "Tracked Products", value: "Up to 10 SKUs" },
-      { label: "Competitors / Product", value: "1 competitor" },
-      { label: "Cost Waterfall", value: "Basic (COGS + Fees)" },
+      { label: "Tracked Products", value: "Up to 2 / section" },
+      { label: "Order Window", value: "One Day (max 5 units)" },
+      { label: "Report Cadence", value: "Daily Flash only" },
       { label: "Catalog Sync", value: "Every 8 hrs" },
     ],
     capabilities: [
       {
         included: true,
-        title: "Dashboard Access",
-        desc: "Basic store profit overview & alerts",
+        title: "Dashboard",
+        desc: "Today's profit for 2 products, margin recovery & AI modules",
+      },
+      {
+        included: true,
+        title: "Analytics",
+        desc: "Today's metrics & Margin Matrix for 2 own + 2 competitor products",
       },
       {
         included: true,
         title: "AI Profit Calculator",
-        desc: "True unit profit for up to 10 SKUs",
+        desc: "Today's sales (2 products, up to 5 units) & store vs. rival profiles",
+      },
+      {
+        included: true,
+        title: "Hidden Cost Detector",
+        desc: "Today's cost audit (2 products, up to 5 units) & fee breakdown",
+      },
+      {
+        included: true,
+        title: "Profit Leakage Detector",
+        desc: "Today's leakage scan (2 products, up to 5 units) & store audit",
+      },
+      {
+        included: true,
+        title: "Smart Pricing Advisor",
+        desc: "Today's storefront data (2 products, up to 5 units) & price matrix",
       },
       {
         included: true,
         title: "Product Profitability Ranking",
-        desc: "Top & bottom margin visibility",
+        desc: "Today's top & bottom rankings for 2 products (up to 5 units)",
       },
       {
         included: true,
-        title: "Store Analytics",
-        desc: "Standard 7-day profit & margin snapshot",
+        title: "Discount Impact Analyzer",
+        desc: "Preset discount simulations for up to 2 products",
       },
       {
         included: true,
-        title: "Catalog Sync",
-        desc: "Automated Shopify product & price sync",
+        title: "Supplier Cost Tracker",
+        desc: "Preset cost-hike impact modeling for up to 2 products",
+      },
+      {
+        included: true,
+        title: "Automated Profit Reports",
+        desc: "Daily Flash profit summary cadence",
+      },
+      {
+        included: true,
+        title: "Inventory Profit Intelligence",
+        desc: "Working capital & GMROI cash-release intelligence",
       },
       {
         included: false,
-        title: "Hidden Cost Detector",
-        desc: "Shipping, packaging & return loss audits",
+        title: "Competitor Price Intelligence",
+        desc: "Real-time rival pricing & deep-dive store economics",
       },
       {
         included: false,
-        title: "Smart Pricing Advisor",
-        desc: "Target-margin & competitor price engine",
+        title: "AI Sales Forecasting",
+        desc: "Campaign demand & net profit scenario simulator",
       },
       {
         included: false,
-        title: "AI Sales Forecasting & Reports",
-        desc: "Campaign forecasts & automated P&L",
+        title: "AI Business Recommendations",
+        desc: "5-pillar AI margin & growth action plan",
       },
     ],
   },
@@ -94,56 +124,86 @@ const PLANS = [
     shopifyPlan: "Starter",
     badgeLabel: "Tier 2",
     badgeTone: "new",
-    subtitle: "For growing stores uncovering hidden costs & margin leaks",
+    subtitle: "7-day profit tracking, summary KPIs & up to 5 products per section",
     price: "$9.99",
     period: "/ month",
     priceNote: "Consolidated on monthly Shopify invoice",
     limits: [
-      { label: "Tracked Products", value: "Up to 100 SKUs" },
-      { label: "Competitors / Product", value: "Up to 3 competitors" },
-      { label: "Cost Waterfall", value: "Full 6-Item Waterfall" },
+      { label: "Tracked Products", value: "Up to 5 / section" },
+      { label: "Order Window", value: "Up to 7 Days (10 units)" },
+      { label: "Report Cadence", value: "Daily + Weekly Brief" },
       { label: "Catalog Sync", value: "Hourly (60m)" },
     ],
     capabilities: [
       {
         included: true,
-        title: "Dashboard Access",
-        desc: "Full unified profit dashboard & velocity",
+        title: "Dashboard",
+        desc: "7-day profit for 5 products, summary KPIs & margin distribution",
+      },
+      {
+        included: true,
+        title: "Analytics",
+        desc: "7-day 6-Item Cost Waterfall & Margin Matrix (5 own + 5 rival)",
       },
       {
         included: true,
         title: "AI Profit Calculator",
-        desc: "Up to 100 SKUs with full cost matrix",
+        desc: "7-day sales (5 products, up to 10 units) & store vs. rival profiles",
       },
       {
         included: true,
         title: "Hidden Cost Detector",
-        desc: "Audit shipping deficits, fees & returns",
+        desc: "7-day hidden cost audit (5 products, up to 10 units) & breakdown",
       },
       {
         included: true,
         title: "Profit Leakage Detector",
-        desc: "Flag negative-margin & high-CAC SKUs",
+        desc: "7-day leakage scan (5 products, up to 10 units) & store audit",
+      },
+      {
+        included: true,
+        title: "Smart Pricing Advisor",
+        desc: "7-day storefront data (5 products, up to 10 units) & price matrix",
+      },
+      {
+        included: true,
+        title: "Product Profitability Ranking",
+        desc: "7-day rankings & bottom performers for 5 products (up to 10 units)",
       },
       {
         included: true,
         title: "Discount Impact Analyzer",
-        desc: "Break-even promo & volume modeling",
+        desc: "Summary KPIs & preset discount simulations for up to 5 products",
       },
       {
         included: true,
         title: "Supplier Cost Tracker",
-        desc: "Wholesale cost shift & drift alerts",
+        desc: "Preset cost-hike impact modeling for up to 5 products",
       },
       {
         included: true,
-        title: "Store Analytics",
-        desc: "90-day historical profit & margin trends",
+        title: "Automated Profit Reports",
+        desc: "Daily Flash + Weekly Brief & executive KPI cards",
+      },
+      {
+        included: true,
+        title: "Competitor Price Intelligence",
+        desc: "7-day deep dive & your store unit economics",
+      },
+      {
+        included: true,
+        title: "Inventory Profit Intelligence",
+        desc: "Working capital & GMROI cash-release intelligence",
       },
       {
         included: false,
-        title: "AI Forecasting & Exec Reports",
-        desc: "Sales forecasts & automated P&L exports",
+        title: "AI Sales Forecasting",
+        desc: "Campaign demand & net profit scenario simulator",
+      },
+      {
+        included: false,
+        title: "AI Business Recommendations",
+        desc: "5-pillar AI margin & growth action plan",
       },
     ],
   },
@@ -155,56 +215,86 @@ const PLANS = [
     badgeLabel: "Tier 3",
     badgeTone: "new",
     subtitle:
-      "For established stores needing AI pricing & inventory intelligence",
+      "30-day profit tracking, cost breakdown, custom inputs & up to 15 products per section",
     price: "$19.99",
     period: "/ month",
     priceNote: "Consolidated on monthly Shopify invoice",
     limits: [
-      { label: "Tracked Products", value: "Up to 500 SKUs" },
-      { label: "Competitors / Product", value: "Up to 10 competitors" },
-      { label: "Cost Waterfall", value: "Full 6-Item + Custom" },
+      { label: "Tracked Products", value: "Up to 15 / section" },
+      { label: "Order Window", value: "Up to 30 Days (20 units)" },
+      { label: "Report Cadence", value: "Daily + Weekly Brief" },
       { label: "Catalog Sync", value: "Every 30 mins" },
     ],
     capabilities: [
       {
         included: true,
-        title: "Dashboard Access",
-        desc: "Real-time profit telemetry & priority alerts",
+        title: "Dashboard",
+        desc: "30-day profit (15 products), KPIs, cost breakdown & margin distribution",
+      },
+      {
+        included: true,
+        title: "Analytics",
+        desc: "30-day Profit Trend, 6-Item Waterfall & Margin Matrix (15 each)",
+      },
+      {
+        included: true,
+        title: "AI Profit Calculator",
+        desc: "30-day sales (15 products, up to 20 units), KPIs & rival comparison",
+      },
+      {
+        included: true,
+        title: "Hidden Cost Detector",
+        desc: "30-day breakdown (15 products, up to 20 units), KPIs & comparison",
+      },
+      {
+        included: true,
+        title: "Profit Leakage Detector",
+        desc: "30-day leakage (15 products, up to 20 units), distribution & comparison",
       },
       {
         included: true,
         title: "Smart Pricing Advisor",
-        desc: "AI target-margin pricing for 500 SKUs",
+        desc: "30-day storefront (15 products, up to 20 units), KPIs & price matrix",
       },
       {
         included: true,
-        title: "Competitor Price Intelligence",
-        desc: "Track rival prices & market gaps",
+        title: "Product Profitability Ranking",
+        desc: "30-day rankings (15 products, up to 20 units) & profitability tiers",
       },
       {
         included: true,
-        title: "Inventory Profit Intelligence",
-        desc: "GMROI & trapped capital recovery",
-      },
-      {
-        included: true,
-        title: "AI Sales Forecasting",
-        desc: "Campaign revenue & net profit projections",
-      },
-      {
-        included: true,
-        title: "Discount & Leakage Suite",
-        desc: "Full promo guard & leakage audits",
+        title: "Discount Impact Analyzer",
+        desc: "Summary KPIs, custom %/$ discounts & up to 15 products",
       },
       {
         included: true,
         title: "Supplier Cost Tracker",
-        desc: "Automated wholesale drift & margin alerts",
+        desc: "Custom hike & supplier cost simulation for up to 15 products",
       },
       {
         included: true,
         title: "Automated Profit Reports",
-        desc: "Scheduled weekly & monthly P&L reports",
+        desc: "Daily Flash, Weekly Brief, executive KPIs & profit trend",
+      },
+      {
+        included: true,
+        title: "Competitor Price Intelligence",
+        desc: "30-day deep dive, store editing & rival economics",
+      },
+      {
+        included: true,
+        title: "Inventory Profit Intelligence",
+        desc: "Working capital & GMROI cash-release intelligence",
+      },
+      {
+        included: true,
+        title: "AI Sales Forecasting",
+        desc: "Campaign forecasts & profit simulator for up to 15 products",
+      },
+      {
+        included: false,
+        title: "AI Business Recommendations",
+        desc: "5-pillar AI margin & growth action plan",
       },
     ],
   },
@@ -216,56 +306,86 @@ const PLANS = [
     badgeLabel: "Most Popular",
     badgeTone: "warning",
     subtitle:
-      "Unlimited scale, priority sync & executive AI profit intelligence",
+      "Unlimited products, all date ranges & full AI intelligence across every page",
     price: "$39.99",
     period: "/ month",
     priceNote: "Consolidated on monthly Shopify invoice",
     limits: [
-      { label: "Tracked Products", value: "Unlimited SKUs" },
-      { label: "Competitors / Product", value: "Unlimited competitors" },
-      { label: "Cost Waterfall", value: "Unlimited + API Sync" },
+      { label: "Tracked Products", value: "Unlimited" },
+      { label: "Order Window", value: "All Time + Custom (Unlimited)" },
+      { label: "Report Cadence", value: "Daily + Weekly + Monthly" },
       { label: "Catalog Sync", value: "Every 15 mins" },
     ],
     capabilities: [
       {
         included: true,
-        title: "Dashboard Access",
-        desc: "Priority unified dashboard with live stream",
+        title: "Dashboard",
+        desc: "All-time profit, KPIs, cost breakdown & live app activity stream",
       },
       {
         included: true,
-        title: "AI Profit & Pricing Suite",
-        desc: "Unlimited SKUs across all 12 modules",
+        title: "Analytics",
+        desc: "All-time trends, 6-Item Waterfall, health alerts & full matrix",
       },
       {
         included: true,
-        title: "AI Business Recommendations",
-        desc: "Executive cross-module profit actions",
+        title: "AI Profit Calculator",
+        desc: "Unlimited products & units, KPIs & full arbitrage comparison",
       },
       {
         included: true,
-        title: "Competitor Price Intelligence",
-        desc: "Unlimited rival tracking & alerts",
+        title: "Hidden Cost Detector",
+        desc: "Unlimited cost audits, KPIs & head-to-head comparison",
       },
       {
         included: true,
-        title: "Inventory & Sales Forecasting",
-        desc: "Unlimited GMROI & campaign modeling",
+        title: "Profit Leakage Detector",
+        desc: "Unlimited leakage scans, distribution & rival comparison",
       },
       {
         included: true,
-        title: "Discount & Hidden Cost Guard",
-        desc: "Full catalog cost & promo protection",
+        title: "Smart Pricing Advisor",
+        desc: "Unlimited storefront sales, KPIs, fee optimizer & price matrix",
+      },
+      {
+        included: true,
+        title: "Product Profitability Ranking",
+        desc: "Unlimited rankings, tiers, marketing investment & margin drag",
+      },
+      {
+        included: true,
+        title: "Discount Impact Analyzer",
+        desc: "Summary KPIs, custom %/$, unlimited SKUs & sales winners",
+      },
+      {
+        included: true,
+        title: "Supplier Cost Tracker",
+        desc: "Custom hike & supplier cost simulation across unlimited SKUs",
       },
       {
         included: true,
         title: "Automated Profit Reports",
-        desc: "Daily, weekly & monthly P&L exports",
+        desc: "Daily, Weekly & Monthly P&L + trend & top/bottom drivers",
       },
       {
         included: true,
-        title: "Priority Support & Onboarding",
-        desc: "Dedicated profit analyst & SLA",
+        title: "Competitor Price Intelligence",
+        desc: "All-time deep dive, rival economics, variance & strategic takeaway",
+      },
+      {
+        included: true,
+        title: "Inventory Profit Intelligence",
+        desc: "Working capital & GMROI cash-release intelligence",
+      },
+      {
+        included: true,
+        title: "AI Sales Forecasting",
+        desc: "Unlimited campaign forecasts, simulator & rival comparisons",
+      },
+      {
+        included: true,
+        title: "AI Business Recommendations",
+        desc: "Full 5-pillar AI business recommendations & action tracking",
       },
     ],
   },
@@ -273,56 +393,132 @@ const PLANS = [
 
 const COMPARISON_ROWS = [
   {
-    feature: "Tracked Catalog SKUs",
-    values: ["Up to 10 SKUs", "Up to 100 SKUs", "Up to 500 SKUs", "Unlimited SKUs"],
+    feature: "Tracked Products / Section",
+    values: ["Up to 2", "Up to 5", "Up to 15", "Unlimited"],
   },
   {
-    feature: "Shopify Catalog Sync Frequency",
-    values: ["Every 8 hrs", "Every 60 mins", "Every 30 mins", "Every 15 mins"],
+    feature: "Order Window & Unit Cap",
+    values: [
+      "Today (max 5 units)",
+      "Up to 7 Days (10 units)",
+      "Up to 30 Days (20 units)",
+      "All Time + Custom (Unlimited)",
+    ],
   },
   {
-    feature: "AI Profit Calculator & Cost Waterfall",
-    values: ["Basic (COGS + Fees)", "Full 6-Item", "Full 6-Item + Custom", "Unlimited + API"],
+    feature: "Catalog Sync Frequency",
+    values: ["Every 8 hrs", "Hourly (60m)", "Every 30 mins", "Every 15 mins"],
   },
   {
-    feature: "Hidden Cost & Profit Leakage Detector",
-    values: [false, true, true, true],
+    feature: "Dashboard",
+    values: [
+      "Today (2 products)",
+      "7 Days + KPIs (5 products)",
+      "30 Days + Breakdown (15 products)",
+      "All Time + Live Activity",
+    ],
   },
   {
-    feature: "Discount Impact Analyzer",
-    values: [false, true, true, true],
+    feature: "Analytics",
+    values: [
+      "Today + Matrix (2 each)",
+      "7 Days + 6-Item Waterfall (5 each)",
+      "30 Days + Profit Trend (15 each)",
+      "All Time + Health Alerts",
+    ],
   },
   {
-    feature: "Supplier Cost Tracker & Drift Alerts",
-    values: [false, true, true, true],
+    feature: "AI Profit Calculator",
+    values: [
+      "Today (2 products, 5u)",
+      "7 Days (5 products, 10u)",
+      "30 Days + Comparison (15 each)",
+      "Unlimited + Arbitrage",
+    ],
+  },
+  {
+    feature: "Hidden Cost Detector",
+    values: [
+      "Today (2 products, 5u)",
+      "7 Days (5 products, 10u)",
+      "30 Days + Comparison (15 each)",
+      "Unlimited + Audit Comparison",
+    ],
+  },
+  {
+    feature: "Profit Leakage Detector",
+    values: [
+      "Today (2 products, 5u)",
+      "7 Days (5 products, 10u)",
+      "30 Days + Distribution (15 each)",
+      "Unlimited + Comparison",
+    ],
   },
   {
     feature: "Smart Pricing Advisor",
-    values: [false, false, "Up to 500 SKUs", "Unlimited SKUs"],
+    values: [
+      "Today + Matrix (2 products)",
+      "7 Days + Matrix (5 products)",
+      "30 Days + KPIs (15 products)",
+      "Unlimited + Fee Optimizer",
+    ],
   },
   {
-    feature: "Multi-Competitor Tracking per Product",
-    values: ["1 per product", "Up to 3 per product", "Up to 10 per product", "Unlimited"],
+    feature: "Product Profitability Ranking",
+    values: [
+      "Today (2 products, 5u)",
+      "7 Days (5 products, 10u)",
+      "30 Days + Tiers (15 products)",
+      "Unlimited + Marketing Drag",
+    ],
+  },
+  {
+    feature: "Discount Impact Analyzer",
+    values: [
+      "Presets (2 products)",
+      "KPIs + Presets (5 products)",
+      "Custom %/$ (15 products)",
+      "Unlimited + Sales Winners",
+    ],
+  },
+  {
+    feature: "Supplier Cost Tracker",
+    values: [
+      "Presets (2 products)",
+      "Presets (5 products)",
+      "Custom Hike (15 products)",
+      "Unlimited + Custom Hike",
+    ],
+  },
+  {
+    feature: "Automated Profit Reports",
+    values: [
+      "Daily Flash",
+      "Daily + Weekly Brief",
+      "Daily + Weekly + Trend",
+      "Daily, Weekly & Monthly P&L",
+    ],
   },
   {
     feature: "Competitor Price Intelligence",
-    values: ["Basic (1 Rival)", "Up to 3 Rivals / SKU", "Up to 100 Rivals", "Unlimited Rivals"],
+    values: [
+      false,
+      "7-Day Deep Dive & Store Econ",
+      "30-Day + Edit & Rival Econ",
+      "All Time + Variance & Takeaway",
+    ],
   },
   {
     feature: "Inventory Profit Intelligence (GMROI)",
-    values: [false, false, true, true],
+    values: [true, true, true, true],
   },
   {
     feature: "AI Sales Forecasting",
-    values: [false, false, true, true],
+    values: [false, false, "Up to 15 products", "Unlimited + Comparisons"],
   },
   {
-    feature: "Automated Profit Reports (P&L)",
-    values: [false, false, "Weekly & Monthly", "Daily, Weekly & Monthly"],
-  },
-  {
-    feature: "AI Business Recommendations & Priority SLA",
-    values: [false, false, false, true],
+    feature: "AI Business Recommendations",
+    values: [false, false, false, "Full 5-Pillar AI Actions"],
   },
 ];
 
@@ -401,7 +597,7 @@ export const loader = async ({ request }) => {
   };
 
   try {
-    const pRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+    const pRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
     if (pRes.ok) {
       const pJson = await pRes.json();
       const profiles = Array.isArray(pJson?.data) ? pJson.data : [];
@@ -862,28 +1058,55 @@ export default function BillingAndPlansPage() {
             <Divider />
             <DataTable
               columnContentTypes={["text", "text", "text", "text", "text"]}
+              verticalAlign="middle"
+              hasZebraStripingOnData
               headings={[
                 "Capability / Limit",
-                "Free ($0)",
-                "Starter ($9.99)",
-                "Essential ($19.99)",
-                "Professional ($39.99)",
+                ...[
+                  "Free ($0)",
+                  "Starter ($9.99)",
+                  "Essential ($19.99)",
+                  "Professional ($39.99)",
+                ].map((title) => (
+                  <Box
+                    key={title}
+                    style={{ textAlign: "center", width: "100%" }}
+                  >
+                    {title}
+                  </Box>
+                )),
               ]}
               rows={COMPARISON_ROWS.map((row) => [
-                <Text key={`${row.feature}-label`} as="span" variant="bodySm" fontWeight="medium">
+                <Text
+                  key={`${row.feature}-label`}
+                  as="span"
+                  variant="bodySm"
+                  fontWeight="medium"
+                >
                   {row.feature}
                 </Text>,
-                ...row.values.map((val, idx) =>
-                  val === true ? (
-                    <CheckCircleIconView key={`${row.feature}-${idx}`} />
-                  ) : val === false ? (
-                    <CrossIconView key={`${row.feature}-${idx}`} />
-                  ) : (
-                    <Text key={`${row.feature}-${idx}`} as="span" variant="bodySm" fontWeight="medium">
-                      {val}
-                    </Text>
-                  ),
-                ),
+                ...row.values.map((val, idx) => (
+                  <Box
+                    key={`${row.feature}-${idx}`}
+                    style={{
+                      display: "flex",
+                      justifyContent: "center",
+                      alignItems: "center",
+                      textAlign: "center",
+                      width: "100%",
+                    }}
+                  >
+                    {val === true ? (
+                      <CheckCircleIconView />
+                    ) : val === false ? (
+                      <CrossIconView />
+                    ) : (
+                      <Text as="span" variant="bodySm" fontWeight="medium">
+                        {val}
+                      </Text>
+                    )}
+                  </Box>
+                )),
               ])}
             />
           </Card>
@@ -909,17 +1132,18 @@ export default function BillingAndPlansPage() {
         >
           <Modal.Section>
             <Box paddingInline={{ xs: "300", sm: "0" }}>
-            <BlockStack gap="200">
-              <Text as="p" variant="bodyMd">
-                Your active <strong>{currentPlan.name}</strong> subscription will
-                be cancelled immediately, and Shopify will apply a prorated credit
-                to your next monthly invoice.
-              </Text>
-              <Text as="p" variant="bodySm" tone="subdued">
-                Your store will move to the Free tier (up to 10 SKUs, basic cost
-                waterfall, 8-hour catalog sync). You can upgrade again at any time.
-              </Text>
-            </BlockStack>
+              <BlockStack gap="200">
+                <Text as="p" variant="bodyMd">
+                  Your active <strong>{currentPlan.name}</strong> subscription will
+                  be cancelled immediately, and Shopify will apply a prorated credit
+                  to your next monthly invoice.
+                </Text>
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Your store will move to the Free tier (up to 2 products per
+                  section, Today order window, 8-hour catalog sync). You can
+                  upgrade again at any time.
+                </Text>
+              </BlockStack>
             </Box>
           </Modal.Section>
         </Modal>

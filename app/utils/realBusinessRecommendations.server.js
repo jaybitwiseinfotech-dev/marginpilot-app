@@ -1,4 +1,5 @@
 import { calculateMerchantEconomics } from "./merchantEconomics";
+import { buildShopifyProductLookup, findShopifyMatch } from "./shopifyProductMatch";
 
 function normalizeProductId(id) {
   const s = String(id || "").trim();
@@ -56,12 +57,17 @@ export function buildReal5PillarRecommendations({
 
   const catalog = [];
 
+  const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
+
   if (savedProfiles.length > 0) {
     for (const sp of savedProfiles) {
-      const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
-      const matchedVariant =
-        matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-        matchedShopify?.variants?.nodes?.[0];
+      const { product: matchedShopify, variant: matchedVariant, imageUrl: shopifyImg } =
+        findShopifyMatch(shopifyLookup, {
+          productId: sp.productId,
+          variantId: sp.variantId,
+          sku: sp.sku,
+          title: sp.title,
+        });
 
       const savedSalePrice = Number(sp.salePrice);
       const liveVariantPrice = parseFloat(matchedVariant?.price);
@@ -99,11 +105,7 @@ export function buildReal5PillarRecommendations({
         title: sp.title || matchedShopify?.title || "Untitled Product",
         sku: sp.sku || matchedVariant?.sku || "N/A",
         vendor: sp.vendor || matchedShopify?.vendor || "Primary Supplier",
-        imageUrl:
-          sp.imageUrl ||
-          matchedVariant?.image?.url ||
-          matchedShopify?.featuredImage?.url ||
-          "",
+        imageUrl: sp.imageUrl || shopifyImg || "",
         eco,
         previousCost: Number(sp.previousCost || 0),
         stockOnHand,
@@ -121,8 +123,16 @@ export function buildReal5PillarRecommendations({
   }
 
   const items = [];
+  const seenRecIds = new Map();
 
   for (const item of catalog) {
+    const normProdId = normalizeProductId(item.productId);
+    const normVarId = item.variantId ? normalizeProductId(item.variantId) : "";
+    const rawBaseId = `rec-product-${normProdId || item.sku || "item"}${normVarId ? `-${normVarId}` : ""}`;
+    const seenCount = seenRecIds.get(rawBaseId) || 0;
+    seenRecIds.set(rawBaseId, seenCount + 1);
+    const recId = seenCount === 0 ? rawBaseId : `${rawBaseId}-${seenCount + 1}`;
+
     const productRecs = [];
     const { eco, stockOnHand, units30d, competitor, campaign } = item;
     const price = Math.max(0.01, eco.salePrice);
@@ -161,7 +171,7 @@ export function buildReal5PillarRecommendations({
     if (unitProfit <= 0 && stockOnHand > 0) {
       const clearPrice = round2(price * 0.85);
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -214,7 +224,7 @@ export function buildReal5PillarRecommendations({
         const liftPerUnit = round2(newProfit - unitProfit);
 
         productRecs.push({
-          id: `rec-product-${item.sku || item.productId}`,
+          id: recId,
           productId: item.productId,
           sku: item.sku,
           productTitle: item.title,
@@ -263,7 +273,7 @@ export function buildReal5PillarRecommendations({
       const newMargin = targetMatchPrice > 0 ? round1((newProfit / targetMatchPrice) * 100) : 0;
 
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -301,7 +311,7 @@ export function buildReal5PillarRecommendations({
     const unsafeCampaign = campaign && Number(campaign.discountPercent || 0) > maxSafeDiscountPct;
     if (maxSafeDiscountPct < 15 || unsafeCampaign) {
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -347,7 +357,7 @@ export function buildReal5PillarRecommendations({
       const newMargin = round1((newProfit / price) * 100);
 
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -392,7 +402,7 @@ export function buildReal5PillarRecommendations({
       const newMargin = round1((newProfit / price) * 100);
 
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -436,7 +446,7 @@ export function buildReal5PillarRecommendations({
       const newMargin = round1((newProfit / price) * 100);
 
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,
@@ -474,7 +484,7 @@ export function buildReal5PillarRecommendations({
     if (margin >= 25 && unitProfit > 0) {
       const extraUnits = Math.max(10, Math.round(effectiveVolume * 0.25));
       productRecs.push({
-        id: `rec-product-${item.sku || item.productId}`,
+        id: recId,
         productId: item.productId,
         sku: item.sku,
         productTitle: item.title,

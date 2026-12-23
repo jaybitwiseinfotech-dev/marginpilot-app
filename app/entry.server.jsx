@@ -4,6 +4,9 @@ import { ServerRouter } from "react-router";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { startSalePriceScheduler } from "./utils/shopifySalePriceSync.server";
+
+startSalePriceScheduler();
 
 export const streamTimeout = 5000;
 

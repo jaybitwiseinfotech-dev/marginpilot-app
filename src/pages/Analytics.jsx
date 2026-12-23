@@ -485,674 +485,674 @@ export default function Analytics({ onNavigate }) {
     >
       <Box paddingInline={{ xs: "400", sm: "0" }}>
         <BlockStack gap="500">
-        {errorMsg && (
-          <Banner tone="critical" title="Analytics API Error">
-            <Text as="p" variant="bodyMd">
-              {errorMsg}
-            </Text>
-          </Banner>
-        )}
-
-        {/* Filter Bar */}
-        <Card>
-          <BlockStack gap="400">
-            <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-              <InlineStack gap="300" blockAlign="center" wrap>
-                <Text as="span" variant="bodySm" fontWeight="semibold">
-                  Date Range:
-                </Text>
-                <ButtonGroup variant="segmented">
-                  {RANGE_OPTIONS.map((opt) => (
-                    <Button
-                      key={opt.key}
-                      size="slim"
-                      pressed={range === opt.key}
-                      onClick={() => setRange(opt.key)}
-                    >
-                      {opt.label}
-                    </Button>
-                  ))}
-                </ButtonGroup>
-              </InlineStack>
-
-              <InlineStack gap="200" wrap>
-                <Badge tone={products.length > 0 ? "success" : "warning"}>
-                  {products.length} Own Store SKUs in App
-                </Badge>
-                <Badge tone={competitorItems.length > 0 ? "info" : "neutral"}>
-                  {competitorItems.length} Competitor Listings Tracked
-                </Badge>
-              </InlineStack>
-            </InlineStack>
-
-            <Divider />
-
-            <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
-              <Select
-                label="Vendor"
-                options={vendorOptions}
-                value={vendorFilter}
-                onChange={setVendorFilter}
-              />
-              <Select
-                label="Margin Tier"
-                options={tierOptions}
-                value={tierFilter}
-                onChange={setTierFilter}
-              />
-              <Select
-                label="Product Sort"
-                options={sortOptions}
-                value={sortBy}
-                onChange={setSortBy}
-              />
-            </InlineGrid>
-          </BlockStack>
-        </Card>
-
-        {/* Executive KPI Strip */}
-        <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" gap="200">
-                <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
-                  Net Sales ({analytics?.rangeLabel || "Last 30 Days"})
-                </Text>
-                <Badge tone={(kpis.netSalesDeltaPercent || 0) >= 0 ? "success" : "critical"}>
-                  {(kpis.netSalesDeltaPercent || 0) >= 0 ? "+" : ""}{kpis.netSalesDeltaPercent || 0}%
-                </Badge>
-              </InlineStack>
-              <Text as="p" variant="headingLg" fontWeight="bold">
-                {fmtMoney(kpis.netSales)}
+          {errorMsg && (
+            <Banner tone="critical" title="Analytics API Error">
+              <Text as="p" variant="bodyMd">
+                {errorMsg}
               </Text>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                Gross: {fmtMoney(kpis.grossSales)} · Discounts: -{fmtMoney(kpis.discounts)}
-              </Text>
-            </BlockStack>
-          </Card>
+            </Banner>
+          )}
 
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" gap="200">
-                <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
-                  True Net Profit
-                </Text>
-                <Badge tone={(kpis.netProfitDeltaPercent || 0) >= 0 ? "success" : "critical"}>
-                  {(kpis.netProfitDeltaPercent || 0) >= 0 ? "+" : ""}{kpis.netProfitDeltaPercent || 0}%
-                </Badge>
-              </InlineStack>
-              <Text
-                as="p"
-                variant="headingLg"
-                fontWeight="bold"
-                tone={(kpis.trueNetProfit || 0) >= 0 ? "success" : "critical"}
-              >
-                {fmtMoney(kpis.trueNetProfit)}
-              </Text>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                Net Margin: <strong>{kpis.netMarginPercent || 0}%</strong> · {fmtMoney(kpis.avgProfitPerUnit)}/unit
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" gap="200">
-                <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
-                  Total Costs &amp; Leakage
-                </Text>
-                <Badge tone="warning">MER {kpis.merPercent || 0}%</Badge>
-              </InlineStack>
-              <Text as="p" variant="headingLg" fontWeight="bold">
-                {fmtMoney(kpis.totalLoadedCost)}
-              </Text>
-              <Text as="span" variant="bodyXs" tone="subdued">
-                Hidden Leakage: {fmtMoney(kpis.hiddenLeakage)} · ROAS: {kpis.roas || 0}x
-              </Text>
-            </BlockStack>
-          </Card>
-
-          <Card>
-            <BlockStack gap="200">
-              <InlineStack align="space-between" blockAlign="center" gap="200">
-                <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
-                  Inventory Capital &amp; GMROI
-                </Text>
-                <Badge tone={(kpis.gmroi || 0) >= 2 ? "success" : "warning"}>
-                  {kpis.gmroi || 0}x GMROI
-                </Badge>
-              </InlineStack>
-              <Text as="p" variant="headingLg" fontWeight="bold">
-                {fmtMoney(kpis.totalInventoryValue)}
-              </Text>
-              <Text
-                as="span"
-                variant="bodyXs"
-                tone={(kpis.trappedCapital || 0) > 0 ? "critical" : "subdued"}
-              >
-                Trapped in Low-Margin SKUs: {fmtMoney(kpis.trappedCapital)}
-              </Text>
-            </BlockStack>
-          </Card>
-        </InlineGrid>
-
-        {/* Trend Chart + 6-Item Cost Waterfall */}
-        <InlineGrid columns={{ xs: 1, lg: "2fr 1fr" }} gap="400">
+          {/* Filter Bar */}
           <Card>
             <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                <BlockStack gap="050">
-                  <Text as="h2" variant="headingMd">
-                    Revenue, Costs &amp; True Net Profit Trend
+              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                <InlineStack gap="300" blockAlign="center" wrap>
+                  <Text as="span" variant="bodySm" fontWeight="semibold">
+                    Date Range:
                   </Text>
-                  <Text as="p" variant="bodyXs" tone="subdued">
-                    {analytics?.rangeLabel || "Last 30 Days"} across {kpis.productCount || 0} active SKUs ({(kpis.totalUnitsSold || 0).toLocaleString("en-US")} units)
-                  </Text>
-                </BlockStack>
-                <ButtonGroup variant="segmented">
-                  <Button
-                    size="slim"
-                    pressed={metricView === "all"}
-                    onClick={() => setMetricView("all")}
-                  >
-                    Sales vs Costs
-                  </Button>
-                  <Button
-                    size="slim"
-                    pressed={metricView === "profit"}
-                    onClick={() => setMetricView("profit")}
-                  >
-                    Net Profit Only
-                  </Button>
-                </ButtonGroup>
-              </InlineStack>
-              <TrendChart series={trendSeries} metricView={metricView} />
-            </BlockStack>
-          </Card>
+                  <ButtonGroup variant="segmented">
+                    {RANGE_OPTIONS.map((opt) => (
+                      <Button
+                        key={opt.key}
+                        size="slim"
+                        pressed={range === opt.key}
+                        onClick={() => setRange(opt.key)}
+                      >
+                        {opt.label}
+                      </Button>
+                    ))}
+                  </ButtonGroup>
+                </InlineStack>
 
-          <Card>
-            <BlockStack gap="300">
-              <InlineStack align="space-between" blockAlign="center">
-                <Text as="h2" variant="headingMd">
-                  6-Item Cost Waterfall
-                </Text>
-                <Badge tone="info">% of Gross</Badge>
-              </InlineStack>
-              <Text as="p" variant="bodyXs" tone="subdued">
-                How Gross Revenue converts into True Net Profit
-              </Text>
-              <BlockStack gap="250">
-                {waterfall.map((item) => {
-                  const isNet = item.key === "netProfit";
-                  const isGross = item.key === "grossSales";
-                  const tone = isGross
-                    ? "success"
-                    : isNet
-                      ? item.amount >= 0
-                        ? "success"
-                        : "critical"
-                      : "primary";
-                  const widthPct = Math.min(100, Math.max(0, Math.abs(item.percent)));
-                  return (
-                    <BlockStack key={item.key} gap="100">
-                      <InlineStack align="space-between" blockAlign="center">
-                        <Text
-                          as="span"
-                          variant="bodyXs"
-                          fontWeight={isNet || isGross ? "bold" : "medium"}
-                        >
-                          {item.label}
-                        </Text>
-                        <Text
-                          as="span"
-                          variant="bodyXs"
-                          fontWeight={isNet || isGross ? "bold" : "semibold"}
-                          tone={isNet ? (item.amount >= 0 ? "success" : "critical") : "subdued"}
-                        >
-                          {item.type === "deduction" ? "-" : ""}
-                          {fmtMoney(item.amount)} ({item.percent}%)
-                        </Text>
-                      </InlineStack>
-                      <ProgressBar progress={widthPct} size="small" tone={tone} />
-                    </BlockStack>
-                  );
-                })}
-              </BlockStack>
-            </BlockStack>
-          </Card>
-        </InlineGrid>
-
-        {/* Margin Health Distribution + Actionable Alerts */}
-        <InlineGrid columns={{ xs: 1, lg: "3fr 2fr" }} gap="400">
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center">
-                <BlockStack gap="050">
-                  <Text as="h2" variant="headingMd">
-                    Catalog Margin Health Distribution
-                  </Text>
-                  <Text as="p" variant="bodyXs" tone="subdued">
-                    Click any tier card to filter the SKU matrix below
-                  </Text>
-                </BlockStack>
-                {tierFilter !== "all" && (
-                  <Button variant="plain" size="slim" onClick={() => setTierFilter("all")}>
-                    Clear filter
-                  </Button>
-                )}
+                <InlineStack gap="200" wrap>
+                  <Badge tone={products.length > 0 ? "success" : "warning"}>
+                    {products.length} Own Store SKUs in App
+                  </Badge>
+                  <Badge tone={competitorItems.length > 0 ? "info" : "neutral"}>
+                    {competitorItems.length} Competitor Listings Tracked
+                  </Badge>
+                </InlineStack>
               </InlineStack>
 
-              <InlineGrid columns={{ xs: 2, sm: 4 }} gap="250">
-                {[
-                  { key: "healthy", label: "Healthy", sub: ">= 25%", tone: "success" },
-                  { key: "moderate", label: "Moderate", sub: "10% - 25%", tone: "info" },
-                  { key: "at_risk", label: "At-Risk", sub: "0% - 10%", tone: "warning" },
-                  { key: "loss", label: "Losing", sub: "< 0%", tone: "critical" },
-                ].map((t) => {
-                  const stat = healthDistribution[t.key] || { count: 0, netProfit: 0 };
-                  const isSelected = tierFilter === t.key;
-                  const sharePct = totalTierCount > 0 ? Math.round((stat.count / totalTierCount) * 100) : 0;
-                  return (
-                    <Box
-                      key={t.key}
-                      padding="250"
-                      borderRadius="200"
-                      borderWidth={isSelected ? "050" : "025"}
-                      borderColor={isSelected ? "border-emphasis" : "border"}
-                      background={isSelected ? "bg-surface-info" : "bg-surface"}
-                    >
-                      <BlockStack gap="150">
-                        <Badge tone={t.tone}>{t.label}</Badge>
-                        <Text as="p" variant="headingMd" fontWeight="bold">
-                          {stat.count} SKUs
-                        </Text>
-                        <Text as="span" variant="bodyXs" tone="subdued">
-                          {t.sub} ({sharePct}%)
-                        </Text>
-                        <Text as="span" variant="bodyXs" fontWeight="semibold">
-                          {fmtMoney(stat.netProfit)}
-                        </Text>
-                        <Button
-                          variant="plain"
-                          size="slim"
-                          onClick={() => setTierFilter(isSelected ? "all" : t.key)}
-                        >
-                          {isSelected ? "Selected" : "Filter"}
-                        </Button>
-                      </BlockStack>
-                    </Box>
-                  );
-                })}
+              <Divider />
+
+              <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">
+                <Select
+                  label="Vendor"
+                  options={vendorOptions}
+                  value={vendorFilter}
+                  onChange={setVendorFilter}
+                />
+                <Select
+                  label="Margin Tier"
+                  options={tierOptions}
+                  value={tierFilter}
+                  onChange={setTierFilter}
+                />
+                <Select
+                  label="Product Sort"
+                  options={sortOptions}
+                  value={sortBy}
+                  onChange={setSortBy}
+                />
               </InlineGrid>
             </BlockStack>
           </Card>
 
-          <Card>
-            <BlockStack gap="400">
-              <InlineStack align="space-between" blockAlign="center">
-                <Text as="h2" variant="headingMd">
-                  Actionable Profit Alerts
-                </Text>
-              </InlineStack>
-              <BlockStack gap="250">
-                {alerts.map((alert) => (
-                  <Box key={alert.id} background="bg-surface-secondary" padding="300" borderRadius="200">
-                    <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
-                      <BlockStack gap="050">
-                        <Text as="span" variant="bodySm" fontWeight="semibold">
-                          {alert.title}
-                        </Text>
-                        <Text as="span" variant="bodyXs" tone="subdued">
-                          {alert.description}
-                        </Text>
-                      </BlockStack>
-                      <Button size="slim" onClick={() => go(alert.route)}>
-                        {alert.actionLabel}
-                      </Button>
-                    </InlineStack>
-                  </Box>
-                ))}
-              </BlockStack>
-            </BlockStack>
-          </Card>
-        </InlineGrid>
-
-        {/* Product Profitability & Margin Matrix */}
-        <Card padding="0">
-          <Box padding="400">
-            <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-              <BlockStack gap="050">
-                <Text as="h2" variant="headingMd">
-                  Product Profitability &amp; Margin Matrix
-                </Text>
-                <Text as="p" variant="bodyXs" tone="subdued">
-                  Showing only products actively worked on in MarginPilot AI across your store &amp; tracked competitors
-                </Text>
-              </BlockStack>
-
-              <InlineStack gap="200" blockAlign="center" wrap>
-                <ButtonGroup variant="segmented">
-                  {[
-                    { id: "both", label: `Both (${visibleProducts.length + visibleCompetitors.length})` },
-                    { id: "own", label: `Own Store (${visibleProducts.length})` },
-                    { id: "competitor", label: `Competitor (${visibleCompetitors.length})` },
-                  ].map((tab) => (
-                    <Button
-                      key={tab.id}
-                      size="slim"
-                      pressed={matrixSection === tab.id}
-                      onClick={() => setMatrixSection(tab.id)}
-                    >
-                      {tab.label}
-                    </Button>
-                  ))}
-                </ButtonGroup>
-
-                <Box minWidth="240px">
-                  <TextField
-                    label="Search products"
-                    labelHidden
-                    placeholder="Search product, variant, SKU, or store..."
-                    value={searchQuery}
-                    onChange={setSearchQuery}
-                    prefix={<SearchIcon />}
-                    autoComplete="off"
-                    clearButton
-                    onClearButtonClick={() => setSearchQuery("")}
-                  />
-                </Box>
-              </InlineStack>
-            </InlineStack>
-          </Box>
-
-          {/* Section 1: Merchant Own Store Products */}
-          {(matrixSection === "both" || matrixSection === "own") && (
-            <BlockStack gap="0">
-              <Divider />
-              <Box background="bg-surface-secondary" paddingBlock="250" paddingInline="400">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <InlineStack gap="200" blockAlign="center">
-                    <Text as="span" variant="bodySm" fontWeight="bold">
-                      Merchant Own Store Product Analytics
-                    </Text>
-                    <Badge tone="success">{visibleProducts.length} Active in App</Badge>
-                  </InlineStack>
-                  <Button variant="plain" size="slim" onClick={() => go("/app/profit-calculator")}>
-                    Manage in AI Profit Calculator
-                  </Button>
+          {/* Executive KPI Strip */}
+          <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+            <Card>
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center" gap="200">
+                  <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
+                    Net Sales ({analytics?.rangeLabel || "Last 30 Days"})
+                  </Text>
+                  <Badge tone={(kpis.netSalesDeltaPercent || 0) >= 0 ? "success" : "critical"}>
+                    {(kpis.netSalesDeltaPercent || 0) >= 0 ? "+" : ""}{kpis.netSalesDeltaPercent || 0}%
+                  </Badge>
                 </InlineStack>
-              </Box>
-              <Divider />
+                <Text as="p" variant="headingLg" fontWeight="bold">
+                  {fmtMoney(kpis.netSales)}
+                </Text>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  Gross: {fmtMoney(kpis.grossSales)} · Discounts: -{fmtMoney(kpis.discounts)}
+                </Text>
+              </BlockStack>
+            </Card>
 
-              {visibleProducts.length === 0 ? (
-                <Box padding="600">
-                  <EmptyState heading="No Merchant Own Store products worked on yet" image="">
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Open AI Profit Calculator to analyze and save your first product.
-                    </Text>
-                  </EmptyState>
-                </Box>
-              ) : (
-                <IndexTable
-                  resourceName={{ singular: "product", plural: "products" }}
-                  itemCount={visibleProducts.length}
-                  selectable={false}
-                  headings={[
-                    { title: "Product" },
-                    { title: "Units", alignment: "end" },
-                    { title: "Net Sales", alignment: "end" },
-                    { title: "Loaded Cost", alignment: "end" },
-                    { title: "Net Profit", alignment: "end" },
-                    { title: "Margin" },
-                    { title: "Stock", alignment: "end" },
-                    { title: "Action" },
-                  ]}
+            <Card>
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center" gap="200">
+                  <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
+                    True Net Profit
+                  </Text>
+                  <Badge tone={(kpis.netProfitDeltaPercent || 0) >= 0 ? "success" : "critical"}>
+                    {(kpis.netProfitDeltaPercent || 0) >= 0 ? "+" : ""}{kpis.netProfitDeltaPercent || 0}%
+                  </Badge>
+                </InlineStack>
+                <Text
+                  as="p"
+                  variant="headingLg"
+                  fontWeight="bold"
+                  tone={(kpis.trueNetProfit || 0) >= 0 ? "success" : "critical"}
                 >
-                  {visibleProducts.map((p, idx) => {
-                    const hasVariant = Boolean(p.variantTitle && p.variantTitle !== "Default Title");
-                    const tierTone =
-                      p.marginTier === "healthy"
-                        ? "success"
-                        : p.marginTier === "moderate"
-                          ? "info"
-                          : p.marginTier === "at_risk"
-                            ? "warning"
-                            : "critical";
+                  {fmtMoney(kpis.trueNetProfit)}
+                </Text>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  Net Margin: <strong>{kpis.netMarginPercent || 0}%</strong> · {fmtMoney(kpis.avgProfitPerUnit)}/unit
+                </Text>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center" gap="200">
+                  <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
+                    Total Costs &amp; Leakage
+                  </Text>
+                  <Badge tone="warning">MER {kpis.merPercent || 0}%</Badge>
+                </InlineStack>
+                <Text as="p" variant="headingLg" fontWeight="bold">
+                  {fmtMoney(kpis.totalLoadedCost)}
+                </Text>
+                <Text as="span" variant="bodyXs" tone="subdued">
+                  Hidden Leakage: {fmtMoney(kpis.hiddenLeakage)} · ROAS: {kpis.roas || 0}x
+                </Text>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center" gap="200">
+                  <Text as="span" variant="bodySm" tone="subdued" fontWeight="semibold">
+                    Inventory Capital &amp; GMROI
+                  </Text>
+                  <Badge tone={(kpis.gmroi || 0) >= 2 ? "success" : "warning"}>
+                    {kpis.gmroi || 0}x GMROI
+                  </Badge>
+                </InlineStack>
+                <Text as="p" variant="headingLg" fontWeight="bold">
+                  {fmtMoney(kpis.totalInventoryValue)}
+                </Text>
+                <Text
+                  as="span"
+                  variant="bodyXs"
+                  tone={(kpis.trappedCapital || 0) > 0 ? "critical" : "subdued"}
+                >
+                  Trapped in Low-Margin SKUs: {fmtMoney(kpis.trappedCapital)}
+                </Text>
+              </BlockStack>
+            </Card>
+          </InlineGrid>
+
+          {/* Trend Chart + 6-Item Cost Waterfall */}
+          <InlineGrid columns={{ xs: 1, lg: "2fr 1fr" }} gap="400">
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                  <BlockStack gap="050">
+                    <Text as="h2" variant="headingMd">
+                      Revenue, Costs &amp; True Net Profit Trend
+                    </Text>
+                    <Text as="p" variant="bodyXs" tone="subdued">
+                      {analytics?.rangeLabel || "Last 30 Days"} across {kpis.productCount || 0} active SKUs ({(kpis.totalUnitsSold || 0).toLocaleString("en-US")} units)
+                    </Text>
+                  </BlockStack>
+                  <ButtonGroup variant="segmented">
+                    <Button
+                      size="slim"
+                      pressed={metricView === "all"}
+                      onClick={() => setMetricView("all")}
+                    >
+                      Sales vs Costs
+                    </Button>
+                    <Button
+                      size="slim"
+                      pressed={metricView === "profit"}
+                      onClick={() => setMetricView("profit")}
+                    >
+                      Net Profit Only
+                    </Button>
+                  </ButtonGroup>
+                </InlineStack>
+                <TrendChart series={trendSeries} metricView={metricView} />
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="300">
+                <InlineStack align="space-between" blockAlign="center">
+                  <Text as="h2" variant="headingMd">
+                    6-Item Cost Waterfall
+                  </Text>
+                  <Badge tone="info">% of Gross</Badge>
+                </InlineStack>
+                <Text as="p" variant="bodyXs" tone="subdued">
+                  How Gross Revenue converts into True Net Profit
+                </Text>
+                <BlockStack gap="250">
+                  {waterfall.map((item) => {
+                    const isNet = item.key === "netProfit";
+                    const isGross = item.key === "grossSales";
+                    const tone = isGross
+                      ? "success"
+                      : isNet
+                        ? item.amount >= 0
+                          ? "success"
+                          : "critical"
+                        : "primary";
+                    const widthPct = Math.min(100, Math.max(0, Math.abs(item.percent)));
                     return (
-                      <IndexTable.Row
-                        id={`own-${p.productId}-${p.variantId || idx}`}
-                        key={`own-${p.productId}-${p.variantId || idx}`}
-                        position={idx}
-                      >
-                        <IndexTable.Cell>
-                          <BlockStack gap="050">
-                            <InlineStack gap="200" blockAlign="center" wrap>
-                              <Text as="span" variant="bodySm" fontWeight="semibold">
-                                {p.title}
-                              </Text>
-                              {hasVariant && <Badge tone="info">Variant: {p.variantTitle}</Badge>}
-                            </InlineStack>
-                            <Text as="span" variant="bodyXs" tone="subdued">
-                              {p.sku} · {p.vendor}
-                            </Text>
-                          </BlockStack>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" alignment="end" numeric>
-                            {p.unitsSold.toLocaleString("en-US")}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" alignment="end" numeric>
-                            {fmtMoney(p.netSales)}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" tone="subdued" alignment="end" numeric>
-                            {fmtMoney(p.totalLoadedCost)}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
+                      <BlockStack key={item.key} gap="100">
+                        <InlineStack align="space-between" blockAlign="center">
                           <Text
                             as="span"
-                            variant="bodySm"
-                            fontWeight="bold"
-                            tone={p.netProfit >= 0 ? "success" : "critical"}
-                            alignment="end"
-                            numeric
+                            variant="bodyXs"
+                            fontWeight={isNet || isGross ? "bold" : "medium"}
                           >
-                            {fmtMoney(p.netProfit)}
+                            {item.label}
                           </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <InlineStack gap="150" blockAlign="center">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">
-                              {p.netMarginPercent}%
-                            </Text>
-                            <Badge tone={tierTone}>
-                              {p.marginTier === "healthy"
-                                ? "Healthy"
-                                : p.marginTier === "moderate"
-                                  ? "Moderate"
-                                  : p.marginTier === "at_risk"
-                                    ? "At-Risk"
-                                    : "Loss"}
-                            </Badge>
-                          </InlineStack>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" alignment="end" numeric>
-                            {p.inventoryQuantity}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Button
-                            size="slim"
-                            onClick={() =>
-                              go(
-                                p.marginTier === "loss" || p.marginTier === "at_risk"
-                                  ? "/app/smart-pricing-advisor"
-                                  : "/app/profit-calculator"
-                              )
-                            }
+                          <Text
+                            as="span"
+                            variant="bodyXs"
+                            fontWeight={isNet || isGross ? "bold" : "semibold"}
+                            tone={isNet ? (item.amount >= 0 ? "success" : "critical") : "subdued"}
                           >
-                            {p.marginTier === "loss" || p.marginTier === "at_risk" ? "Optimize Price" : "Inspect"}
-                          </Button>
-                        </IndexTable.Cell>
-                      </IndexTable.Row>
+                            {item.type === "deduction" ? "-" : ""}
+                            {fmtMoney(item.amount)} ({item.percent}%)
+                          </Text>
+                        </InlineStack>
+                        <ProgressBar progress={widthPct} size="small" tone={tone} />
+                      </BlockStack>
                     );
                   })}
-                </IndexTable>
-              )}
-            </BlockStack>
-          )}
+                </BlockStack>
+              </BlockStack>
+            </Card>
+          </InlineGrid>
 
-          {/* Section 2: Competitor Store Products */}
-          {(matrixSection === "both" || matrixSection === "competitor") && (
-            <BlockStack gap="0">
-              <Divider />
-              <Box background="bg-surface-secondary" paddingBlock="250" paddingInline="400">
-                <InlineStack align="space-between" blockAlign="center" wrap gap="200">
-                  <InlineStack gap="200" blockAlign="center" wrap>
-                    <Text as="span" variant="bodySm" fontWeight="bold">
-                      Competitor Store Product Analytics
+          {/* Margin Health Distribution + Actionable Alerts */}
+          <InlineGrid columns={{ xs: 1, lg: "3fr 2fr" }} gap="400">
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack align="space-between" blockAlign="center">
+                  <BlockStack gap="050">
+                    <Text as="h2" variant="headingMd">
+                      Catalog Margin Health Distribution
                     </Text>
-                    <Badge tone="info">{visibleCompetitors.length} Tracked Listings</Badge>
-                    <Badge>{competitorAnalytics?.summary?.uniqueCompetitorStores || 0} Competitor Stores</Badge>
-                  </InlineStack>
-                  <Button variant="plain" size="slim" onClick={() => go("/app/competitor-price-intelligence")}>
-                    Manage in Competitor Price Intelligence
-                  </Button>
+                    <Text as="p" variant="bodyXs" tone="subdued">
+                      Click any tier card to filter the SKU matrix below
+                    </Text>
+                  </BlockStack>
+                  {tierFilter !== "all" && (
+                    <Button variant="plain" size="slim" onClick={() => setTierFilter("all")}>
+                      Clear filter
+                    </Button>
+                  )}
                 </InlineStack>
-              </Box>
-              <Divider />
 
-              {visibleCompetitors.length === 0 ? (
-                <Box padding="600">
-                  <EmptyState heading="No Competitor Store products tracked yet" image="">
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      Open Competitor Price Intelligence to track competitor store pricing and match-price margins.
-                    </Text>
-                  </EmptyState>
-                </Box>
-              ) : (
-                <IndexTable
-                  resourceName={{ singular: "listing", plural: "listings" }}
-                  itemCount={visibleCompetitors.length}
-                  selectable={false}
-                  headings={[
-                    { title: "Product" },
-                    { title: "Competitor Store" },
-                    { title: "Competitor Price", alignment: "end" },
-                    { title: "Your Price", alignment: "end" },
-                    { title: "Price Gap", alignment: "end" },
-                    { title: "Match Margin" },
-                    { title: "Stock" },
-                    { title: "Action" },
-                  ]}
-                >
-                  {visibleCompetitors.map((c, idx) => {
-                    const hasVariant = Boolean(c.variantTitle && c.variantTitle !== "Default Title");
-                    const safetyTone =
-                      c.safetyStatus === "safe_to_match"
-                        ? "success"
-                        : c.safetyStatus === "risk_low_margin"
-                          ? "warning"
-                          : "critical";
+                <InlineGrid columns={{ xs: 2, sm: 4 }} gap="250">
+                  {[
+                    { key: "healthy", label: "Healthy", sub: ">= 25%", tone: "success" },
+                    { key: "moderate", label: "Moderate", sub: "10% - 25%", tone: "info" },
+                    { key: "at_risk", label: "At-Risk", sub: "0% - 10%", tone: "warning" },
+                    { key: "loss", label: "Losing", sub: "< 0%", tone: "critical" },
+                  ].map((t) => {
+                    const stat = healthDistribution[t.key] || { count: 0, netProfit: 0 };
+                    const isSelected = tierFilter === t.key;
+                    const sharePct = totalTierCount > 0 ? Math.round((stat.count / totalTierCount) * 100) : 0;
                     return (
-                      <IndexTable.Row id={`comp-${c.id}`} key={`comp-${c.id}`} position={idx}>
-                        <IndexTable.Cell>
-                          <BlockStack gap="050">
-                            <InlineStack gap="200" blockAlign="center" wrap>
-                              <Text as="span" variant="bodySm" fontWeight="semibold">
-                                {c.productTitle}
+                      <Box
+                        key={t.key}
+                        padding="250"
+                        borderRadius="200"
+                        borderWidth={isSelected ? "050" : "025"}
+                        borderColor={isSelected ? "border-emphasis" : "border"}
+                        background={isSelected ? "bg-surface-info" : "bg-surface"}
+                      >
+                        <BlockStack gap="150">
+                          <Badge tone={t.tone}>{t.label}</Badge>
+                          <Text as="p" variant="headingMd" fontWeight="bold">
+                            {stat.count} SKUs
+                          </Text>
+                          <Text as="span" variant="bodyXs" tone="subdued">
+                            {t.sub} ({sharePct}%)
+                          </Text>
+                          <Text as="span" variant="bodyXs" fontWeight="semibold">
+                            {fmtMoney(stat.netProfit)}
+                          </Text>
+                          <Button
+                            variant="plain"
+                            size="slim"
+                            onClick={() => setTierFilter(isSelected ? "all" : t.key)}
+                          >
+                            {isSelected ? "Selected" : "Filter"}
+                          </Button>
+                        </BlockStack>
+                      </Box>
+                    );
+                  })}
+                </InlineGrid>
+              </BlockStack>
+            </Card>
+
+            <Card>
+              <BlockStack gap="400">
+                <InlineStack align="space-between" blockAlign="center">
+                  <Text as="h2" variant="headingMd">
+                    Actionable Profit Alerts
+                  </Text>
+                </InlineStack>
+                <BlockStack gap="250">
+                  {alerts.map((alert) => (
+                    <Box key={alert.id} background="bg-surface-secondary" padding="300" borderRadius="200">
+                      <InlineStack align="space-between" blockAlign="center" gap="300" wrap>
+                        <BlockStack gap="050">
+                          <Text as="span" variant="bodySm" fontWeight="semibold">
+                            {alert.title}
+                          </Text>
+                          <Text as="span" variant="bodyXs" tone="subdued">
+                            {alert.description}
+                          </Text>
+                        </BlockStack>
+                        <Button size="slim" onClick={() => go(alert.route)}>
+                          {alert.actionLabel}
+                        </Button>
+                      </InlineStack>
+                    </Box>
+                  ))}
+                </BlockStack>
+              </BlockStack>
+            </Card>
+          </InlineGrid>
+
+          {/* Product Profitability & Margin Matrix */}
+          <Card padding="0">
+            <Box padding="400">
+              <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                <BlockStack gap="050">
+                  <Text as="h2" variant="headingMd">
+                    Product Profitability &amp; Margin Matrix
+                  </Text>
+                  <Text as="p" variant="bodyXs" tone="subdued">
+                    Showing only products actively worked on in MarginPilot AI across your store &amp; tracked competitors
+                  </Text>
+                </BlockStack>
+
+                <InlineStack gap="200" blockAlign="center" wrap>
+                  <ButtonGroup variant="segmented">
+                    {[
+                      { id: "both", label: `Both (${visibleProducts.length + visibleCompetitors.length})` },
+                      { id: "own", label: `Own Store (${visibleProducts.length})` },
+                      { id: "competitor", label: `Competitor (${visibleCompetitors.length})` },
+                    ].map((tab) => (
+                      <Button
+                        key={tab.id}
+                        size="slim"
+                        pressed={matrixSection === tab.id}
+                        onClick={() => setMatrixSection(tab.id)}
+                      >
+                        {tab.label}
+                      </Button>
+                    ))}
+                  </ButtonGroup>
+
+                  <Box minWidth="240px">
+                    <TextField
+                      label="Search products"
+                      labelHidden
+                      placeholder="Search product, variant, SKU, or store..."
+                      value={searchQuery}
+                      onChange={setSearchQuery}
+                      prefix={<SearchIcon />}
+                      autoComplete="off"
+                      clearButton
+                      onClearButtonClick={() => setSearchQuery("")}
+                    />
+                  </Box>
+                </InlineStack>
+              </InlineStack>
+            </Box>
+
+            {/* Section 1: Merchant Own Store Products */}
+            {(matrixSection === "both" || matrixSection === "own") && (
+              <BlockStack gap="0">
+                <Divider />
+                <Box background="bg-surface-secondary" paddingBlock="250" paddingInline="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                    <InlineStack gap="200" blockAlign="center">
+                      <Text as="span" variant="bodySm" fontWeight="bold">
+                        Merchant Own Store Product Analytics
+                      </Text>
+                      <Badge tone="success">{visibleProducts.length} Active in App</Badge>
+                    </InlineStack>
+                    <Button variant="plain" size="slim" onClick={() => go("/app/profit-calculator")}>
+                      Manage in AI Profit Calculator
+                    </Button>
+                  </InlineStack>
+                </Box>
+                <Divider />
+
+                {visibleProducts.length === 0 ? (
+                  <Box padding="600">
+                    <EmptyState heading="No Merchant Own Store products worked on yet" image="">
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Open AI Profit Calculator to analyze and save your first product.
+                      </Text>
+                    </EmptyState>
+                  </Box>
+                ) : (
+                  <IndexTable
+                    resourceName={{ singular: "product", plural: "products" }}
+                    itemCount={visibleProducts.length}
+                    selectable={false}
+                    headings={[
+                      { title: "Product" },
+                      { title: "Units", alignment: "end" },
+                      { title: "Net Sales", alignment: "end" },
+                      { title: "Loaded Cost", alignment: "end" },
+                      { title: "Net Profit", alignment: "end" },
+                      { title: "Margin" },
+                      { title: "Stock", alignment: "end" },
+                      { title: "Action" },
+                    ]}
+                  >
+                    {visibleProducts.map((p, idx) => {
+                      const hasVariant = Boolean(p.variantTitle && p.variantTitle !== "Default Title");
+                      const tierTone =
+                        p.marginTier === "healthy"
+                          ? "success"
+                          : p.marginTier === "moderate"
+                            ? "info"
+                            : p.marginTier === "at_risk"
+                              ? "warning"
+                              : "critical";
+                      return (
+                        <IndexTable.Row
+                          id={`own-${p.productId}-${p.variantId || idx}`}
+                          key={`own-${p.productId}-${p.variantId || idx}`}
+                          position={idx}
+                        >
+                          <IndexTable.Cell>
+                            <BlockStack gap="050">
+                              <InlineStack gap="200" blockAlign="center" wrap>
+                                <Text as="span" variant="bodySm" fontWeight="semibold">
+                                  {p.title}
+                                </Text>
+                                {hasVariant && <Badge tone="info">Variant: {p.variantTitle}</Badge>}
+                              </InlineStack>
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                {p.sku} · {p.vendor}
                               </Text>
-                              {hasVariant && <Badge tone="info">Variant: {c.variantTitle}</Badge>}
+                            </BlockStack>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                              {p.unitsSold.toLocaleString("en-US")}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                              {fmtMoney(p.netSales)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" tone="subdued" alignment="end" numeric>
+                              {fmtMoney(p.totalLoadedCost)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text
+                              as="span"
+                              variant="bodySm"
+                              fontWeight="bold"
+                              tone={p.netProfit >= 0 ? "success" : "critical"}
+                              alignment="end"
+                              numeric
+                            >
+                              {fmtMoney(p.netProfit)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <InlineStack gap="150" blockAlign="center">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">
+                                {p.netMarginPercent}%
+                              </Text>
+                              <Badge tone={tierTone}>
+                                {p.marginTier === "healthy"
+                                  ? "Healthy"
+                                  : p.marginTier === "moderate"
+                                    ? "Moderate"
+                                    : p.marginTier === "at_risk"
+                                      ? "At-Risk"
+                                      : "Loss"}
+                              </Badge>
                             </InlineStack>
-                            <Text as="span" variant="bodyXs" tone="subdued">
-                              {c.sku || "Tracked SKU"}
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                              {p.inventoryQuantity}
                             </Text>
-                          </BlockStack>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <BlockStack gap="100">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">
-                              {c.competitorStore}
-                            </Text>
-                            <Badge
-                              tone={
-                                c.position === "cheaper_than_us"
-                                  ? "critical"
-                                  : c.position === "pricier_than_us"
-                                    ? "success"
-                                    : "info"
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Button
+                              size="slim"
+                              onClick={() =>
+                                go(
+                                  p.marginTier === "loss" || p.marginTier === "at_risk"
+                                    ? "/app/smart-pricing-advisor"
+                                    : "/app/profit-calculator"
+                                )
                               }
                             >
-                              {c.position === "cheaper_than_us"
-                                ? "Cheaper than us"
-                                : c.position === "pricier_than_us"
-                                  ? "Pricier than us"
-                                  : "At market"}
-                            </Badge>
-                          </BlockStack>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" fontWeight="semibold" alignment="end" numeric>
-                            {fmtMoney(c.competitorLandedPrice)}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text as="span" variant="bodySm" alignment="end" numeric>
-                            {fmtMoney(c.myPrice)}
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Text
-                            as="span"
-                            variant="bodySm"
-                            fontWeight="semibold"
-                            tone={c.priceDiffDollar > 0 ? "critical" : "success"}
-                            alignment="end"
-                            numeric
-                          >
-                            {c.priceDiffDollar > 0 ? "+" : ""}
-                            {fmtMoney(c.priceDiffDollar)} ({c.priceDiffPercent > 0 ? "+" : ""}
-                            {c.priceDiffPercent}%)
-                          </Text>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <InlineStack gap="150" blockAlign="center">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">
-                              {c.matchMarginPercent}%
+                              {p.marginTier === "loss" || p.marginTier === "at_risk" ? "Optimize Price" : "Inspect"}
+                            </Button>
+                          </IndexTable.Cell>
+                        </IndexTable.Row>
+                      );
+                    })}
+                  </IndexTable>
+                )}
+              </BlockStack>
+            )}
+
+            {/* Section 2: Competitor Store Products */}
+            {(matrixSection === "both" || matrixSection === "competitor") && (
+              <BlockStack gap="0">
+                <Divider />
+                <Box background="bg-surface-secondary" paddingBlock="250" paddingInline="400">
+                  <InlineStack align="space-between" blockAlign="center" wrap gap="200">
+                    <InlineStack gap="200" blockAlign="center" wrap>
+                      <Text as="span" variant="bodySm" fontWeight="bold">
+                        Competitor Store Product Analytics
+                      </Text>
+                      <Badge tone="info">{visibleCompetitors.length} Tracked Listings</Badge>
+                      <Badge>{competitorAnalytics?.summary?.uniqueCompetitorStores || 0} Competitor Stores</Badge>
+                    </InlineStack>
+                    <Button variant="plain" size="slim" onClick={() => go("/app/competitor-price-intelligence")}>
+                      Manage in Competitor Price Intelligence
+                    </Button>
+                  </InlineStack>
+                </Box>
+                <Divider />
+
+                {visibleCompetitors.length === 0 ? (
+                  <Box padding="600">
+                    <EmptyState heading="No Competitor Store products tracked yet" image="">
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Open Competitor Price Intelligence to track competitor store pricing and match-price margins.
+                      </Text>
+                    </EmptyState>
+                  </Box>
+                ) : (
+                  <IndexTable
+                    resourceName={{ singular: "listing", plural: "listings" }}
+                    itemCount={visibleCompetitors.length}
+                    selectable={false}
+                    headings={[
+                      { title: "Product" },
+                      { title: "Competitor Store" },
+                      { title: "Competitor Price", alignment: "end" },
+                      { title: "Your Price", alignment: "end" },
+                      { title: "Price Gap", alignment: "end" },
+                      { title: "Match Margin" },
+                      { title: "Stock" },
+                      { title: "Action" },
+                    ]}
+                  >
+                    {visibleCompetitors.map((c, idx) => {
+                      const hasVariant = Boolean(c.variantTitle && c.variantTitle !== "Default Title");
+                      const safetyTone =
+                        c.safetyStatus === "safe_to_match"
+                          ? "success"
+                          : c.safetyStatus === "risk_low_margin"
+                            ? "warning"
+                            : "critical";
+                      return (
+                        <IndexTable.Row id={`comp-${c.id}`} key={`comp-${c.id}`} position={idx}>
+                          <IndexTable.Cell>
+                            <BlockStack gap="050">
+                              <InlineStack gap="200" blockAlign="center" wrap>
+                                <Text as="span" variant="bodySm" fontWeight="semibold">
+                                  {c.productTitle}
+                                </Text>
+                                {hasVariant && <Badge tone="info">Variant: {c.variantTitle}</Badge>}
+                              </InlineStack>
+                              <Text as="span" variant="bodyXs" tone="subdued">
+                                {c.sku || "Tracked SKU"}
+                              </Text>
+                            </BlockStack>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <BlockStack gap="100">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">
+                                {c.competitorStore}
+                              </Text>
+                              <Badge
+                                tone={
+                                  c.position === "cheaper_than_us"
+                                    ? "critical"
+                                    : c.position === "pricier_than_us"
+                                      ? "success"
+                                      : "info"
+                                }
+                              >
+                                {c.position === "cheaper_than_us"
+                                  ? "Cheaper than us"
+                                  : c.position === "pricier_than_us"
+                                    ? "Pricier than us"
+                                    : "At market"}
+                              </Badge>
+                            </BlockStack>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" fontWeight="semibold" alignment="end" numeric>
+                              {fmtMoney(c.competitorLandedPrice)}
                             </Text>
-                            <Badge tone={safetyTone}>
-                              {c.safetyStatus === "safe_to_match"
-                                ? "Safe to Match"
-                                : c.safetyStatus === "risk_low_margin"
-                                  ? "Low Margin"
-                                  : "Loss Risk"}
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text as="span" variant="bodySm" alignment="end" numeric>
+                              {fmtMoney(c.myPrice)}
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Text
+                              as="span"
+                              variant="bodySm"
+                              fontWeight="semibold"
+                              tone={c.priceDiffDollar > 0 ? "critical" : "success"}
+                              alignment="end"
+                              numeric
+                            >
+                              {c.priceDiffDollar > 0 ? "+" : ""}
+                              {fmtMoney(c.priceDiffDollar)} ({c.priceDiffPercent > 0 ? "+" : ""}
+                              {c.priceDiffPercent}%)
+                            </Text>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <InlineStack gap="150" blockAlign="center">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">
+                                {c.matchMarginPercent}%
+                              </Text>
+                              <Badge tone={safetyTone}>
+                                {c.safetyStatus === "safe_to_match"
+                                  ? "Safe to Match"
+                                  : c.safetyStatus === "risk_low_margin"
+                                    ? "Low Margin"
+                                    : "Loss Risk"}
+                              </Badge>
+                            </InlineStack>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Badge tone={c.inStock ? "success" : "critical"}>
+                              {c.inStock ? "In Stock" : "Out of Stock"}
                             </Badge>
-                          </InlineStack>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Badge tone={c.inStock ? "success" : "critical"}>
-                            {c.inStock ? "In Stock" : "Out of Stock"}
-                          </Badge>
-                        </IndexTable.Cell>
-                        <IndexTable.Cell>
-                          <Button size="slim" onClick={() => go("/app/competitor-price-intelligence")}>
-                            Compare
-                          </Button>
-                        </IndexTable.Cell>
-                      </IndexTable.Row>
-                    );
-                  })}
-                </IndexTable>
-              )}
-            </BlockStack>
-          )}
-        </Card>
-      </BlockStack>
+                          </IndexTable.Cell>
+                          <IndexTable.Cell>
+                            <Button size="slim" onClick={() => go("/app/competitor-price-intelligence")}>
+                              Compare
+                            </Button>
+                          </IndexTable.Cell>
+                        </IndexTable.Row>
+                      );
+                    })}
+                  </IndexTable>
+                )}
+              </BlockStack>
+            )}
+          </Card>
+        </BlockStack>
       </Box>
     </Page>
   );

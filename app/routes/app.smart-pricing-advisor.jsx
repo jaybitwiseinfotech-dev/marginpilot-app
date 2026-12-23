@@ -31,20 +31,28 @@ import {
   CheckIcon,
   ArrowRightIcon,
   ProductIcon,
-  SettingsIcon,
   InfoIcon,
   ViewIcon,
+  LockIcon,
 } from "@shopify/polaris-icons";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements, applyProductLimit, applyUnitCap } from "../utils/planLimits";
+import { PlanLockOverlay } from "../components/PlanLockOverlay";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
+import {
+  fetchAllShopifyProducts,
+  buildShopifyProductLookup,
+  findShopifyMatch,
+} from "../utils/shopifyCatalog.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import DollarField from "../components/DollarField";
 import PercentageField from "../components/PercentageField";
-import { calculateMerchantEconomics } from "../utils/merchantEconomics";
+import { calculateMerchantEconomics, calculateCompetitorEconomics } from "../utils/merchantEconomics";
 
 const TIMING_RANGE_STORAGE_KEY = "mp_hidden_cost_timing_range_v1";
 const TIMING_STORAGE_KEY = "mp_profit_calc_timing_v1";
@@ -202,10 +210,15 @@ function computeDurationAdjustedTargetMargin({
 }
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
+  const planLimits = getPlanEntitlements(activePlanKey);
   const url = new URL(request.url);
-  const orderPeriod = url.searchParams.get("period") || "30d";
+  const requestedPeriod = url.searchParams.get("period") || planLimits.defaultPeriod;
+  const orderPeriod = planLimits.allowedPeriods.includes(requestedPeriod)
+    ? requestedPeriod
+    : planLimits.defaultPeriod;
   const orderStartDate = url.searchParams.get("startDate") || "";
   const orderEndDate = url.searchParams.get("endDate") || "";
 
@@ -213,56 +226,13 @@ export const loader = async ({ request }) => {
   let shopifyProducts = [];
 
   try {
-    const response = await admin.graphql(
-      `#graphql
-      query getStoreCatalogForPricing {
-        collections(first: 50) {
-          nodes {
-            id
-            title
-            handle
-            productsCount {
-              count
-            }
-          }
-        }
-        products(first: 100) {
-          nodes {
-            id
-            title
-            handle
-            featuredImage {
-              url
-            }
-            collections(first: 10) {
-              nodes {
-                id
-                title
-              }
-            }
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                price
-                sku
-                image {
-                  url
-                }
-                inventoryItem {
-                  unitCost {
-                    amount
-                  }
-                }
-              }
-            }
-          }
-        }
-      }`
-    );
-    const json = await response.json();
-    shopifyCollections = json.data?.collections?.nodes || [];
-    shopifyProducts = json.data?.products?.nodes || [];
+    const catalogData = await fetchAllShopifyProducts(admin, {
+      includeCollections: true,
+      includeHandle: true,
+      includeInventory: false,
+    });
+    shopifyCollections = catalogData.collections || [];
+    shopifyProducts = catalogData.products || [];
   } catch (err) {
     console.error("[GraphQL] Failed to query catalog:", err.message);
   }
@@ -270,7 +240,7 @@ export const loader = async ({ request }) => {
   // Fetch stored cost profiles from MongoDB backend (ONLY products saved in AI Profit Calculator)
   let mongoProfiles = [];
   try {
-    const pRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+    const pRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
     if (pRes.ok) {
       const pData = await pRes.json();
       mongoProfiles = pData.data || [];
@@ -287,7 +257,7 @@ export const loader = async ({ request }) => {
   // Fetch pricing summary and stored settings from backend
   let backendSummary = null;
   try {
-    const res = await fetch(`${BACKEND_URL}/api/pricing-advisor/summary?shop=${encodeURIComponent(shop)}`);
+    const res = await backendFetch(`${BACKEND_URL}/api/pricing-advisor/summary?shop=${encodeURIComponent(shop)}`);
     if (res.ok) {
       const data = await res.json();
       backendSummary = data.data || null;
@@ -299,7 +269,7 @@ export const loader = async ({ request }) => {
   // Fetch Hidden Cost Detector overrides so Smart Pricing Advisor considers Hidden Cost Detector values
   let hiddenCostSummary = null;
   try {
-    const hcRes = await fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
+    const hcRes = await backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
     if (hcRes.ok) {
       const hcData = await hcRes.json();
       hiddenCostSummary = hcData.data || null;
@@ -313,14 +283,19 @@ export const loader = async ({ request }) => {
     backendSummary?.hiddenCostTimingRange ||
     "30d";
 
+  const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
+
   // Format ONLY products that were saved in the AI Profit Calculator
   const catalog = savedProductsInitial.map((sp) => {
-    const matchedShopify = shopifyProducts.find((p) => p.id === sp.productId);
-    const matchedVariant =
-      matchedShopify?.variants?.nodes?.find((v) => v.id === sp.variantId) ||
-      matchedShopify?.variants?.nodes?.[0];
+    const { product: matchedShopify, variant: matchedVariant, imageUrl: shopifyImg } =
+      findShopifyMatch(shopifyLookup, {
+        productId: sp.productId,
+        variantId: sp.variantId,
+        sku: sp.sku,
+        title: sp.title,
+      });
     const collectionIds = sp.collectionIds || matchedShopify?.collections?.nodes?.map((c) => c.id) || [];
-    const imageUrl = sp.imageUrl || matchedVariant?.image?.url || matchedShopify?.featuredImage?.url || "";
+    const imageUrl = sp.imageUrl || shopifyImg || "";
     const variantId = sp.variantId || matchedVariant?.id || "";
     const rawVariantTitle = matchedVariant?.title || "";
     const variantTitle =
@@ -337,7 +312,6 @@ export const loader = async ({ request }) => {
             ? Number(recData.currentPrice)
             : Number(sp.salePrice ?? 0);
     const salePrice = Number.isFinite(rawSalePrice) ? rawSalePrice : 0;
-    const cogs = sp.cogs !== undefined && sp.cogs !== null ? Number(sp.cogs) : 0;
 
     // Resolve all competitors saved in AI Profit Calculator / Hidden Cost Detector
     const rawCompetitors =
@@ -349,67 +323,22 @@ export const loader = async ({ request }) => {
 
     const resolvedCompetitors = rawCompetitors
       .map((comp, idx) => {
-        const compId = comp.competitorId || `comp-${idx + 1}`;
         const compPrice = Number(comp.salePrice || 0);
         if (compPrice <= 0 && !comp.storeName && !comp.title) return null;
 
-        const compOverride =
-          hiddenCostSummary?.settings?.skuOverrides?.find(
-            (o) => o.productId === `comp-${sp.productId}-${compId}`
-          ) ||
-          hiddenCostSummary?.settings?.skuOverrides?.find(
-            (o) => o.productId === `comp-${sp.productId}` || o.productId === sp.productId
-          );
-
-        const pkgCost = Number(compOverride?.packagingCost ?? comp.packagingCost ?? hiddenCostSummary?.settings?.defaultPackagingCost ?? 1.80);
-        const laborCost = Number(compOverride?.handlingLabor ?? comp.handlingLabor ?? hiddenCostSummary?.settings?.defaultHandlingLabor ?? 1.20);
-        const carrierDef = Number(compOverride?.carrierDeficit ?? comp.carrierDeficit ?? 0);
-
-        const gwRate = Number(comp.paymentGatewayRate ?? hiddenCostSummary?.settings?.defaultGatewayRate ?? 0.029);
-        const gwFixed = Number(comp.paymentGatewayFixed ?? hiddenCostSummary?.settings?.defaultGatewayFixed ?? 0.30);
-        const gwFee =
-          comp.gatewayFee !== undefined && !isNaN(Number(comp.gatewayFee))
-            ? Number(comp.gatewayFee)
-            : Number((compPrice > 0 ? compPrice * gwRate + gwFixed : 0).toFixed(2));
-        const retLoss =
-          comp.returnLoss !== undefined && !isNaN(Number(comp.returnLoss))
-            ? Number(comp.returnLoss)
-            : Number((Number(comp.returnRate ?? 0.05) * Number(comp.returnCostPerUnit ?? 15)).toFixed(2));
-
-        const baseDeductions = Number(
-          (
-            Number(comp.cogs ?? cogs) +
-            Number(comp.shippingCost ?? 0) +
-            gwFee +
-            Number(comp.adSpendPerUnit ?? 0) +
-            Number(comp.discountPerUnit ?? 0) +
-            retLoss +
-            pkgCost +
-            laborCost +
-            carrierDef
-          ).toFixed(2)
-        );
-        const compDeductions =
-          comp.totalDeductions !== undefined && Number(comp.totalDeductions) > 0 && !compOverride
-            ? Number(comp.totalDeductions)
-            : baseDeductions;
-        const compProfit =
-          comp.netProfit !== undefined && !compOverride
-            ? Number(parseFloat(comp.netProfit).toFixed(2))
-            : Number((compPrice - compDeductions).toFixed(2));
-        const compMargin =
-          comp.netMarginPercent !== undefined && !compOverride
-            ? Number(parseFloat(comp.netMarginPercent).toFixed(1))
-            : Number((compPrice > 0 ? ((compPrice - compDeductions) / compPrice) * 100 : 0).toFixed(1));
+        const compEco = calculateCompetitorEconomics(comp, sp, {
+          hiddenCostSummary,
+          compIdx: idx,
+        });
 
         return {
-          competitorId: compId,
+          competitorId: compEco.competitorId,
           storeName: comp.storeName || `Competitor ${idx + 1}`,
           title: comp.title || sp.title,
-          salePrice: compPrice,
-          totalDeductions: compDeductions,
-          netProfit: compProfit,
-          netMarginPercent: compMargin,
+          salePrice: compEco.salePrice,
+          totalDeductions: compEco.totalCost,
+          netProfit: compEco.netProfit,
+          netMarginPercent: compEco.netMarginPercent,
         };
       })
       .filter(Boolean);
@@ -430,10 +359,13 @@ export const loader = async ({ request }) => {
     const resolvedCompProfit = primaryComp ? primaryComp.netProfit : 0;
     const resolvedCompMargin = primaryComp ? primaryComp.netMarginPercent : 0;
 
-    const eco = calculateMerchantEconomics(sp, {
-      hiddenCostSummary,
-      liveSalePrice: salePrice,
-    });
+    const eco = calculateMerchantEconomics(
+      { ...sp, variantId: sp.variantId || variantId },
+      {
+        hiddenCostSummary,
+        liveSalePrice: salePrice,
+      }
+    );
 
     return {
       productId: sp.productId,
@@ -451,6 +383,7 @@ export const loader = async ({ request }) => {
       carrierDeficit: eco.carrierDeficit,
       gatewayRate: eco.gatewayRate,
       gatewayFixed: eco.gatewayFixed,
+      leakageGatewayFee: eco.leakageGatewayFee,
       adSpendPerUnit: eco.adSpendPerUnit,
       discountPerUnit: eco.discountPerUnit,
       returnRate: eco.returnRate,
@@ -497,8 +430,7 @@ export const loader = async ({ request }) => {
     const entries = await Promise.all(
       PRESET_PERIODS.map(async (pKey) => {
         try {
-          const rtRes = await fetch(
-            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
           );
           if (rtRes.ok) {
             return [pKey, await rtRes.json()];
@@ -517,7 +449,7 @@ export const loader = async ({ request }) => {
       const rtParams = new URLSearchParams({ shop, period: "custom" });
       if (orderStartDate) rtParams.set("startDate", orderStartDate);
       if (orderEndDate) rtParams.set("endDate", orderEndDate);
-      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const customRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
       if (customRes.ok) {
         realTimeProfitByPeriod.custom = await customRes.json();
       }
@@ -535,6 +467,7 @@ export const loader = async ({ request }) => {
     hiddenCostTimingRange,
     realTimeProfitByPeriod,
     orderPeriod,
+    activePlanKey,
     orderStartDate,
     orderEndDate,
   };
@@ -553,7 +486,7 @@ export const action = async ({ request }) => {
       const rtParams = new URLSearchParams({ shop, period: "custom" });
       if (startDate) rtParams.set("startDate", startDate);
       if (endDate) rtParams.set("endDate", endDate);
-      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
       const data = rtRes.ok ? await rtRes.json() : null;
       return { success: true, ok: true, intent: "fetch_custom_orders", data };
     } catch (err) {
@@ -572,7 +505,7 @@ export const action = async ({ request }) => {
     };
 
     try {
-      const res = await fetch(`${BACKEND_URL}/api/pricing-advisor/settings`, {
+      const res = await backendFetch(`${BACKEND_URL}/api/pricing-advisor/settings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -595,7 +528,7 @@ export const action = async ({ request }) => {
     };
 
     try {
-      const res = await fetch(`${BACKEND_URL}/api/pricing-advisor/sku-override`, {
+      const res = await backendFetch(`${BACKEND_URL}/api/pricing-advisor/sku-override`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -659,7 +592,7 @@ export const action = async ({ request }) => {
 
     // Sync price in MongoDB
     try {
-      await fetch(`${BACKEND_URL}/api/pricing-advisor/apply-price`, {
+      await backendFetch(`${BACKEND_URL}/api/pricing-advisor/apply-price`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ shop, productId, newPrice: parseFloat(newPrice) }),
@@ -703,7 +636,7 @@ export const action = async ({ request }) => {
         variantId: String(formData.get("variantId") || ""),
         title: String(formData.get("title") || ""),
       });
-      const res = await fetch(`${BACKEND_URL}/api/orders/product-history?${params.toString()}`);
+      const res = await backendFetch(`${BACKEND_URL}/api/orders/product-history?${params.toString()}`);
       const data = await res.json();
       if (!res.ok) {
         return { ok: false, intent: "product_order_history", error: data?.error || "Failed to load product history" };
@@ -738,7 +671,9 @@ export default function SmartPricingAdvisor() {
     orderPeriod = "30d",
     orderStartDate = "",
     orderEndDate = "",
+    activePlanKey = "free",
   } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const fetcher = useFetcher();
   const orderFetcher = useFetcher();
   const customOrderFetcher = useFetcher();
@@ -776,6 +711,7 @@ export default function SmartPricingAdvisor() {
       : null;
 
   const handleOrderPeriodChange = (nextPeriod) => {
+    if (!planLimits.allowedPeriods.includes(nextPeriod)) return;
     setActiveOrderPeriod(nextPeriod);
   };
 
@@ -876,6 +812,7 @@ export default function SmartPricingAdvisor() {
       ? String(selectedProduct.competitorDeductions)
       : ""
   );
+  const [competitorInputErrors, setCompetitorInputErrors] = useState({});
   const [roundingStrategyInput, setRoundingStrategyInput] = useState(
     backendSummary?.settings?.roundingStrategy || "99"
   );
@@ -990,8 +927,9 @@ export default function SmartPricingAdvisor() {
     const compPrice = Math.max(0, parseFloat(competitorPriceInput) || 0);
     const compCost = Math.max(0, parseFloat(competitorCostInput) || 0);
 
-    // Current Economics (synced with AI Profit Calculator + Hidden Cost Detector)
-    const currentGwFee = currentP > 0 ? (currentP * gwRate) + gwFixed : 0;
+    // Current Economics (synced with AI Profit Calculator + Hidden Cost Detector + Profit Leakage Detector)
+    const leakageGwFee = Math.max(0, Number(selectedProduct.leakageGatewayFee ?? 0));
+    const currentGwFee = (currentP > 0 ? (currentP * gwRate) + gwFixed : 0) + leakageGwFee;
     const returnLoss =
       selectedProduct.returnLoss !== undefined && !isNaN(Number(selectedProduct.returnLoss))
         ? Number(selectedProduct.returnLoss)
@@ -1033,7 +971,7 @@ export default function SmartPricingAdvisor() {
 
     // Smart Price Recommendation Formula
     const denom = Math.max(0.05, 1 - gwRate - targetMarginDecimal);
-    const rawRecommended = (nonPriceLoadedCosts + gwFixed) / denom;
+    const rawRecommended = (nonPriceLoadedCosts + gwFixed + leakageGwFee) / denom;
 
     // Rounding
     let finalRecommended = rawRecommended;
@@ -1050,7 +988,7 @@ export default function SmartPricingAdvisor() {
     }
 
     // Recommended Price Economics
-    const recGwFee = (finalRecommended * gwRate) + gwFixed;
+    const recGwFee = (finalRecommended * gwRate) + gwFixed + leakageGwFee;
     const recLoadedCost = nonPriceLoadedCosts + recGwFee;
     const recNetProfit = finalRecommended - recLoadedCost;
     const recMarginPercent = finalRecommended > 0 ? (recNetProfit / finalRecommended) * 100 : 0;
@@ -1151,7 +1089,7 @@ export default function SmartPricingAdvisor() {
     totalPages: catalogTotalPages,
     paginatedItems: paginatedCatalog,
     totalItems: catalogTotalItems,
-  } = usePagination(filteredCatalog);
+  } = usePagination(applyProductLimit(filteredCatalog, planLimits.productLimit));
 
   // Summary KPI Metrics
   const summaryMetrics = useMemo(() => {
@@ -1220,10 +1158,24 @@ export default function SmartPricingAdvisor() {
         null;
 
       const units = Math.max(0, Number(item.unitsSold || 0));
-      const actualUnitCost =
-        units > 0 && item.totalCost > 0
+      const netSalesVal = Number(item.netSales || 0);
+      const actualUnitCost = matchedCatalog
+        ? Number(matchedCatalog.currentLoadedCost || 0)
+        : units > 0 && item.totalCost > 0
           ? Number((item.totalCost / units).toFixed(2))
-          : matchedCatalog?.currentLoadedCost || 0;
+          : 0;
+      const totalCostVal =
+        matchedCatalog && units > 0
+          ? Number((actualUnitCost * units).toFixed(2))
+          : Number(item.totalCost || 0);
+      const netProfitVal =
+        matchedCatalog && units > 0
+          ? Number((netSalesVal - totalCostVal).toFixed(2))
+          : Number(item.netProfit || 0);
+      const marginPercentVal =
+        matchedCatalog && netSalesVal > 0
+          ? Number(((netProfitVal / netSalesVal) * 100).toFixed(1))
+          : Number(item.marginPercent || 0);
 
       let recommendedPrice = matchedCatalog?.recommendedPrice || 0;
       let recommendedNetProfit = matchedCatalog?.recommendedNetProfit || 0;
@@ -1239,7 +1191,10 @@ export default function SmartPricingAdvisor() {
         recommendedNetProfit = Number((recommendedPrice - (estNonGwCost + recGw)).toFixed(2));
       }
 
-      const actualUnitProfit = Number(item.unitNetProfit || 0);
+      const actualUnitProfit =
+        matchedCatalog && units > 0
+          ? Number((netProfitVal / units).toFixed(2))
+          : Number(item.unitNetProfit || 0);
       const unitLift =
         recommendedPrice > 0 && (matchedCatalog || actualUnitCost > 0)
           ? Number((recommendedNetProfit - actualUnitProfit).toFixed(2))
@@ -1251,6 +1206,10 @@ export default function SmartPricingAdvisor() {
 
       return {
         ...item,
+        totalCost: totalCostVal,
+        netProfit: netProfitVal,
+        marginPercent: marginPercentVal,
+        unitNetProfit: actualUnitProfit,
         variantTitle,
         matchedCatalog,
         actualUnitCost,
@@ -1269,6 +1228,10 @@ export default function SmartPricingAdvisor() {
         .toFixed(2)
     );
   }, [realTimeProductRows]);
+  const visibleRealTimeProductRows = useMemo(() => {
+    return applyUnitCap(realTimeProductRows, planLimits.maxUnitsSold, planLimits.productLimit);
+  }, [realTimeProductRows, planLimits.maxUnitsSold, planLimits.productLimit]);
+  const realTimeProductPagination = usePagination(visibleRealTimeProductRows);
   const selectedStorefrontProductRow = realTimeProductRows.find(
     (item) => item.matchedCatalog === selectedProduct
   );
@@ -1372,7 +1335,7 @@ export default function SmartPricingAdvisor() {
               p.competitors.find((c, cIdx) => (c.competitorId || `comp-${cIdx + 1}`) === activeCompId) ||
               p.competitors[0];
             return (
-              <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+              <Box role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                 <BlockStack gap="100">
                   {p.competitors.length > 1 ? (
                     <Select
@@ -1399,7 +1362,7 @@ export default function SmartPricingAdvisor() {
                     </Text>
                   </InlineStack>
                 </BlockStack>
-              </div>
+              </Box>
             );
           })() : p.competitorPrice > 0 ? (
             <BlockStack gap="050">
@@ -1623,7 +1586,7 @@ export default function SmartPricingAdvisor() {
                       p.competitors.find((c, cIdx) => (c.competitorId || `comp-${cIdx + 1}`) === activeCompId) ||
                       p.competitors[0];
                     return (
-                      <div role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                      <Box role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         <BlockStack gap="100">
                           {p.competitors.length > 1 ? (
                             <Select
@@ -1648,7 +1611,7 @@ export default function SmartPricingAdvisor() {
                             </Text>
                           </Text>
                         </BlockStack>
-                      </div>
+                      </Box>
                     );
                   })() : p.competitorPrice > 0 ? (
                     <Text variant="bodySm" fontWeight="semibold" as="span">
@@ -1701,11 +1664,6 @@ export default function SmartPricingAdvisor() {
     <Page
       title="MarginPilot AI - Smart Pricing Advisor"
       subtitle="Recommends the best selling price based on fully loaded costs and target margins, cross-checked with competitor intelligence."
-      primaryAction={{
-        content: "Pricing Rules",
-        icon: SettingsIcon,
-        onAction: () => setIsSettingsModalOpen(true),
-      }}
       secondaryActions={[syncAction, refreshAction]}
     >
       <Box paddingInline={{ xs: "400", sm: "0" }}>
@@ -1735,21 +1693,21 @@ export default function SmartPricingAdvisor() {
               <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
                 <Card>
                   <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
-                      ANNUAL PROFIT LIFT POTENTIAL
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
+                      ANNUAL PROFIT LIFT
                     </Text>
                     <Text variant="heading2xl" as="p" tone="success">
                       +${summaryMetrics.totalAnnualLift.toFixed(2)}
                     </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Additional profit by aligning underpriced SKUs to target margins
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      Aligning underpriced SKUs
                     </Text>
                   </BlockStack>
                 </Card>
 
                 <Card>
                   <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
                       AVERAGE MARGIN LIFT
                     </Text>
                     <InlineStack gap="150" blockAlign="baseline">
@@ -1761,36 +1719,36 @@ export default function SmartPricingAdvisor() {
                         {summaryMetrics.avgRecMargin}%
                       </Text>
                     </InlineStack>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Store-wide net margin improvement
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      Store-wide net margin lift
                     </Text>
                   </BlockStack>
                 </Card>
 
                 <Card>
                   <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
                       UNDERPRICED SKUS
                     </Text>
                     <Text variant="heading2xl" as="p" tone="critical">
                       {summaryMetrics.underpriced}
                     </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Products currently generating below target margin
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      Below target margin
                     </Text>
                   </BlockStack>
                 </Card>
 
                 <Card>
                   <BlockStack gap="100">
-                    <Text variant="headingXs" as="h6" tone="subdued">
+                    <Text variant="headingXs" as="h6" tone="subdued" truncate>
                       MARKET COMPETITIVE SKUS
                     </Text>
                     <Text variant="heading2xl" as="p" tone="highlight">
                       {summaryMetrics.competitiveAdvantage}
                     </Text>
-                    <Text variant="bodyXs" as="p" tone="subdued">
-                      Recommended prices equal to or below competitor benchmark
+                    <Text variant="bodyXs" as="p" tone="subdued" truncate>
+                      At or below competitor price
                     </Text>
                   </BlockStack>
                 </Card>
@@ -1841,14 +1799,14 @@ export default function SmartPricingAdvisor() {
                           label="Date range"
                           labelHidden
                           options={[
-                            { label: "Today", value: "today" },
-                            { label: "Yesterday", value: "yesterday" },
-                            { label: "7 Days", value: "7d" },
-                            { label: "30 Days", value: "30d" },
-                            { label: "90 Days", value: "90d" },
-                            { label: "This Year", value: "year" },
-                            { label: "All Time", value: "all" },
-                            { label: "Custom", value: "custom" },
+                            { label: "Today", value: "today", disabled: !planLimits.allowedPeriods.includes("today") },
+                            { label: "Yesterday", value: "yesterday", disabled: !planLimits.allowedPeriods.includes("yesterday") },
+                            { label: "7 Days", value: "7d", disabled: !planLimits.allowedPeriods.includes("7d") },
+                            { label: "30 Days", value: "30d", disabled: !planLimits.allowedPeriods.includes("30d") },
+                            { label: "90 Days", value: "90d", disabled: !planLimits.allowedPeriods.includes("90d") },
+                            { label: "This Year", value: "year", disabled: !planLimits.allowedPeriods.includes("year") },
+                            { label: "All Time", value: "all", disabled: !planLimits.allowedPeriods.includes("all") },
+                            { label: "Custom", value: "custom", disabled: !planLimits.allowedPeriods.includes("custom") },
                           ]}
                           value={activeOrderPeriod}
                           onChange={(val) => handleOrderPeriodChange(val)}
@@ -1869,6 +1827,8 @@ export default function SmartPricingAdvisor() {
                           <Button
                             key={opt.id}
                             pressed={activeOrderPeriod === opt.id}
+                            disabled={!planLimits.allowedPeriods.includes(opt.id)}
+                            icon={!planLimits.allowedPeriods.includes(opt.id) ? LockIcon : undefined}
                             onClick={() => handleOrderPeriodChange(opt.id)}
                           >
                             {opt.label}
@@ -1900,66 +1860,72 @@ export default function SmartPricingAdvisor() {
 
                   {realTimeProfit?.summary ? (
                     <BlockStack gap="400">
-                      <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                          <BlockStack gap="100">
-                            <Text as="p" variant="bodySm" tone="subdued">Units Sold &amp; Orders</Text>
-                            <Text as="p" variant="headingLg">
-                              {realTimeProfit.summary.unitsSold} units
-                            </Text>
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Across {realTimeProfit.summary.orderCount} orders (AOV {fmtMoney(realTimeProfit.summary.avgOrderValue)})
-                            </Text>
-                          </BlockStack>
-                        </Box>
+                      <PlanLockOverlay
+                        isLocked={planLimits.lockRealTimeSummaryBoxes}
+                        title="Storefront Sales Summary Locked"
+                        description="Summary storefront metrics are not available on the Free plan. Upgrade to unlock."
+                      >
+                        <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                          <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                            <BlockStack gap="100">
+                              <Text as="p" variant="bodySm" tone="subdued">Units Sold &amp; Orders</Text>
+                              <Text as="p" variant="headingLg">
+                                {realTimeProfit.summary.unitsSold} units
+                              </Text>
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                Across {realTimeProfit.summary.orderCount} orders (AOV {fmtMoney(realTimeProfit.summary.avgOrderValue)})
+                              </Text>
+                            </BlockStack>
+                          </Box>
 
-                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                          <BlockStack gap="100">
-                            <Text as="p" variant="bodySm" tone="subdued">Sales &amp; Revenue Happened</Text>
-                            <Text as="p" variant="headingLg">
-                              {fmtMoney(realTimeProfit.summary.totalRevenueWithShipping ?? realTimeProfit.summary.netSales)}
-                            </Text>
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Net Sales {fmtMoney(realTimeProfit.summary.netSales)} · Gross {fmtMoney(realTimeProfit.summary.grossSales)}
-                            </Text>
-                          </BlockStack>
-                        </Box>
+                          <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                            <BlockStack gap="100">
+                              <Text as="p" variant="bodySm" tone="subdued">Sales &amp; Revenue Happened</Text>
+                              <Text as="p" variant="headingLg">
+                                {fmtMoney(realTimeProfit.summary.totalRevenueWithShipping ?? realTimeProfit.summary.netSales)}
+                              </Text>
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                Net Sales {fmtMoney(realTimeProfit.summary.netSales)} · Gross {fmtMoney(realTimeProfit.summary.grossSales)}
+                              </Text>
+                            </BlockStack>
+                          </Box>
 
-                        <Box padding="300" background="bg-surface-secondary" borderRadius="200">
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between">
-                              <Text as="p" variant="bodySm" tone="subdued">Actual Profit &amp; Cost</Text>
-                              <Badge tone={realTimeProfit.summary.marginPercent >= 15 ? "success" : "warning"}>
-                                {`${realTimeProfit.summary.marginPercent}% margin`}
-                              </Badge>
-                            </InlineStack>
-                            <Text
-                              as="p"
-                              variant="headingLg"
-                              tone={realTimeProfit.summary.netProfit >= 0 ? "success" : "critical"}
-                            >
-                              {fmtMoney(realTimeProfit.summary.netProfit)}
-                            </Text>
-                            < Text as="p" variant="bodySm" tone="subdued">
-                              Total Costs {fmtMoney(realTimeProfit.summary.totalAllCosts)}
-                            </Text>
-                          </BlockStack>
-                        </Box>
+                          <Box padding="300" background="bg-surface-secondary" borderRadius="200">
+                            <BlockStack gap="100">
+                              <InlineStack align="space-between">
+                                <Text as="p" variant="bodySm" tone="subdued">Actual Profit &amp; Cost</Text>
+                                <Badge tone={realTimeProfit.summary.marginPercent >= 15 ? "success" : "warning"}>
+                                  {`${realTimeProfit.summary.marginPercent}% margin`}
+                                </Badge>
+                              </InlineStack>
+                              <Text
+                                as="p"
+                                variant="headingLg"
+                                tone={realTimeProfit.summary.netProfit >= 0 ? "success" : "critical"}
+                              >
+                                {fmtMoney(realTimeProfit.summary.netProfit)}
+                              </Text>
+                              < Text as="p" variant="bodySm" tone="subdued">
+                                Total Costs {fmtMoney(realTimeProfit.summary.totalAllCosts)}
+                              </Text>
+                            </BlockStack>
+                          </Box>
 
-                        <Box padding="300" background="bg-surface-success" borderRadius="200">
-                          <BlockStack gap="100">
-                            <Text as="p" variant="bodySm" tone="success" fontWeight="semibold">
-                              Recommended Price Lift
-                            </Text>
-                            <Text as="p" variant="headingLg" tone="success">
-                              +{fmtMoney(totalRealTimeProfitLift)}
-                            </Text>
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Extra profit on {realTimeProfit.summary.unitsSold} sold units at AI prices
-                            </Text>
-                          </BlockStack>
-                        </Box>
-                      </InlineGrid>
+                          <Box padding="300" background="bg-surface-success" borderRadius="200">
+                            <BlockStack gap="100">
+                              <Text as="p" variant="bodySm" tone="success" fontWeight="semibold">
+                                Recommended Price Lift
+                              </Text>
+                              <Text as="p" variant="headingLg" tone="success">
+                                +{fmtMoney(totalRealTimeProfitLift)}
+                              </Text>
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                Extra profit on {realTimeProfit.summary.unitsSold} sold units at AI prices
+                              </Text>
+                            </BlockStack>
+                          </Box>
+                        </InlineGrid>
+                      </PlanLockOverlay>
 
                       {/* Daywise / Weekwise / Monthwise Breakdown */}
                       <BlockStack gap="300">
@@ -2127,8 +2093,8 @@ export default function SmartPricingAdvisor() {
                             Storefront Product Sales &amp; Recommended Price ({activeOrderPeriod})
                           </Text>
                           {!mdUp ? (
-                            <BlockStack gap="250">
-                              {realTimeProductRows.slice(0, 12).map((item, idx) => (
+                            <BlockStack gap="300">
+                              {realTimeProductPagination.paginatedItems.map((item, idx) => (
                                 <Box
                                   key={`spa-rt-mobile-${item.productId}-${idx}`}
                                   borderWidth="025"
@@ -2239,7 +2205,7 @@ export default function SmartPricingAdvisor() {
                           ) : (
                             <IndexTable
                               resourceName={{ singular: "sold product", plural: "sold products" }}
-                              itemCount={realTimeProductRows.slice(0, 12).length}
+                              itemCount={realTimeProductPagination.paginatedItems.length}
                               selectable={false}
                               headings={[
                                 { title: "Product" },
@@ -2253,7 +2219,7 @@ export default function SmartPricingAdvisor() {
                                 { title: "Actions" },
                               ]}
                             >
-                              {realTimeProductRows.slice(0, 12).map((item, idx) => (
+                              {realTimeProductPagination.paginatedItems.map((item, idx) => (
                                 <IndexTable.Row id={`spa-rt-${item.productId}-${idx}`} key={`spa-rt-${item.productId}-${idx}`} position={idx}>
                                   <IndexTable.Cell>
                                     <BlockStack gap="050">
@@ -2343,6 +2309,12 @@ export default function SmartPricingAdvisor() {
                               ))}
                             </IndexTable>
                           )}
+                          <ListPagination
+                            page={realTimeProductPagination.page}
+                            totalPages={realTimeProductPagination.totalPages}
+                            totalItems={realTimeProductPagination.totalItems}
+                            onPageChange={realTimeProductPagination.setPage}
+                          />
                         </BlockStack>
                       )}
                     </BlockStack>
@@ -2355,7 +2327,7 @@ export default function SmartPricingAdvisor() {
               </Card>
 
               {/* 4. INTERACTIVE SMART PRICING SIMULATOR & INSPECTOR */}
-              <div id="smart-pricing-simulator-section">
+              <Box id="smart-pricing-simulator-section">
                 <Card>
                   <BlockStack gap="400">
                     {/* Header */}
@@ -2446,14 +2418,55 @@ export default function SmartPricingAdvisor() {
                           <DollarField
                             label="Competitor Benchmark Price ($)"
                             value={competitorPriceInput}
-                            onChange={(val) => setCompetitorPriceInput(val)}
+                            onChange={(val) => {
+                              const nextPrice = parseFloat(val) || 0;
+                              const curCost = parseFloat(competitorCostInput) || 0;
+                              if (val !== "" && curCost > 0 && nextPrice < curCost) {
+                                setCompetitorInputErrors((prev) => ({
+                                  ...prev,
+                                  price:
+                                    "Not a valid value: total costs exceed selling price and would cause negative profit.",
+                                }));
+                              } else {
+                                setCompetitorInputErrors({});
+                              }
+                              setCompetitorPriceInput(val);
+                            }}
+                            error={competitorInputErrors.price}
                             helpText="Rival store selling price"
                             autoComplete="off"
                           />
                           <DollarField
                             label="Competitor Est. Deductions ($)"
                             value={competitorCostInput}
-                            onChange={(val) => setCompetitorCostInput(val)}
+                            onChange={(val) => {
+                              if (val !== "") {
+                                const curPrice = parseFloat(competitorPriceInput) || 0;
+                                const oldCost = parseFloat(competitorCostInput) || 0;
+                                const nextCost = parseFloat(val) || 0;
+                                if (
+                                  curPrice > 0 &&
+                                  nextCost > curPrice &&
+                                  (oldCost <= curPrice || nextCost > oldCost)
+                                ) {
+                                  setCompetitorInputErrors((prev) => ({
+                                    ...prev,
+                                    cost: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+                                  }));
+                                  return;
+                                }
+                              }
+                              setCompetitorInputErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.cost;
+                                if ((parseFloat(competitorPriceInput) || 0) >= (parseFloat(val) || 0)) {
+                                  delete next.price;
+                                }
+                                return next;
+                              });
+                              setCompetitorCostInput(val);
+                            }}
+                            error={competitorInputErrors.cost}
                             helpText="Est. competitor cost & fulfillment"
                             autoComplete="off"
                           />
@@ -2559,24 +2572,40 @@ export default function SmartPricingAdvisor() {
                                     </Box>
                                   </Tooltip>
                                 </InlineStack>
-                                {selectedStorefrontProductRow && (
-                                  <>
-                                    <Text
-                                      variant="bodySm"
-                                      tone={selectedStorefrontProductRow.netProfit >= 0 ? "success" : "critical"}
-                                      as="p"
-                                    >
-                                      Actual Profit: {fmtMoney(selectedStorefrontProductRow.netProfit)}
-                                    </Text>
-                                    <Text
-                                      variant="bodyXs"
-                                      tone={selectedStorefrontProductRow.marginPercent >= 0 ? "subdued" : "critical"}
-                                      as="p"
-                                    >
-                                      Actual Margin: {selectedStorefrontProductRow.marginPercent}%
-                                    </Text>
-                                  </>
-                                )}
+                                {(() => {
+                                  const realUnits = Math.max(0, Number(selectedStorefrontProductRow?.unitsSold || 0));
+                                  const hasRealUnits = realUnits > 0;
+                                  const recUnitProfit =
+                                    selectedStorefrontProductRow?.recommendedPrice > 0 &&
+                                      selectedStorefrontProductRow?.recommendedNetProfit !== undefined
+                                      ? Number(selectedStorefrontProductRow.recommendedNetProfit)
+                                      : sim.recNetProfit;
+                                  const recMarginPct =
+                                    outcomeRecommendedPrice > 0
+                                      ? Number(((recUnitProfit / outcomeRecommendedPrice) * 100).toFixed(1))
+                                      : sim.recMarginPercent;
+                                  const suggestedTotalProfit = hasRealUnits
+                                    ? Number((recUnitProfit * realUnits).toFixed(2))
+                                    : recUnitProfit;
+                                  return (
+                                    <>
+                                      <Text
+                                        variant="bodySm"
+                                        tone={suggestedTotalProfit >= 0 ? "success" : "critical"}
+                                        as="p"
+                                      >
+                                        Suggested Profit{hasRealUnits ? ` (${realUnits} unit${realUnits === 1 ? "" : "s"})` : ""}: {fmtMoney(suggestedTotalProfit)}
+                                      </Text>
+                                      <Text
+                                        variant="bodyXs"
+                                        tone={recMarginPct >= 0 ? "subdued" : "critical"}
+                                        as="p"
+                                      >
+                                        ({recMarginPct.toFixed(1)}% Margin{hasRealUnits && realUnits > 1 ? ` · ${fmtMoney(recUnitProfit)}/unit` : ""})
+                                      </Text>
+                                    </>
+                                  );
+                                })()}
                               </BlockStack>
                             </Box>
 
@@ -2823,7 +2852,7 @@ export default function SmartPricingAdvisor() {
                     </InlineGrid>
                   </BlockStack>
                 </Card>
-              </div>
+              </Box>
 
               {/* 5. ALL SAVED PRODUCTS PRICING OPPORTUNITIES MATRIX */}
               <Card padding="0">

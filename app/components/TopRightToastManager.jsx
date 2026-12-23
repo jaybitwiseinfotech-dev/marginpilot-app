@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { Box } from "@shopify/polaris";
 
 const DEFAULT_DURATION = 3500;
 
@@ -107,7 +108,7 @@ export default function TopRightToastManager() {
           color: #ffffff !important;
         }
       `}</style>
-      <div
+      <Box
         aria-live="polite"
         style={{
           position: "fixed",
@@ -122,7 +123,7 @@ export default function TopRightToastManager() {
         }}
       >
         {toasts.map((toast) => (
-          <div
+          <Box
             key={toast.id}
             role="status"
             style={{
@@ -240,9 +241,9 @@ export default function TopRightToastManager() {
                 />
               </svg>
             </button>
-          </div>
+          </Box>
         ))}
-      </div>
+      </Box>
     </>
   );
 }

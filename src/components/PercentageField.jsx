@@ -1,5 +1,5 @@
 // eslint-disable react/prop-types 
-import { TextField } from "@shopify/polaris";
+import { Box, TextField } from "@shopify/polaris";
 
 const PERCENT_INPUT_REGEX = /^\d*(\.\d*)?$/;
 
@@ -24,12 +24,13 @@ export default function PercentageField({
       onChange("");
       return;
     }
-    if (!PERCENT_INPUT_REGEX.test(val)) return;
-    const num = Number(val);
+    const normalized = val.replace(/^0+(?=\d)/, "");
+    if (!PERCENT_INPUT_REGEX.test(normalized)) return;
+    const num = Number(normalized);
     if (Number.isNaN(num)) return;
     if (min !== undefined && num < min) return;
     if (max !== undefined && num > max) return;
-    onChange(val);
+    onChange(normalized);
   };
 
   const handleKeyDown = (e) => {
@@ -44,7 +45,7 @@ export default function PercentageField({
   };
 
   return (
-    <div onKeyDown={handleKeyDown}>
+    <Box onKeyDown={handleKeyDown}>
       <TextField
         type="text"
         inputMode="decimal"
@@ -53,6 +54,6 @@ export default function PercentageField({
         value={stringValue}
         onChange={handleChange}
       />
-    </div>
+    </Box>
   );
 }

@@ -18,6 +18,7 @@ import {
   Modal,
   DataTable,
   Scrollable,
+  Pagination,
 } from "@shopify/polaris";
 import {
   CalendarIcon,
@@ -45,6 +46,21 @@ export default function AutomatedProfitReports({ onNavigate }) {
   const [cadence, setCadence] = useState("weekly");
   const [activeModalStatement, setActiveModalStatement] = useState(false);
   const [selectedProductSearch, setSelectedProductSearch] = useState("");
+  const ITEMS_PER_PAGE = 6;
+  const [starDriversPage, setStarDriversPage] = useState(1);
+  const [bleedersPage, setBleedersPage] = useState(1);
+
+  const handleTabChange = (tabIndex) => {
+    setSelectedTab(tabIndex);
+    setStarDriversPage(1);
+    setBleedersPage(1);
+  };
+
+  const handleCadenceChange = (newCadence) => {
+    setCadence(newCadence);
+    setStarDriversPage(1);
+    setBleedersPage(1);
+  };
 
   // Compile Period Report Math (Doc Section 3 Waterfall)
   const reportData = useMemo(() => {
@@ -135,11 +151,11 @@ export default function AutomatedProfitReports({ onNavigate }) {
     const sortedByProfit = [...productBreakdown].sort(
       (a, b) => b.netProfitTakeHome - a.netProfitTakeHome
     );
-    const starDrivers = sortedByProfit.slice(0, 3);
+    const starDrivers = sortedByProfit;
     const sortedByMargin = [...productBreakdown].sort(
       (a, b) => a.netMarginPercent - b.netMarginPercent
     );
-    const bleeders = sortedByMargin.slice(0, 3);
+    const bleeders = sortedByMargin;
 
     return {
       cadence,
@@ -428,7 +444,7 @@ export default function AutomatedProfitReports({ onNavigate }) {
             <BlockStack gap="500">
               {/* Dual Tab Navigation */}
               <Card padding="0">
-                <Tabs tabs={tabs} selected={selectedTab} onSelect={setSelectedTab} />
+                <Tabs tabs={tabs} selected={selectedTab} onSelect={handleTabChange} />
               </Card>
 
               {/* Cadence Pills & Schedule Alert Bar */}
@@ -444,7 +460,7 @@ export default function AutomatedProfitReports({ onNavigate }) {
                           key={c.id}
                           pressed={cadence === c.id}
                           variant={cadence === c.id ? "primary" : "secondary"}
-                          onClick={() => setCadence(c.id)}
+                          onClick={() => handleCadenceChange(c.id)}
                         >
                           {c.label}
                         </Button>
@@ -596,7 +612,9 @@ export default function AutomatedProfitReports({ onNavigate }) {
                         </InlineStack>
 
                         <BlockStack gap="200">
-                          {reportData.starDrivers.map((p, idx) => (
+                          {reportData.starDrivers
+                            .slice((starDriversPage - 1) * ITEMS_PER_PAGE, starDriversPage * ITEMS_PER_PAGE)
+                            .map((p, idx) => (
                             <Box
                               key={p.productId}
                               background="bg-surface-secondary"
@@ -607,7 +625,7 @@ export default function AutomatedProfitReports({ onNavigate }) {
                             >
                               <InlineStack align="space-between" blockAlign="center" gap="200">
                                 <InlineStack gap="200" blockAlign="center">
-                                  <Badge tone="success">#{idx + 1}</Badge>
+                                  <Badge tone="success">#{(starDriversPage - 1) * ITEMS_PER_PAGE + idx + 1}</Badge>
                                   <BlockStack gap="050">
                                     <Text as="span" variant="bodySm" fontWeight="semibold">
                                       {p.title}
@@ -629,6 +647,21 @@ export default function AutomatedProfitReports({ onNavigate }) {
                             </Box>
                           ))}
                         </BlockStack>
+                        {Math.ceil(reportData.starDrivers.length / ITEMS_PER_PAGE) > 1 && (
+                          <InlineStack align="center">
+                            <Pagination
+                              hasPrevious={starDriversPage > 1}
+                              onPrevious={() => setStarDriversPage((p) => Math.max(1, p - 1))}
+                              hasNext={starDriversPage < Math.ceil(reportData.starDrivers.length / ITEMS_PER_PAGE)}
+                              onNext={() =>
+                                setStarDriversPage((p) =>
+                                  Math.min(Math.ceil(reportData.starDrivers.length / ITEMS_PER_PAGE), p + 1)
+                                )
+                              }
+                              label={`Page ${starDriversPage} of ${Math.ceil(reportData.starDrivers.length / ITEMS_PER_PAGE)}`}
+                            />
+                          </InlineStack>
+                        )}
                       </BlockStack>
                     </Card>
 
@@ -650,7 +683,9 @@ export default function AutomatedProfitReports({ onNavigate }) {
                         </InlineStack>
 
                         <BlockStack gap="200">
-                          {reportData.bleeders.map((p) => (
+                          {reportData.bleeders
+                            .slice((bleedersPage - 1) * ITEMS_PER_PAGE, bleedersPage * ITEMS_PER_PAGE)
+                            .map((p) => (
                             <Box
                               key={p.productId}
                               background="bg-surface-critical-secondary"
@@ -693,6 +728,21 @@ export default function AutomatedProfitReports({ onNavigate }) {
                             </Box>
                           ))}
                         </BlockStack>
+                        {Math.ceil(reportData.bleeders.length / ITEMS_PER_PAGE) > 1 && (
+                          <InlineStack align="center">
+                            <Pagination
+                              hasPrevious={bleedersPage > 1}
+                              onPrevious={() => setBleedersPage((p) => Math.max(1, p - 1))}
+                              hasNext={bleedersPage < Math.ceil(reportData.bleeders.length / ITEMS_PER_PAGE)}
+                              onNext={() =>
+                                setBleedersPage((p) =>
+                                  Math.min(Math.ceil(reportData.bleeders.length / ITEMS_PER_PAGE), p + 1)
+                                )
+                              }
+                              label={`Page ${bleedersPage} of ${Math.ceil(reportData.bleeders.length / ITEMS_PER_PAGE)}`}
+                            />
+                          </InlineStack>
+                        )}
 
                         <Divider />
                         <InlineStack align="end">

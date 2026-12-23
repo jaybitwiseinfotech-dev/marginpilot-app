@@ -1,6 +1,7 @@
 const {
   createSaleCampaign,
   getSaleCampaignsWithMetrics,
+  getPendingSyncCampaigns,
   deleteSaleCampaign,
   updateCampaignPriceState: updateCampaignPriceStateService,
 } = require("../services/saleCampaignService");
@@ -10,6 +11,10 @@ async function listCampaigns(req, res, next) {
     const shop = String(req.query.shop || "").trim();
     if (!shop) {
       return res.status(400).json({ ok: false, error: "shop is required" });
+    }
+    if (req.query.syncOnly === "1" || req.query.syncOnly === "true") {
+      const campaigns = await getPendingSyncCampaigns(shop);
+      return res.json({ ok: true, data: campaigns });
     }
     const campaigns = await getSaleCampaignsWithMetrics(shop);
     return res.json({ ok: true, data: campaigns });

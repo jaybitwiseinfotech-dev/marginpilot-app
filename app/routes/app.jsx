@@ -1,4 +1,4 @@
-import { Outlet, useLoaderData, useRouteError, useNavigation } from "react-router";
+import { Link, Outlet, useLoaderData, useRouteError, useNavigation } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider as ShopifyAppProvider } from "@shopify/shopify-app-react-router/react";
 import { AppProvider as PolarisAppProvider, Page, Box } from "@shopify/polaris";
@@ -167,6 +167,25 @@ export const loader = async ({ request }) => {
   return { apiKey: process.env.SHOPIFY_API_KEY || "" };
 };
 
+const IS_EXTERNAL_LINK_REGEX = /^(?:[a-z][a-z\d+.-]*:|\/\/)/;
+
+// eslint-disable-next-line react/prop-types
+function PolarisLink({ children, url = "", external, ref, ...rest }) {
+  if (external || IS_EXTERNAL_LINK_REGEX.test(url)) {
+    return (
+      <a href={url} ref={ref} target="_blank" rel="noopener noreferrer" {...rest}>
+        {children}
+      </a>
+    );
+  }
+
+  return (
+    <Link to={url} ref={ref} {...rest}>
+      {children}
+    </Link>
+  );
+}
+
 export default function App() {
   const { apiKey } = useLoaderData();
   const navigation = useNavigation();
@@ -181,7 +200,7 @@ export default function App() {
 
   return (
     <ShopifyAppProvider apiKey={apiKey}>
-      <PolarisAppProvider i18n={enTranslations}>
+      <PolarisAppProvider i18n={enTranslations} linkComponent={PolarisLink}>
         {/* Shopify App Bridge Navigation Elements for Left Sidebar */}
         <s-app-nav>
           <s-link href="/app" rel="home">Home</s-link>

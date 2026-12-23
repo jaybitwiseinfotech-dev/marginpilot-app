@@ -11,4 +11,9 @@ router.get("/summary", profitLeakageController.getLeakageSummary);
 // Simulate plug & margin recovery
 router.post("/simulate-plug", profitLeakageController.simulatePlug);
 
+// Saved Manual Leakage Input Simulator settings
+router.get("/settings", profitLeakageController.getLeakageSettings);
+router.post("/settings", profitLeakageController.saveLeakageSettings);
+router.delete("/settings", profitLeakageController.clearLeakageSettings);
+
 module.exports = router;

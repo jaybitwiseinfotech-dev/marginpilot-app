@@ -1,3 +1,5 @@
+import { graphqlWithRetry } from "./shopifyGraphql.server";
+
 /**
  * Creates a real Shopify Automatic Basic Discount on the merchant's store
  * using the `write_discounts` scope so the sale runs live on the storefront
@@ -70,8 +72,7 @@ export async function createShopifyAutomaticSaleDiscount(
     },
   };
 
-  const response = await admin.graphql(mutation, { variables });
-  const json = await response.json();
+  const json = await graphqlWithRetry(admin, mutation, { variables });
 
   if (json.errors?.length) {
     throw new Error(json.errors.map((e) => e.message).join("; "));
@@ -103,7 +104,7 @@ export async function deleteShopifyAutomaticSaleDiscount(admin, discountId) {
   `;
 
   try {
-    await admin.graphql(mutation, { variables: { id: discountId } });
+    await graphqlWithRetry(admin, mutation, { variables: { id: discountId } });
   } catch (err) {
     console.warn("[ShopifyDiscount] Delete automatic discount skipped:", err?.message || err);
   }

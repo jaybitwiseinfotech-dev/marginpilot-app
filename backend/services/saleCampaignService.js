@@ -143,7 +143,7 @@ async function getSaleCampaignsWithMetrics(shop) {
             grossSales: round2(camp.manualRevenue || 0),
             discountsGiven: round2(
               ((camp.manualRevenue || 0) / Math.max(0.01, 1 - (camp.discountPercent || 0) / 100)) *
-                ((camp.discountPercent || 0) / 100)
+              ((camp.discountPercent || 0) / 100)
             ),
             netSales: round2(camp.manualRevenue || 0),
             totalCogs: 0,
@@ -299,9 +299,23 @@ async function updateCampaignPriceState(id, updates) {
   return campaign;
 }
 
+async function getPendingSyncCampaigns(shop) {
+  const cleanShop = String(shop || "").trim();
+  if (!cleanShop) throw new Error("shop is required");
+  return SaleCampaign.find({
+    shop: cleanShop,
+    type: "merchant",
+    priceRestored: { $ne: true },
+    "variantSnapshots.0": { $exists: true },
+  })
+    .select("_id shop type startsAt endsAt priceApplied priceRestored variantSnapshots")
+    .lean();
+}
+
 module.exports = {
   createSaleCampaign,
   getSaleCampaignsWithMetrics,
+  getPendingSyncCampaigns,
   deleteSaleCampaign,
   updateCampaignPriceState,
 };

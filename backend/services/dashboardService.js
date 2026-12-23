@@ -1,10 +1,12 @@
 const StoreSettings = require("../models/StoreSettings");
 const HiddenCostSettings = require("../models/HiddenCostSettings");
+const ProfitLeakageSettings = require("../models/ProfitLeakageSettings");
 const PricingStrategySettings = require("../models/PricingStrategySettings");
 const ProductCostProfile = require("../models/ProductCostProfile");
 const CompetitorTracker = require("../models/CompetitorTracker");
 const BusinessRecommendationState = require("../models/BusinessRecommendationState");
 const { getRecentActivities } = require("./activityService");
+const { resolveProfitLeakageDeductions } = require("./profitLeakageHelper");
 
 function round2(v) {
   return Number((Number(v) || 0).toFixed(2));
@@ -37,6 +39,7 @@ async function buildDashboardSummary({
   const [
     storeSettings,
     hiddenCostSettings,
+    profitLeakageSettings,
     pricingSettings,
     savedProfiles,
     competitorTrackers,
@@ -45,6 +48,7 @@ async function buildDashboardSummary({
   ] = await Promise.all([
     cleanShop ? StoreSettings.findOne({ shop: cleanShop }).lean() : null,
     cleanShop ? HiddenCostSettings.findOne({ shop: cleanShop }).lean() : null,
+    cleanShop ? ProfitLeakageSettings.findOne({ shop: cleanShop }).lean() : null,
     cleanShop ? PricingStrategySettings.findOne({ shop: cleanShop }).lean() : null,
     cleanShop ? ProductCostProfile.find({ shop: cleanShop }).sort({ updatedAt: -1 }).lean() : [],
     cleanShop ? CompetitorTracker.find({ shop: cleanShop }).sort({ updatedAt: -1 }).lean() : [],
@@ -106,35 +110,62 @@ async function buildDashboardSummary({
 
     const cogs = Number(prof.cogs ?? 0);
     const shippingCost = Number(prof.shippingCost ?? 0);
-    const discountPerUnit = Number(prof.discountPerUnit ?? 0);
+    const baseDiscountPerUnit = Number(prof.discountPerUnit ?? 0);
     const adSpendPerUnit = Number(prof.adSpendPerUnit ?? 0);
 
     const gatewayRate = Number(prof.paymentGatewayRate ?? 0.029);
     const gatewayFixed = Number(prof.paymentGatewayFixed ?? 0.3);
-    const gatewayFee =
-      prof.gatewayFee !== undefined && prof.gatewayFee !== null
-        ? Number(prof.gatewayFee)
-        : round2(salePrice * gatewayRate + gatewayFixed);
+    const baseGatewayFee = round2(salePrice * gatewayRate + gatewayFixed);
 
-    const returnRate = Number(prof.returnRate ?? 0);
-    const returnCostPerUnit = Number(prof.returnCostPerUnit ?? 0);
-    const amortizedReturnLoss =
-      prof.amortizedReturnLoss !== undefined && prof.amortizedReturnLoss !== null
-        ? Number(prof.amortizedReturnLoss)
+    const returnRate = Number(prof.returnRate ?? 0.06);
+    const returnCostPerUnit = Number(prof.returnCostPerUnit ?? 15.0);
+    const savedAmortized = Number(prof.amortizedReturnLoss);
+    const baseAmortizedReturnLoss =
+      prof.amortizedReturnLoss !== undefined &&
+        prof.amortizedReturnLoss !== null &&
+        Number.isFinite(savedAmortized) &&
+        savedAmortized > 0
+        ? savedAmortized
         : round2(returnRate * returnCostPerUnit);
 
+    const hcOverride = hiddenCostSettings?.skuOverrides?.find(
+      (o) => o.productId === prof.productId
+    );
+    const packagingCost = Math.max(
+      0,
+      Number(hcOverride?.packagingCost ?? prof.packagingCost ?? hiddenCostSettings?.defaultPackagingCost ?? 1.8) || 0
+    );
+    const handlingLabor = Math.max(
+      0,
+      Number(hcOverride?.handlingLabor ?? prof.handlingLabor ?? hiddenCostSettings?.defaultHandlingLabor ?? 1.2) || 0
+    );
+    const carrierDeficit = Math.max(
+      0,
+      Number(hcOverride?.carrierDeficit ?? prof.carrierDeficit ?? 0) || 0
+    );
+
+    const enrichedProf = {
+      ...prof,
+      variantId: prof.variantId || liveMeta?.variantId || "",
+    };
+    const leakage = resolveProfitLeakageDeductions(enrichedProf, salePrice, profitLeakageSettings, "merchant");
+    const discountPerUnit = round2(baseDiscountPerUnit + leakage.discountAmount);
+    const gatewayFee = round2(baseGatewayFee + leakage.gatewayFee);
+    const amortizedReturnLoss = round2(baseAmortizedReturnLoss + leakage.returnLoss);
+
     const netSales = round2(Math.max(0, salePrice - discountPerUnit));
-    const loadedCost = round2(cogs + shippingCost + gatewayFee + adSpendPerUnit + amortizedReturnLoss);
-    const netProfit =
-      prof.netProfit !== undefined && prof.netProfit !== null
-        ? round2(prof.netProfit)
-        : round2(salePrice - (loadedCost + discountPerUnit));
-    const marginPercent =
-      prof.netMarginPercent !== undefined && prof.netMarginPercent !== null
-        ? round1(prof.netMarginPercent)
-        : salePrice > 0
-          ? round1((netProfit / salePrice) * 100)
-          : 0;
+    const loadedCost = round2(
+      cogs +
+      packagingCost +
+      handlingLabor +
+      carrierDeficit +
+      shippingCost +
+      gatewayFee +
+      adSpendPerUnit +
+      amortizedReturnLoss
+    );
+    const netProfit = round2(salePrice - (loadedCost + discountPerUnit));
+    const marginPercent = salePrice > 0 ? round1((netProfit / salePrice) * 100) : 0;
 
     const tier = classifyTier(marginPercent);
 
@@ -171,21 +202,30 @@ async function buildDashboardSummary({
       .map((c, cIdx) => {
         const cPrice = Number(c.salePrice || 0);
         if (cPrice <= 0 && !c.storeName && !c.title) return null;
-        const cCost =
+        const compId = c.competitorId || `comp-${cIdx + 1}`;
+        const compItemKey = `comp-${prof.productId}::${prof.variantId || ""}::${compId}`;
+        const compLeakage = resolveProfitLeakageDeductions(
+          { itemKey: compItemKey, productId: prof.productId, variantId: prof.variantId, competitorId: compId },
+          cPrice,
+          profitLeakageSettings,
+          "competitor"
+        );
+        const cBaseCost =
           c.totalDeductions !== undefined && Number(c.totalDeductions) > 0
             ? Number(c.totalDeductions)
             : Number(c.cogs || 0) +
-              Number(c.shippingCost || 0) +
-              Number(c.adSpendPerUnit || 0) +
-              Number(c.discountPerUnit || 0) +
-              Number(c.returnLoss || 0) +
-              round2(cPrice * Number(c.paymentGatewayRate ?? 0.029) + Number(c.paymentGatewayFixed ?? 0.3));
+            Number(c.shippingCost || 0) +
+            Number(c.adSpendPerUnit || 0) +
+            Number(c.discountPerUnit || 0) +
+            Number(c.returnLoss || 0) +
+            round2(cPrice * Number(c.paymentGatewayRate ?? 0.029) + Number(c.paymentGatewayFixed ?? 0.3));
+        const cCost = round2(cBaseCost + compLeakage.totalDeduction);
         const cProfit =
-          c.netProfit !== undefined && !isNaN(Number(c.netProfit))
+          !compLeakage.hasOverride && c.netProfit !== undefined && !isNaN(Number(c.netProfit))
             ? round2(c.netProfit)
             : round2(cPrice - cCost);
         const cMargin =
-          c.netMarginPercent !== undefined && !isNaN(Number(c.netMarginPercent))
+          !compLeakage.hasOverride && c.netMarginPercent !== undefined && !isNaN(Number(c.netMarginPercent))
             ? round1(c.netMarginPercent)
             : cPrice > 0
               ? round1((cProfit / cPrice) * 100)

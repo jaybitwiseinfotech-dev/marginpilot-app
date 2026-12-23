@@ -34,16 +34,26 @@ import {
   CheckCircleIcon,
   InfoIcon,
   RefreshIcon,
+  LockIcon,
 } from "@shopify/polaris-icons";
 import { authenticate } from "../shopify.server";
-import { BACKEND_URL } from "../env.server";
+import { BACKEND_URL, backendFetch } from "../env.server";
 import { handlePageSyncAction } from "../utils/pageSync.server";
 import { syncShopifyOrdersToBackend } from "../utils/orderSync.server";
+import { getActivePlanKey } from "../utils/billingPlan.server";
+import { getPlanEntitlements } from "../utils/planLimits";
+import { PlanLockOverlay } from "../components/PlanLockOverlay";
+import PercentageField from "../components/PercentageField";
+import {
+  fetchAllShopifyProducts,
+  buildShopifyProductLookup,
+  findShopifyMatch,
+} from "../utils/shopifyCatalog.server";
 import { usePageSyncAndRefresh } from "../hooks/usePageSyncAndRefresh";
 import PageLoadingState from "../components/PageLoadingState";
 import ListPagination, { usePagination } from "../components/ListPagination";
 import DollarField from "../components/DollarField";
-import { calculateMerchantEconomics } from "../utils/merchantEconomics";
+import { calculateMerchantEconomics, calculateCompetitorEconomics } from "../utils/merchantEconomics";
 
 const fmtMoney = (val) => {
   const num = Number(val) || 0;
@@ -60,56 +70,49 @@ const fmtSignedMoney = (val) => {
 };
 
 export const loader = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, billing, session } = await authenticate.admin(request);
   const shop = session.shop;
+  const { activePlanKey } = await getActivePlanKey({ admin, billing });
+  const planLimits = getPlanEntitlements(activePlanKey);
   const url = new URL(request.url);
-  const orderPeriod = url.searchParams.get("period") || "30d";
+  const requestedPeriod = url.searchParams.get("period") || planLimits.defaultPeriod;
+  const orderPeriod = planLimits.allowedPeriods.includes(requestedPeriod)
+    ? requestedPeriod
+    : planLimits.defaultPeriod;
   const orderStartDate = url.searchParams.get("startDate") || "";
   const orderEndDate = url.searchParams.get("endDate") || "";
 
   let shopifyProducts = [];
   try {
-    const gqlRes = await admin.graphql(`
-      #graphql
-      query GetProductsVariantsForCompetitorIntel {
-        products(first: 100) {
-          nodes {
-            id
-            variants(first: 100) {
-              nodes {
-                id
-                title
-                sku
-              }
-            }
-          }
-        }
-      }
-    `);
-    const gqlJson = await gqlRes.json();
-    shopifyProducts = gqlJson?.data?.products?.nodes || [];
+    shopifyProducts = await fetchAllShopifyProducts(admin, {
+      includeInventory: false,
+    });
   } catch (err) {
     console.warn("[CompetitorPriceIntel] Shopify GraphQL fetch warning:", err.message);
   }
+  const shopifyLookup = buildShopifyProductLookup(shopifyProducts);
 
   // Load all saved ProductCostProfiles from AI Profit Calculator
   let savedProfiles = [];
   try {
-    const res = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+    const res = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.data)) {
         savedProfiles = data.data.map((p) => {
-          const matchedShopify = shopifyProducts.find((sp) => sp.id === p.productId);
-          const matchedVariant =
-            matchedShopify?.variants?.nodes?.find((v) => v.id === p.variantId) ||
-            matchedShopify?.variants?.nodes?.find((v) => p.sku && v.sku === p.sku) ||
-            matchedShopify?.variants?.nodes?.[0];
+          const { variant: matchedVariant, imageUrl: shopifyImg } = findShopifyMatch(shopifyLookup, {
+            productId: p.productId,
+            variantId: p.variantId,
+            sku: p.sku,
+            title: p.title,
+          });
           const rawVariantTitle = p.variantTitle || matchedVariant?.title || "";
           const cleanVariantTitle =
             rawVariantTitle && rawVariantTitle !== "Default Title" ? rawVariantTitle : "";
           return {
             ...p,
+            sku: p.sku || matchedVariant?.sku || "",
+            imageUrl: p.imageUrl || shopifyImg || "",
             variantTitle: cleanVariantTitle,
           };
         });
@@ -122,7 +125,7 @@ export const loader = async ({ request }) => {
   // Load Hidden Cost Detector settings so merchant economics match Smart Pricing Advisor
   let hiddenCostSummary = null;
   try {
-    const hcRes = await fetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
+    const hcRes = await backendFetch(`${BACKEND_URL}/api/hidden-costs/summary?shop=${encodeURIComponent(shop)}`);
     if (hcRes.ok) {
       const hcData = await hcRes.json();
       hiddenCostSummary = hcData.data || null;
@@ -139,8 +142,7 @@ export const loader = async ({ request }) => {
     const entries = await Promise.all(
       PRESET_PERIODS.map(async (pKey) => {
         try {
-          const rtRes = await fetch(
-            `${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
+          const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?shop=${encodeURIComponent(shop)}&period=${encodeURIComponent(pKey)}`
           );
           if (rtRes.ok) {
             return [pKey, await rtRes.json()];
@@ -159,7 +161,7 @@ export const loader = async ({ request }) => {
       const rtParams = new URLSearchParams({ shop, period: "custom" });
       if (orderStartDate) rtParams.set("startDate", orderStartDate);
       if (orderEndDate) rtParams.set("endDate", orderEndDate);
-      const customRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const customRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
       if (customRes.ok) {
         realTimeProfitByPeriod.custom = await customRes.json();
       }
@@ -176,6 +178,7 @@ export const loader = async ({ request }) => {
     orderPeriod,
     orderStartDate,
     orderEndDate,
+    activePlanKey,
     backendUrl: BACKEND_URL,
   };
 };
@@ -193,7 +196,7 @@ export const action = async ({ request }) => {
       const rtParams = new URLSearchParams({ shop, period: "custom" });
       if (startDate) rtParams.set("startDate", startDate);
       if (endDate) rtParams.set("endDate", endDate);
-      const rtRes = await fetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
+      const rtRes = await backendFetch(`${BACKEND_URL}/api/orders/profit-summary?${rtParams.toString()}`);
       const data = rtRes.ok ? await rtRes.json() : null;
       return { success: true, ok: true, intent: "fetch_custom_orders", data };
     } catch (err) {
@@ -252,7 +255,7 @@ export const action = async ({ request }) => {
 
     // Load existing profile to preserve unchanged fields
     try {
-      const existingRes = await fetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
+      const existingRes = await backendFetch(`${BACKEND_URL}/api/profit/products?shop=${encodeURIComponent(shop)}`);
       const existingJson = await existingRes.json();
       const existing = (existingJson.data || []).find((p) => p.productId === productId);
 
@@ -340,7 +343,7 @@ export const action = async ({ request }) => {
         },
       };
 
-      const res = await fetch(`${BACKEND_URL}/api/profit/product-cost`, {
+      const res = await backendFetch(`${BACKEND_URL}/api/profit/product-cost`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -350,7 +353,7 @@ export const action = async ({ request }) => {
       // Also persist merchant packaging & handling labor override if edited
       if (hasMyFields && (myPackagingCost !== null || myHandlingLabor !== null)) {
         try {
-          await fetch(`${BACKEND_URL}/api/hidden-costs/sku-override`, {
+          await backendFetch(`${BACKEND_URL}/api/hidden-costs/sku-override`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -393,7 +396,9 @@ export default function CompetitorPriceIntelligence() {
     orderPeriod: initialOrderPeriod = "30d",
     orderStartDate = "",
     orderEndDate = "",
+    activePlanKey = "free",
   } = useLoaderData();
+  const planLimits = useMemo(() => getPlanEntitlements(activePlanKey), [activePlanKey]);
   const fetcher = useFetcher();
   const orderFetcher = useFetcher();
   const customOrderFetcher = useFetcher();
@@ -414,6 +419,7 @@ export default function CompetitorPriceIntelligence() {
   }, [orderPeriod, realTimeProfitByPeriod, customOrderFetcher.data]);
 
   const handleOrderPeriodChange = (nextPeriod) => {
+    if (!planLimits.allowedPeriods.includes(nextPeriod)) return;
     setOrderPeriod(nextPeriod);
   };
 
@@ -535,6 +541,7 @@ export default function CompetitorPriceIntelligence() {
   const [modalMyDiscount, setModalMyDiscount] = useState("");
   const [modalMyReturnRate, setModalMyReturnRate] = useState("6");
   const [modalMyReturnCost, setModalMyReturnCost] = useState("15.00");
+  const [modalMyErrors, setModalMyErrors] = useState({});
 
   // Competitor Store fields
   const [modalCompStoreName, setModalCompStoreName] = useState("");
@@ -550,6 +557,7 @@ export default function CompetitorPriceIntelligence() {
   const [modalCompAdSpend, setModalCompAdSpend] = useState("");
   const [modalCompDiscount, setModalCompDiscount] = useState("");
   const [modalCompReturnLoss, setModalCompReturnLoss] = useState("");
+  const [modalCompErrors, setModalCompErrors] = useState({});
 
   const getRealStorefrontForPeriod = useCallback((prod, periodKey) => {
     const summaryObj = realTimeProfitByPeriod?.[periodKey] || null;
@@ -576,6 +584,64 @@ export default function CompetitorPriceIntelligence() {
     };
   }, [realTimeProfitByPeriod]);
 
+  const computeMyModalMetrics = useCallback((vals) => {
+    const parseNonNeg = (v) => Math.max(0, parseFloat(v) || 0);
+    const myPrice = parseNonNeg(vals.price);
+    const myCogs = parseNonNeg(vals.cogs);
+    const myPkg = parseNonNeg(vals.pkg);
+    const myLabor = parseNonNeg(vals.labor);
+    const myShip = parseNonNeg(vals.shipping);
+    const myGwRate = parseNonNeg(vals.gwRate) / 100;
+    const myGwFixed = parseNonNeg(vals.gwFixed);
+    const myGwFee = myPrice > 0 ? myPrice * myGwRate + myGwFixed : 0;
+    const myAds = parseNonNeg(vals.adSpend);
+    const myDiscount = parseNonNeg(vals.discount);
+    const myRetRate = parseNonNeg(vals.returnRate) / 100;
+    const myRetCost = parseNonNeg(vals.returnCost);
+    const myReturns = myRetRate * myRetCost;
+    const myCost = myCogs + myPkg + myLabor + myShip + myGwFee + myAds + myDiscount + myReturns;
+    const rawMyProfit = myPrice - myCost;
+    const rawMyMargin = myPrice > 0 ? (rawMyProfit / myPrice) * 100 : 0;
+    return {
+      myGwRate,
+      myGwFixed,
+      myGwFee,
+      myCogs,
+      myPkg,
+      myLabor,
+      myShip,
+      myAds,
+      myDiscount,
+      myReturns,
+      myCost,
+      rawMyProfit,
+      myProfit: Math.max(0, rawMyProfit),
+      myMargin: Math.max(0, rawMyMargin),
+    };
+  }, []);
+
+  const computeCompModalMetrics = useCallback((vals) => {
+    const parseNonNeg = (v) => Math.max(0, parseFloat(v) || 0);
+    const compPrice = parseNonNeg(vals.price);
+    const compCogs = parseNonNeg(vals.cogs);
+    const compPkgLabor = parseNonNeg(vals.pkgLabor);
+    const compShip = parseNonNeg(vals.shipping);
+    const compGwFee = parseNonNeg(vals.gatewayFee);
+    const compAds = parseNonNeg(vals.adSpend);
+    const compDiscount = parseNonNeg(vals.discount);
+    const compReturns = parseNonNeg(vals.returnLoss);
+    const compCost = compCogs + compPkgLabor + compShip + compGwFee + compAds + compDiscount + compReturns;
+    const rawCompProfit = compPrice - compCost;
+    const rawCompMargin = compPrice > 0 ? (rawCompProfit / compPrice) * 100 : 0;
+    return {
+      compPrice,
+      compCost,
+      rawCompProfit,
+      compProfit: Math.max(0, rawCompProfit),
+      compMargin: Math.max(0, rawCompMargin),
+    };
+  }, []);
+
   // Live preview calculations inside the Edit Modal
   const modalLivePreview = useMemo(() => {
     const realData = getRealStorefrontForPeriod(selectedProduct, modalPeriod);
@@ -587,26 +653,39 @@ export default function CompetitorPriceIntelligence() {
     const myUnits = realData.hasRealOrders
       ? realData.unitsSold
       : Math.max(0, parseInt(modalMyUnits, 10) || 0);
-    const myCogs = Math.max(0, parseFloat(modalMyCogs) || 0);
-    const myPkg = Math.max(0, parseFloat(modalMyPkg) || 0);
-    const myLabor = Math.max(0, parseFloat(modalMyLabor) || 0);
-    const myShip = Math.max(0, parseFloat(modalMyShipping) || 0);
-    const myGwRate = Math.max(0, parseFloat(modalMyGwRate) || 0) / 100;
-    const myGwFixed = Math.max(0, parseFloat(modalMyGwFixed) || 0);
-    const myGwFee = myPrice > 0 ? myPrice * myGwRate + myGwFixed : 0;
-    const myAds = Math.max(0, parseFloat(modalMyAdSpend) || 0);
-    const myDiscount = Math.max(0, parseFloat(modalMyDiscount) || 0);
-    const myRetRate = Math.max(0, parseFloat(modalMyReturnRate) || 0) / 100;
-    const myRetCost = Math.max(0, parseFloat(modalMyReturnCost) || 0);
-    const myReturns = myRetRate * myRetCost;
-    const myCost = myCogs + myPkg + myLabor + myShip + myGwFee + myAds + myDiscount + myReturns;
-    const myProfit = myPrice - myCost;
-    const myMargin = myPrice > 0 ? (myProfit / myPrice) * 100 : 0;
+    const myMetrics = computeMyModalMetrics({
+      price: myPrice,
+      cogs: modalMyCogs,
+      pkg: modalMyPkg,
+      labor: modalMyLabor,
+      shipping: modalMyShipping,
+      gwRate: modalMyGwRate,
+      gwFixed: modalMyGwFixed,
+      adSpend: modalMyAdSpend,
+      discount: modalMyDiscount,
+      returnRate: modalMyReturnRate,
+      returnCost: modalMyReturnCost,
+    });
+    const {
+      myGwRate,
+      myGwFixed,
+      myGwFee,
+      myCogs,
+      myPkg,
+      myLabor,
+      myShip,
+      myAds,
+      myDiscount,
+      myReturns,
+      myCost,
+      rawMyProfit,
+      myProfit,
+      myMargin,
+    } = myMetrics;
     const myRevenue = myPrice * myUnits;
     const myTotalCost = myCost * myUnits;
     const myTotalProfit = myProfit * myUnits;
 
-    const compPrice = Math.max(0, parseFloat(modalCompPrice) || 0);
     const compMonthly = Math.max(0, parseInt(modalCompUnits, 10) || 0);
     const compDaily = Math.max(0, parseInt(modalCompDailyUnits, 10) || 0);
     const compWeekly = Math.max(0, parseInt(modalCompWeeklyUnits, 10) || 0);
@@ -619,16 +698,17 @@ export default function CompetitorPriceIntelligence() {
           : modalPeriod === "year" || modalPeriod === "all"
             ? compYearly
             : compMonthly;
-    const compCogs = Math.max(0, parseFloat(modalCompCogs) || 0);
-    const compPkgLabor = Math.max(0, parseFloat(modalCompPkgLabor) || 0);
-    const compShip = Math.max(0, parseFloat(modalCompShipping) || 0);
-    const compGwFee = Math.max(0, parseFloat(modalCompGatewayFee) || 0);
-    const compAds = Math.max(0, parseFloat(modalCompAdSpend) || 0);
-    const compDiscount = Math.max(0, parseFloat(modalCompDiscount) || 0);
-    const compReturns = Math.max(0, parseFloat(modalCompReturnLoss) || 0);
-    const compCost = compCogs + compPkgLabor + compShip + compGwFee + compAds + compDiscount + compReturns;
-    const compProfit = compPrice - compCost;
-    const compMargin = compPrice > 0 ? (compProfit / compPrice) * 100 : 0;
+    const compMetrics = computeCompModalMetrics({
+      price: modalCompPrice,
+      cogs: modalCompCogs,
+      pkgLabor: modalCompPkgLabor,
+      shipping: modalCompShipping,
+      gatewayFee: modalCompGatewayFee,
+      adSpend: modalCompAdSpend,
+      discount: modalCompDiscount,
+      returnLoss: modalCompReturnLoss,
+    });
+    const { compPrice, compCost, rawCompProfit, compProfit, compMargin } = compMetrics;
     const compRevenue = compPrice * compUnits;
     const compTotalCost = compCost * compUnits;
     const compTotalProfit = compProfit * compUnits;
@@ -639,7 +719,7 @@ export default function CompetitorPriceIntelligence() {
     const unitProfitDiff = myProfit - compProfit;
     const matchRevImpact = (compPrice - myPrice) * myUnits;
     const matchGwFee = compPrice > 0 ? compPrice * myGwRate + myGwFixed : 0;
-    const matchNewUnitProfit = compPrice - (myCogs + myPkg + myLabor + myShip + matchGwFee + myAds + myDiscount + myReturns);
+    const matchNewUnitProfit = Math.max(0, compPrice - (myCogs + myPkg + myLabor + myShip + matchGwFee + myAds + myDiscount + myReturns));
     const matchProfitImpact = (matchNewUnitProfit - myProfit) * myUnits;
 
     return {
@@ -650,6 +730,7 @@ export default function CompetitorPriceIntelligence() {
       myReturns,
       myCost,
       myTotalCost,
+      rawMyProfit,
       myProfit,
       myMargin,
       myRevenue,
@@ -657,6 +738,7 @@ export default function CompetitorPriceIntelligence() {
       compUnits,
       compCost,
       compTotalCost,
+      rawCompProfit,
       compProfit,
       compMargin,
       compRevenue,
@@ -669,13 +751,126 @@ export default function CompetitorPriceIntelligence() {
       matchProfitImpact,
     };
   }, [
-    selectedProduct, modalPeriod, getRealStorefrontForPeriod,
+    selectedProduct, modalPeriod, getRealStorefrontForPeriod, computeMyModalMetrics, computeCompModalMetrics,
     modalMyPrice, modalMyUnits, modalMyCogs, modalMyPkg, modalMyLabor, modalMyShipping,
     modalMyGwRate, modalMyGwFixed, modalMyAdSpend, modalMyDiscount, modalMyReturnRate, modalMyReturnCost,
     modalCompPrice, modalCompUnits, modalCompDailyUnits, modalCompWeeklyUnits, modalCompYearlyUnits,
     modalCompCogs, modalCompPkgLabor, modalCompShipping,
     modalCompGatewayFee, modalCompAdSpend, modalCompDiscount, modalCompReturnLoss,
   ]);
+
+  const handleMyModalInputChange = (field, value, setter) => {
+    if (value !== "") {
+      const currentVals = {
+        price: modalLivePreview.myPrice,
+        cogs: modalMyCogs,
+        pkg: modalMyPkg,
+        labor: modalMyLabor,
+        shipping: modalMyShipping,
+        gwRate: modalMyGwRate,
+        gwFixed: modalMyGwFixed,
+        adSpend: modalMyAdSpend,
+        discount: modalMyDiscount,
+        returnRate: modalMyReturnRate,
+        returnCost: modalMyReturnCost,
+      };
+      const currentMetrics = computeMyModalMetrics(currentVals);
+      const nextMetrics = computeMyModalMetrics({ ...currentVals, [field]: value });
+      const oldNum = parseFloat(currentVals[field]) || 0;
+      const newNum = parseFloat(value) || 0;
+
+      if (nextMetrics.rawMyProfit < 0 && (currentMetrics.rawMyProfit >= 0 || newNum > oldNum)) {
+        setModalMyErrors((prev) => ({
+          ...prev,
+          [field]: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+        }));
+        return;
+      }
+
+      if (nextMetrics.rawMyProfit >= 0) {
+        setModalMyErrors({});
+      } else {
+        setModalMyErrors((prev) => {
+          const next = { ...prev };
+          delete next[field];
+          return next;
+        });
+      }
+    } else {
+      setModalMyErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+    setter(value);
+  };
+
+  const handleCompModalInputChange = (field, value, setter) => {
+    if (value !== "") {
+      const currentVals = {
+        price: modalCompPrice,
+        cogs: modalCompCogs,
+        pkgLabor: modalCompPkgLabor,
+        shipping: modalCompShipping,
+        gatewayFee: modalCompGatewayFee,
+        adSpend: modalCompAdSpend,
+        discount: modalCompDiscount,
+        returnLoss: modalCompReturnLoss,
+      };
+      const currentMetrics = computeCompModalMetrics(currentVals);
+      const nextMetrics = computeCompModalMetrics({ ...currentVals, [field]: value });
+      const oldNum = parseFloat(currentVals[field]) || 0;
+      const newNum = parseFloat(value) || 0;
+      const worsensProfit = field === "price" ? newNum < oldNum : newNum > oldNum;
+
+      if (
+        field !== "price" &&
+        nextMetrics.rawCompProfit < 0 &&
+        (currentMetrics.rawCompProfit >= 0 || worsensProfit)
+      ) {
+        setModalCompErrors((prev) => ({
+          ...prev,
+          [field]: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+        }));
+        return;
+      }
+
+      if (nextMetrics.rawCompProfit >= 0) {
+        setModalCompErrors({});
+      } else if (field === "price") {
+        setModalCompErrors((prev) => ({
+          ...prev,
+          price: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+        }));
+      } else {
+        setModalCompErrors((prev) => {
+          const next = { ...prev };
+          delete next[field];
+          return next;
+        });
+      }
+    } else {
+      setModalCompErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+    setter(value);
+  };
+
+  const handleCompUnitsInputChange = (value, setter) => {
+    const raw = String(value ?? "");
+    if (raw === "") {
+      setter("");
+      return;
+    }
+    if (!/^\d+$/.test(raw)) return;
+    const num = parseInt(raw, 10);
+    if (num > 5000) return;
+    setter(String(num));
+  };
 
   const handleOpenEditModal = (prod) => {
     const comp = prod.competitor || {};
@@ -701,11 +896,12 @@ export default function CompetitorPriceIntelligence() {
     // Populate Competitor Store fields
     setModalCompStoreName(comp.storeName || "Competitor Store");
     setModalCompPrice(String((compEco.price || prod.salePrice || 0).toFixed(2)));
-    const baseMonthly = Math.max(0, Number(comp.monthlyUnits ?? prod.monthlyUnits ?? 100) || 0);
-    setModalCompDailyUnits(String(comp.dailyUnits ?? Math.round(baseMonthly / 30)));
-    setModalCompWeeklyUnits(String(comp.weeklyUnits ?? Math.round(baseMonthly / 4.33)));
-    setModalCompUnits(String(baseMonthly));
-    setModalCompYearlyUnits(String(comp.yearlyUnits ?? baseMonthly * 12));
+    const baseMonthly = Math.min(5000, Math.max(0, Math.trunc(Number(comp.monthlyUnits ?? prod.monthlyUnits ?? 100) || 0)));
+    const clampUnits = (v) => String(Math.min(5000, Math.max(0, Math.trunc(Number(v) || 0))));
+    setModalCompDailyUnits(clampUnits(comp.dailyUnits ?? Math.round(baseMonthly / 30)));
+    setModalCompWeeklyUnits(clampUnits(comp.weeklyUnits ?? Math.round(baseMonthly / 4.33)));
+    setModalCompUnits(clampUnits(baseMonthly));
+    setModalCompYearlyUnits(clampUnits(comp.yearlyUnits ?? baseMonthly * 12));
     setModalCompCogs(String(compEco.cogs.toFixed(2)));
     setModalCompPkgLabor(String(compEco.pkgLabor.toFixed(2)));
     setModalCompShipping(String(compEco.ship.toFixed(2)));
@@ -714,12 +910,28 @@ export default function CompetitorPriceIntelligence() {
     setModalCompDiscount(String(compEco.discount.toFixed(2)));
     setModalCompReturnLoss(String(compEco.returns.toFixed(2)));
 
+    setModalMyErrors({});
+    setModalCompErrors({});
     setSelectedProductId(prod.entryKey || prod.productId);
     setIsEditModalOpen(true);
   };
 
   const handleSaveCompetitorQuick = () => {
     if (!selectedProduct) return;
+    if (modalLivePreview.rawMyProfit < 0) {
+      setModalMyErrors((prev) => ({
+        ...prev,
+        cogs: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+      }));
+      return;
+    }
+    if (modalLivePreview.rawCompProfit < 0) {
+      setModalCompErrors((prev) => ({
+        ...prev,
+        price: "Not a valid value: total costs exceed selling price and would cause negative profit.",
+      }));
+      return;
+    }
     fetcher.submit(
       {
         intent: "update_both_economics",
@@ -784,22 +996,27 @@ export default function CompetitorPriceIntelligence() {
       ? Math.max(0, Number(realProd?.unitsSold || 0))
       : Math.max(0, Number(p?.monthlyUnits ?? p?.unitsSold ?? 100) || 0);
 
-    const revenue = hasRealOrderSync
-      ? Number(realProd?.netSales || 0)
-      : eco.salePrice * units;
+    const revenue =
+      hasRealOrderSync && realProd?.unitsSold > 0
+        ? Number(realProd?.netSales || 0)
+        : eco.salePrice * units;
 
-    const totalCostTotal = hasRealOrderSync
-      ? Number(realProd?.totalCost || 0)
-      : eco.totalCost * units;
+    const totalCostTotal = eco.totalCost * units;
 
-    const totalProfit = hasRealOrderSync
-      ? Number(realProd?.netProfit || 0)
-      : eco.netProfit * units;
+    const totalProfit =
+      hasRealOrderSync && realProd?.unitsSold > 0
+        ? Number((revenue - totalCostTotal).toFixed(2))
+        : eco.netProfit * units;
 
     const effectivePrice =
       hasRealOrderSync && realProd?.unitsSold > 0
         ? Number(realProd.avgSellingPrice || eco.salePrice)
         : eco.salePrice;
+
+    const unitNetProfit =
+      units > 0 ? Number((totalProfit / units).toFixed(2)) : eco.netProfit;
+    const effectiveNetMargin =
+      revenue > 0 ? Number(((totalProfit / revenue) * 100).toFixed(1)) : eco.netMarginPercent;
 
     return {
       isRealOrderData: hasRealOrderSync,
@@ -822,10 +1039,8 @@ export default function CompetitorPriceIntelligence() {
       retCost: eco.returnCost,
       returns: eco.returnLoss,
       totalDeliveredCost: eco.totalCost,
-      netProfit: eco.netProfit,
-      netMargin: hasRealOrderSync && realProd?.unitsSold > 0
-        ? Number(realProd.marginPercent || 0)
-        : eco.netMarginPercent,
+      netProfit: unitNetProfit,
+      netMargin: effectiveNetMargin,
     };
   }, [hiddenCostSummary, realOrderProductMap, realTimeProfit]);
 
@@ -868,21 +1083,29 @@ export default function CompetitorPriceIntelligence() {
           ? itemizedSum
           : Number((merchantCogs + 8.50).toFixed(2));
 
-    // 4. Net Profit (exactly matching Smart Pricing Advisor)
+    // 4. Net Profit & Margin (synced with Profit Leakage Detector Competitor Store)
+    const compEco = calculateCompetitorEconomics(
+      { ...comp, competitorId: p?.competitorId || comp?.competitorId || "comp-primary", salePrice: price },
+      p,
+      { hiddenCostSummary }
+    );
+    const hasLeakageOverride = compEco.leakageDeductionTotal > 0;
     let netProfit;
-    if (comp.netProfit !== undefined && comp.netProfit !== null && !isNaN(parseFloat(comp.netProfit))) {
+    if (!hasLeakageOverride && comp.netProfit !== undefined && comp.netProfit !== null && !isNaN(parseFloat(comp.netProfit))) {
       netProfit = parseFloat(comp.netProfit);
     } else {
-      netProfit = Number((price - totalDeliveredCost).toFixed(2));
+      netProfit = compEco.netProfit;
     }
 
-    // 5. Net Margin Percent (exactly matching Smart Pricing Advisor)
+    // 5. Net Margin Percent
     let netMargin;
-    if (comp.netMarginPercent !== undefined && comp.netMarginPercent !== null && !isNaN(parseFloat(comp.netMarginPercent))) {
+    if (!hasLeakageOverride && comp.netMarginPercent !== undefined && comp.netMarginPercent !== null && !isNaN(parseFloat(comp.netMarginPercent))) {
       netMargin = parseFloat(comp.netMarginPercent);
     } else {
-      netMargin = price > 0 ? Number((((price - totalDeliveredCost) / price) * 100).toFixed(1)) : 0;
+      netMargin = compEco.netMarginPercent;
     }
+
+    const effectiveTotalDeliveredCost = hasLeakageOverride ? compEco.totalCost : totalDeliveredCost;
 
     // 6. Harmonize itemized overhead breakdown to match totalDeliveredCost
     let pkgLabor = explicitPkgLabor;
@@ -922,7 +1145,7 @@ export default function CompetitorPriceIntelligence() {
               ? Math.max(0, Number(comp.yearlyUnits ?? baseMonthly * 12) || 0)
               : baseMonthly;
     const compRevenue = price * compUnits;
-    const compTotalCostTotal = totalDeliveredCost * compUnits;
+    const compTotalCostTotal = effectiveTotalDeliveredCost * compUnits;
     const compTotalProfit = netProfit * compUnits;
 
     return {
@@ -947,11 +1170,11 @@ export default function CompetitorPriceIntelligence() {
       ads: Number(ads.toFixed(2)),
       discount: Number(discount.toFixed(2)),
       returns: Number(resolvedReturns.toFixed(2)),
-      totalDeliveredCost: Number(totalDeliveredCost.toFixed(2)),
+      totalDeliveredCost: Number(effectiveTotalDeliveredCost.toFixed(2)),
       netProfit: Number(netProfit.toFixed(2)),
       netMargin: Number(netMargin.toFixed(1)),
     };
-  }, [orderPeriod]);
+  }, [orderPeriod, hiddenCostSummary]);
 
   // Executive KPI Metrics computed from Competitor Store Calculations
   const metrics = useMemo(() => {
@@ -1197,454 +1420,190 @@ export default function CompetitorPriceIntelligence() {
             description="Fetching competitor product prices, margin advantages, and market positioning."
           />
         ) : (
-          <>
-            <BlockStack gap="500">
-              {/* Doc Workflow Callout Banner */}
-              <Banner
-                title="Market Price Intelligence & Cost Flooring (Doc Module Reference B.4)"
-                tone="info"
-              >
-                <Text as="p" variant="bodyMd">
-                  Competitor Price Intelligence uses your saved <strong>Competitor Store Calculations</strong> from the AI Profit Calculator
-                  to evaluate what rival stores are charging and compare your real net profits head-to-head.
-                  This gives the <strong>Smart Pricing Advisor</strong> the market context needed to recommend pricing that satisfies
-                  both internal margins and market competitiveness.
-                </Text>
-              </Banner>
+          <PlanLockOverlay
+            isLocked={planLimits.lockCompetitorIntelPage}
+            title="Competitor Price Intelligence Locked"
+            description="Competitor Price Intelligence requires Essential or Professional plan. Upgrade to unlock."
+          >
+            <>
+              <BlockStack gap="500">
+                {/* Doc Workflow Callout Banner */}
+                <Banner
+                  title="Market Price Intelligence & Cost Flooring (Doc Module Reference B.4)"
+                  tone="info"
+                >
+                  <Text as="p" variant="bodyMd">
+                    Competitor Price Intelligence uses your saved <strong>Competitor Store Calculations</strong> from the AI Profit Calculator
+                    to evaluate what rival stores are charging and compare your real net profits head-to-head.
+                    This gives the <strong>Smart Pricing Advisor</strong> the market context needed to recommend pricing that satisfies
+                    both internal margins and market competitiveness.
+                  </Text>
+                </Banner>
 
-              {/* 4 Executive KPI Cards */}
-              <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-                <Card padding="400">
-                  <BlockStack gap="100">
-                    <Text as="h3" variant="headingSm" tone="subdued">
-                      Competitor Benchmarks
-                    </Text>
-                    <Text as="p" variant="headingXl">
-                      {metrics.totalCompetitorProducts}
-                    </Text>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      Products configured in Competitor Store Calculation
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card padding="400">
-                  <BlockStack gap="100">
-                    <InlineStack align="space-between">
-                      <Text as="h3" variant="headingSm" tone="subdued">
-                        Margin Opportunity
-                      </Text>
-                      <Badge tone="success">Under Market</Badge>
-                    </InlineStack>
-                    <Text as="p" variant="headingXl" tone="success">
-                      {metrics.underMarket}
-                    </Text>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      Your price is lower - safe to raise prices
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card padding="400">
-                  <BlockStack gap="100">
-                    <InlineStack align="space-between">
-                      <Text as="h3" variant="headingSm" tone="subdued">
-                        Volume Risk
-                      </Text>
-                      <Badge tone="critical">Above Market</Badge>
-                    </InlineStack>
-                    <Text as="p" variant="headingXl" tone="critical">
-                      {metrics.aboveMarket}
-                    </Text>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      Your price is higher than competitor store
-                    </Text>
-                  </BlockStack>
-                </Card>
-
-                <Card padding="400">
-                  <BlockStack gap="100">
-                    <InlineStack align="space-between">
-                      <Text as="h3" variant="headingSm" tone="subdued">
-                        Profit Advantage Edge
-                      </Text>
-                      <Badge tone="info">Net Leader</Badge>
-                    </InlineStack>
-                    <Text as="p" variant="headingXl" tone="info">
-                      {metrics.profitEdgeCount}
-                    </Text>
-                    <Text as="p" variant="bodyXs" tone="subdued">
-                      Products where your net profit beats competitor
-                    </Text>
-                  </BlockStack>
-                </Card>
-              </InlineGrid>
-
-              {/* Revenue, Profit & Impact Summary Strip (Store vs Competitor) */}
-              {competitorProducts.length > 0 && (
-                <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
-                  <Card padding="400">
-                    <BlockStack gap="100">
-                      <InlineStack align="space-between">
-                        <Text as="h3" variant="headingSm" tone="subdued">
-                          Your Store Revenue
+                {/* Revenue, Profit & Impact Summary Strip (Store vs Competitor) */}
+                {competitorProducts.length > 0 && (
+                  <InlineGrid columns={{ xs: 1, sm: 2, md: 4 }} gap="400">
+                    <Card padding="400">
+                      <BlockStack gap="100">
+                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap={false}>
+                          <Box minWidth="0">
+                            <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                              Your Store Revenue
+                            </Text>
+                          </Box>
+                          <Badge tone="info">Your Store</Badge>
+                        </InlineStack>
+                        <Text as="p" variant="headingLg">
+                          {fmtMoney(metrics.totalMyRevenue)}
                         </Text>
-                        <Badge tone="info">Your Store</Badge>
-                      </InlineStack>
-                      <Text as="p" variant="headingLg">
-                        {fmtMoney(metrics.totalMyRevenue)}
-                      </Text>
-                      <Text as="p" variant="bodyXs" tone="subdued">
-                        Net Profit: <strong>{fmtMoney(metrics.totalMyProfit)}</strong> across {metrics.totalCompetitorProducts} SKUs
-                      </Text>
-                    </BlockStack>
-                  </Card>
-
-                  <Card padding="400">
-                    <BlockStack gap="100">
-                      <InlineStack align="space-between">
-                        <Text as="h3" variant="headingSm" tone="subdued">
-                          Competitor Est. Revenue
-                        </Text>
-                        <Badge tone="warning">Competitor</Badge>
-                      </InlineStack>
-                      <Text as="p" variant="headingLg">
-                        {fmtMoney(metrics.totalCompRevenue)}
-                      </Text>
-                      <Text as="p" variant="bodyXs" tone="subdued">
-                        Est. Profit: <strong>{fmtMoney(metrics.totalCompProfit)}</strong> at tracked volume
-                      </Text>
-                    </BlockStack>
-                  </Card>
-
-                  <Card padding="400">
-                    <BlockStack gap="100">
-                      <InlineStack align="space-between">
-                        <Text as="h3" variant="headingSm" tone="subdued">
-                          Revenue &amp; Profit Difference
-                        </Text>
-                        <Badge tone={metrics.totalProfitGap >= 0 ? "success" : "critical"}>
-                          {metrics.totalProfitGap >= 0 ? "Ahead" : "Behind"}
-                        </Badge>
-                      </InlineStack>
-                      <Text
-                        as="p"
-                        variant="headingLg"
-                        tone={metrics.totalRevenueGap >= 0 ? "success" : "critical"}
-                      >
-                        {fmtSignedMoney(metrics.totalRevenueGap)}
-                      </Text>
-                      <Text as="p" variant="bodyXs" tone="subdued">
-                        Profit Gap: <strong>{fmtSignedMoney(metrics.totalProfitGap)}</strong> vs competitor
-                      </Text>
-                    </BlockStack>
-                  </Card>
-
-                  <Card padding="400">
-                    <BlockStack gap="100">
-                      <InlineStack align="space-between">
-                        <Text as="h3" variant="headingSm" tone="subdued">
-                          Net Profit Impact Opportunity
-                        </Text>
-                        <Badge tone="success">Actionable</Badge>
-                      </InlineStack>
-                      <Text as="p" variant="headingLg" tone="success">
-                        +{fmtMoney(metrics.totalPricingOpportunity)}
-                      </Text>
-                      <Text as="p" variant="bodyXs" tone="subdued">
-                        Est. profit gain from under-market SKUs (75% gap capture)
-                      </Text>
-                    </BlockStack>
-                  </Card>
-                </InlineGrid>
-              )}
-
-              {/* Empty State Banner if no competitor calculations exist */}
-              {competitorProducts.length === 0 && (
-                <Card padding="600">
-                  <BlockStack gap="300" align="center">
-                    <Icon source={StoreIcon} tone="subdued" />
-                    <Text as="h2" variant="headingMd" alignment="center">
-                      No Competitor Store Calculations Saved Yet
-                    </Text>
-                    <Text as="p" variant="bodySm" tone="subdued" alignment="center">
-                      To activate Competitor Price Intelligence, open the <strong>AI Profit Calculator</strong>,
-                      click the <strong>&quot;Competitor Store Calculation&quot;</strong> tab, and enter the selling price and costs
-                      for your competitor store.
-                    </Text>
-                    <InlineStack gap="300" align="center">
-                      <Button variant="primary" onClick={() => navigate("/app")}>
-                        Go to AI Profit Calculator
-                      </Button>
-                    </InlineStack>
-                  </BlockStack>
-                </Card>
-              )}
-
-              {/* SECTION 1: HEAD-TO-HEAD COMPETITOR COMPARISON MATRIX (Based on Competitor Store Calculation) */}
-              {competitorProducts.length > 0 && (
-                <Card padding="0">
-                  <Box padding="400" borderBlockEndWidth="025" borderColor="border">
-                    <InlineStack align="space-between" blockAlign="center" gap="400" wrap>
-                      <BlockStack gap="050">
-                        <Text as="h2" variant="headingMd">
-                          Competitor Comparison Intelligence Matrix
-                        </Text>
-                        <Text as="p" variant="bodySm" tone="subdued">
-                          Showing {filteredRows.length} products saved in Competitor Store Calculation. Click any row to view the side-by-side deep dive.
+                        <Text as="p" variant="bodyXs" tone="subdued" truncate>
+                          Net Profit: <strong>{fmtMoney(metrics.totalMyProfit)}</strong> ({metrics.totalCompetitorProducts} SKUs)
                         </Text>
                       </BlockStack>
+                    </Card>
 
-                      <Box width={mdUp ? "auto" : "100%"}>
-                        <InlineStack gap="300" blockAlign="center" wrap>
-                          <Box minWidth={mdUp ? "240px" : "100%"} maxWidth={mdUp ? "240px" : "100%"}>
-                            <TextField
-                              placeholder="Search title, SKU, or store..."
-                              value={searchQuery}
-                              onChange={setSearchQuery}
-                              prefix={<Icon source={SearchIcon} />}
-                              clearButton
-                              onClearButtonClick={() => setSearchQuery("")}
-                              autoComplete="off"
-                            />
+                    <Card padding="400">
+                      <BlockStack gap="100">
+                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap={false}>
+                          <Box minWidth="0">
+                            <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                              Competitor Revenue
+                            </Text>
                           </Box>
-
-                          <Box minWidth={mdUp ? "190px" : "100%"} maxWidth={mdUp ? "190px" : "100%"}>
-                            <Select
-                              label="Market Position"
-                              labelHidden
-                              options={[
-                                { label: "All Market Positions", value: "all" },
-                                { label: "Under Market (Cheaper)", value: "under_market" },
-                                { label: "Market Match (Within ±1.5%)", value: "at_market" },
-                                { label: "Above Market (Expensive)", value: "above_market" },
-                              ]}
-                              value={positionFilter}
-                              onChange={setPositionFilter}
-                            />
-                          </Box>
-
-                          <Box minWidth={mdUp ? "180px" : "100%"} maxWidth={mdUp ? "180px" : "100%"}>
-                            <Select
-                              label="Profit Edge"
-                              labelHidden
-                              options={[
-                                { label: "All Profit Edges", value: "all" },
-                                { label: "Your Profit Edge", value: "profit_edge" },
-                                { label: "Competitor Profit Edge", value: "competitor_edge" },
-                              ]}
-                              value={profitFilter}
-                              onChange={setProfitFilter}
-                            />
-                          </Box>
+                          <Badge tone="warning">Competitor</Badge>
                         </InlineStack>
-                      </Box>
-                    </InlineStack>
-                  </Box>
+                        <Text as="p" variant="headingLg">
+                          {fmtMoney(metrics.totalCompRevenue)}
+                        </Text>
+                        <Text as="p" variant="bodyXs" tone="subdued" truncate>
+                          Est. Profit: <strong>{fmtMoney(metrics.totalCompProfit)}</strong> at tracked volume
+                        </Text>
+                      </BlockStack>
+                    </Card>
 
-                  {mdUp ? (
-                    <IndexTable
-                      resourceName={{ singular: "competitor product", plural: "competitor products" }}
-                      itemCount={rowsTotalItems}
-                      headings={[
-                        { title: "Your Product" },
-                        { title: "Competitor Store & Target" },
-                        { title: "Your Price & Rev" },
-                        { title: "Competitor Price & Rev" },
-                        { title: "Price & Rev Gap" },
-                        { title: "Market Position" },
-                        { title: "Profit & Total Impact" },
-                        { title: "Actions" },
-                      ]}
-                      selectable={false}
-                    >
-                      {paginatedRows.map((product, index) => {
-                        const rowKey = product.entryKey || product.productId;
-                        const isSelected = (selectedProduct?.entryKey || selectedProduct?.productId) === rowKey;
-                        const myEco = getMerchantEconomics(product);
-                        const compEco = getCompetitorEconomics(product);
-                        const comp = product.competitor || {};
-                        const myPrice = myEco.price;
-                        const compPrice = compEco.price;
-                        const myProfit = myEco.netProfit;
-                        const compProfit = compEco.netProfit;
+                    <Card padding="400">
+                      <BlockStack gap="100">
+                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap={false}>
+                          <Box minWidth="0">
+                            <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                              Revenue &amp; Profit Gap
+                            </Text>
+                          </Box>
+                          <Badge tone={metrics.totalProfitGap >= 0 ? "success" : "critical"}>
+                            {metrics.totalProfitGap >= 0 ? "Ahead" : "Behind"}
+                          </Badge>
+                        </InlineStack>
+                        <Text
+                          as="p"
+                          variant="headingLg"
+                          tone={metrics.totalRevenueGap >= 0 ? "success" : "critical"}
+                        >
+                          {fmtSignedMoney(metrics.totalRevenueGap)}
+                        </Text>
+                        <Text as="p" variant="bodyXs" tone="subdued" truncate>
+                          Profit Gap: <strong>{fmtSignedMoney(metrics.totalProfitGap)}</strong> vs rival
+                        </Text>
+                      </BlockStack>
+                    </Card>
 
-                        const priceGapDollar = myPrice - compPrice;
-                        const priceGapPercent = compPrice > 0 ? (priceGapDollar / compPrice) * 100 : 0;
-                        const profitEdge = myProfit - compProfit;
+                    <Card padding="400">
+                      <BlockStack gap="100">
+                        <InlineStack align="space-between" blockAlign="center" gap="100" wrap={false}>
+                          <Box minWidth="0">
+                            <Text as="h3" variant="headingSm" tone="subdued" truncate>
+                              Profit Opportunity
+                            </Text>
+                          </Box>
+                          <Badge tone="success">Actionable</Badge>
+                        </InlineStack>
+                        <Text as="p" variant="headingLg" tone="success">
+                          +{fmtMoney(metrics.totalPricingOpportunity)}
+                        </Text>
+                        <Text as="p" variant="bodyXs" tone="subdued" truncate>
+                          Est. gain from under-market SKUs
+                        </Text>
+                      </BlockStack>
+                    </Card>
+                  </InlineGrid>
+                )}
 
-                        return (
-                          <IndexTable.Row
-                            id={rowKey}
-                            key={rowKey || index}
-                            position={index}
-                            selected={isSelected}
-                          >
-                            <IndexTable.Cell>
-                              <Button
-                                variant="plain"
-                                textAlign="left"
-                                onClick={() => setSelectedProductId(rowKey)}
-                              >
-                                <InlineStack gap="300" blockAlign="center" wrap={false}>
-                                  <Thumbnail
-                                    source={product.imageUrl || ProductIcon}
-                                    alt={product.title}
-                                    size="small"
-                                  />
-                                  <BlockStack gap="050">
-                                    <InlineStack gap="150" blockAlign="center" wrap>
-                                      <Text as="span" variant="bodySm" fontWeight="bold">
-                                        {product.title}
-                                      </Text>
-                                      {product.variantTitle && (
-                                        <Badge tone="attention" size="small">
-                                          {product.variantTitle}
-                                        </Badge>
-                                      )}
-                                    </InlineStack>
-                                    <Text as="span" variant="bodyXs" tone="subdued">
-                                      SKU: {product.sku || "N/A"}
-                                    </Text>
-                                  </BlockStack>
-                                </InlineStack>
-                              </Button>
-                            </IndexTable.Cell>
+                {/* SECTION 1: HEAD-TO-HEAD COMPETITOR COMPARISON MATRIX (Based on Competitor Store Calculation) */}
+                {competitorProducts.length > 0 && (
+                  <Card padding="0">
+                    <Box padding="400" borderBlockEndWidth="025" borderColor="border">
+                      <InlineStack align="space-between" blockAlign="center" gap="400" wrap>
+                        <BlockStack gap="050">
+                          <Text as="h2" variant="headingMd">
+                            Competitor Comparison Intelligence Matrix
+                          </Text>
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            Showing {filteredRows.length} products saved in Competitor Store Calculation. Click any row to view the side-by-side deep dive.
+                          </Text>
+                        </BlockStack>
 
-                            <IndexTable.Cell>
-                              <BlockStack gap="050">
-                                <Text as="span" variant="bodySm" fontWeight="semibold">
-                                  {compEco.storeName || comp.storeName || "Competitor"}
-                                </Text>
-                                <InlineStack gap="100" blockAlign="center" wrap>
-                                  <Text as="span" variant="bodyXs" tone="subdued">
-                                    {compEco.title || comp.title || "Matched Item"}
-                                  </Text>
-                                  {(compEco.variantTitle || comp.variantTitle || product.variantTitle) &&
-                                    (compEco.variantTitle || comp.variantTitle || product.variantTitle) !== "Default Title" && (
-                                      <Badge tone="attention" size="small">
-                                        {compEco.variantTitle || comp.variantTitle || product.variantTitle}
-                                      </Badge>
-                                    )}
-                                </InlineStack>
-                              </BlockStack>
-                            </IndexTable.Cell>
+                        <Box width={mdUp ? "auto" : "100%"}>
+                          <InlineStack gap="300" blockAlign="center" wrap>
+                            <Box minWidth={mdUp ? "240px" : "100%"} maxWidth={mdUp ? "240px" : "100%"}>
+                              <TextField
+                                placeholder="Search title, SKU, or store..."
+                                value={searchQuery}
+                                onChange={setSearchQuery}
+                                prefix={<Icon source={SearchIcon} />}
+                                clearButton
+                                onClearButtonClick={() => setSearchQuery("")}
+                                autoComplete="off"
+                              />
+                            </Box>
 
-                            <IndexTable.Cell>
-                              <BlockStack gap="050">
-                                <Text as="span" variant="bodyMd" fontWeight="bold">
-                                  ${myPrice.toFixed(2)}
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Rev: {fmtMoney(myEco.revenue)} ({myEco.units}u)
-                                </Text>
-                              </BlockStack>
-                            </IndexTable.Cell>
+                            <Box minWidth={mdUp ? "190px" : "100%"} maxWidth={mdUp ? "190px" : "100%"}>
+                              <Select
+                                label="Market Position"
+                                labelHidden
+                                options={[
+                                  { label: "All Market Positions", value: "all" },
+                                  { label: "Under Market (Cheaper)", value: "under_market" },
+                                  { label: "Market Match (Within ±1.5%)", value: "at_market" },
+                                  { label: "Above Market (Expensive)", value: "above_market" },
+                                ]}
+                                value={positionFilter}
+                                onChange={setPositionFilter}
+                              />
+                            </Box>
 
-                            <IndexTable.Cell>
-                              <BlockStack gap="050">
-                                <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                                  ${compPrice.toFixed(2)}
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Rev: {fmtMoney(compEco.revenue)} ({compEco.units}u)
-                                </Text>
-                                {compEco.previousPrice > 0 && compEco.priceChangeDollar !== 0 ? (
-                                  <Text
-                                    as="span"
-                                    variant="bodyXs"
-                                    tone={compEco.priceChangeDollar > 0 ? "success" : "critical"}
-                                  >
-                                    {compEco.priceChangeDollar > 0
-                                      ? `↑ +$${compEco.priceChangeDollar.toFixed(2)} (+${compEco.priceChangePercent}%)`
-                                      : `↓ -$${Math.abs(compEco.priceChangeDollar).toFixed(2)} (${compEco.priceChangePercent}%)`}
-                                  </Text>
-                                ) : null}
-                              </BlockStack>
-                            </IndexTable.Cell>
+                            <Box minWidth={mdUp ? "180px" : "100%"} maxWidth={mdUp ? "180px" : "100%"}>
+                              <Select
+                                label="Profit Edge"
+                                labelHidden
+                                options={[
+                                  { label: "All Profit Edges", value: "all" },
+                                  { label: "Your Profit Edge", value: "profit_edge" },
+                                  { label: "Competitor Profit Edge", value: "competitor_edge" },
+                                ]}
+                                value={profitFilter}
+                                onChange={setProfitFilter}
+                              />
+                            </Box>
+                          </InlineStack>
+                        </Box>
+                      </InlineStack>
+                    </Box>
 
-                            <IndexTable.Cell>
-                              <BlockStack gap="050">
-                                <Text
-                                  as="span"
-                                  variant="bodySm"
-                                  fontWeight="bold"
-                                  tone={priceGapDollar > 0 ? "critical" : priceGapDollar < 0 ? "success" : "subdued"}
-                                >
-                                  {priceGapDollar > 0 ? `+$${priceGapDollar.toFixed(2)}` : priceGapDollar < 0 ? `-$${Math.abs(priceGapDollar).toFixed(2)}` : "$0.00"}{" "}
-                                  ({priceGapPercent > 0 ? `+${priceGapPercent.toFixed(1)}%` : `${priceGapPercent.toFixed(1)}%`})
-                                </Text>
-                                <Text
-                                  as="span"
-                                  variant="bodyXs"
-                                  tone={myEco.revenue - compEco.revenue >= 0 ? "success" : "critical"}
-                                >
-                                  Rev Gap: {fmtSignedMoney(myEco.revenue - compEco.revenue)}
-                                </Text>
-                              </BlockStack>
-                            </IndexTable.Cell>
-
-                            <IndexTable.Cell>
-                              {priceGapPercent < -1.5 && (
-                                <Badge tone="success">Under Market (Opportunity)</Badge>
-                              )}
-                              {priceGapPercent >= -1.5 && priceGapPercent <= 1.5 && (
-                                <Badge tone="info">Market Match</Badge>
-                              )}
-                              {priceGapPercent > 1.5 && (
-                                <Badge tone="critical">Above Market (Risk)</Badge>
-                              )}
-                            </IndexTable.Cell>
-
-                            <IndexTable.Cell>
-                              <BlockStack gap="050">
-                                <Badge tone={profitEdge >= 0 ? "success" : "warning"}>
-                                  {profitEdge >= 0 ? `+Your Edge: +$${profitEdge.toFixed(2)}/u` : `-Rival Edge: -$${Math.abs(profitEdge).toFixed(2)}/u`}
-                                </Badge>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Total: {fmtMoney(myEco.totalProfit)} vs {fmtMoney(compEco.totalProfit)}
-                                </Text>
-                                <Text
-                                  as="span"
-                                  variant="bodyXs"
-                                  fontWeight="semibold"
-                                  tone={myEco.totalProfit - compEco.totalProfit >= 0 ? "success" : "critical"}
-                                >
-                                  Impact: {fmtSignedMoney(myEco.totalProfit - compEco.totalProfit)}
-                                </Text>
-                              </BlockStack>
-                            </IndexTable.Cell>
-
-                            <IndexTable.Cell>
-                              <InlineStack gap="150" wrap={false}>
-                                <Button
-                                  size="slim"
-                                  variant={isSelected ? "primary" : "secondary"}
-                                  onClick={() => setSelectedProductId(product.productId)}
-                                >
-                                  {isSelected ? "Inspecting" : "Select"}
-                                </Button>
-                                <Button
-                                  size="slim"
-                                  icon={EditIcon}
-                                  onClick={() => handleOpenEditModal(product)}
-                                />
-                                <Button
-                                  size="slim"
-                                  variant="plain"
-                                  onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(product.sku || product.productId)}&competitorPrice=${encodeURIComponent(compPrice.toFixed(2))}`)}
-                                >
-                                  Optimize
-                                </Button>
-                              </InlineStack>
-                            </IndexTable.Cell>
-                          </IndexTable.Row>
-                        );
-                      })}
-                    </IndexTable>
-                  ) : filteredRows.length > 0 ? (
-                    <Box padding="400">
-                      <BlockStack gap="300">
+                    {mdUp ? (
+                      <IndexTable
+                        resourceName={{ singular: "competitor product", plural: "competitor products" }}
+                        itemCount={rowsTotalItems}
+                        headings={[
+                          { title: "Your Product" },
+                          { title: "Competitor Store & Target" },
+                          { title: "Your Price & Rev" },
+                          { title: "Competitor Price & Rev" },
+                          { title: "Price & Rev Gap" },
+                          { title: "Market Position" },
+                          { title: "Profit & Total Impact" },
+                          { title: "Actions" },
+                        ]}
+                        selectable={false}
+                      >
                         {paginatedRows.map((product, index) => {
                           const rowKey = product.entryKey || product.productId;
                           const isSelected = (selectedProduct?.entryKey || selectedProduct?.productId) === rowKey;
@@ -1660,1773 +1619,2026 @@ export default function CompetitorPriceIntelligence() {
                           const priceGapPercent = compPrice > 0 ? (priceGapDollar / compPrice) * 100 : 0;
                           const profitEdge = myProfit - compProfit;
 
-                          const handleCardSelect = () => setSelectedProductId(rowKey);
-                          const handleCardKeyDown = (e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              handleCardSelect();
-                            }
-                          };
-
                           return (
-                            <Box
-                              key={`cpi-matrix-mobile-${rowKey || index}`}
-                              borderWidth="025"
-                              borderColor={isSelected ? "border-brand" : "border"}
-                              borderRadius="300"
-                              padding="300"
-                              background={isSelected ? "bg-surface-selected" : "bg-surface"}
+                            <IndexTable.Row
+                              id={rowKey}
+                              key={rowKey || index}
+                              position={index}
+                              selected={isSelected}
                             >
-                              <BlockStack gap="300">
-                                <div
-                                  role="button"
-                                  tabIndex={0}
-                                  onClick={handleCardSelect}
-                                  onKeyDown={handleCardKeyDown}
-                                  title="Tap to view the side-by-side deep dive"
+                              <IndexTable.Cell>
+                                <Button
+                                  variant="plain"
+                                  textAlign="left"
+                                  onClick={() => setSelectedProductId(rowKey)}
                                 >
-                                  <BlockStack gap="200">
-                                    <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
-                                      <InlineStack gap="200" blockAlign="center" wrap={false}>
-                                        <Thumbnail
-                                          source={product.imageUrl || ProductIcon}
-                                          alt={product.title}
-                                          size="small"
-                                        />
-                                        <BlockStack gap="050">
-                                          <Text as="span" variant="bodyMd" fontWeight="bold">
-                                            {product.title}
-                                          </Text>
-                                          <Text as="span" variant="bodyXs" tone="subdued">
-                                            SKU: {product.sku || "N/A"}
-                                          </Text>
-                                        </BlockStack>
-                                      </InlineStack>
-                                      {isSelected && (
-                                        <Badge tone="success" size="small">
-                                          Inspecting
-                                        </Badge>
-                                      )}
-                                    </InlineStack>
-
-                                    <InlineStack gap="100" wrap>
-                                      {product.variantTitle && (
-                                        <Badge tone="attention" size="small">
-                                          {product.variantTitle}
-                                        </Badge>
-                                      )}
-                                      {priceGapPercent < -1.5 && (
-                                        <Badge tone="success" size="small">
-                                          Under Market (Opportunity)
-                                        </Badge>
-                                      )}
-                                      {priceGapPercent >= -1.5 && priceGapPercent <= 1.5 && (
-                                        <Badge tone="info" size="small">
-                                          Market Match
-                                        </Badge>
-                                      )}
-                                      {priceGapPercent > 1.5 && (
-                                        <Badge tone="critical" size="small">
-                                          Above Market (Risk)
-                                        </Badge>
-                                      )}
-                                    </InlineStack>
-
-                                    <Box
-                                      background="bg-surface-secondary"
-                                      borderRadius="200"
-                                      padding="250"
-                                    >
-                                      <BlockStack gap="050">
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          Competitor Store &amp; Target
+                                  <InlineStack gap="300" blockAlign="center" wrap={false}>
+                                    <Thumbnail
+                                      source={product.imageUrl || ProductIcon}
+                                      alt={product.title}
+                                      size="small"
+                                    />
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center" wrap>
+                                        <Text as="span" variant="bodySm" fontWeight="bold">
+                                          {product.title}
                                         </Text>
-                                        <Text as="span" variant="bodySm" fontWeight="semibold">
-                                          {compEco.storeName || comp.storeName || "Competitor"}
-                                        </Text>
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          {compEco.title || comp.title || "Matched Item"}
-                                        </Text>
-                                      </BlockStack>
-                                    </Box>
-
-                                    <InlineGrid columns={2} gap="200">
-                                      <BlockStack gap="050">
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          Your Price
-                                        </Text>
-                                        <Text as="span" variant="bodyMd" fontWeight="bold">
-                                          ${myPrice.toFixed(2)}
-                                        </Text>
-                                      </BlockStack>
-                                      <BlockStack gap="050">
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          Competitor Price
-                                        </Text>
-                                        <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
-                                          ${compPrice.toFixed(2)}
-                                        </Text>
-                                      </BlockStack>
-                                      <BlockStack gap="050">
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          Price Gap ($ / %)
-                                        </Text>
-                                        <Text
-                                          as="span"
-                                          variant="bodySm"
-                                          fontWeight="bold"
-                                          tone={priceGapDollar > 0 ? "critical" : priceGapDollar < 0 ? "success" : "subdued"}
-                                        >
-                                          {priceGapDollar > 0 ? `+$${priceGapDollar.toFixed(2)}` : priceGapDollar < 0 ? `-$${Math.abs(priceGapDollar).toFixed(2)}` : "$0.00"}{" "}
-                                          <Text as="span" variant="bodyXs" tone="subdued">
-                                            ({priceGapPercent > 0 ? `+${priceGapPercent.toFixed(1)}%` : `${priceGapPercent.toFixed(1)}%`})
-                                          </Text>
-                                        </Text>
-                                      </BlockStack>
-                                      <BlockStack gap="050">
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          Profit Edge Advantage
-                                        </Text>
-                                        <div>
-                                          <Badge tone={profitEdge >= 0 ? "success" : "warning"} size="small">
-                                            {profitEdge >= 0 ? `+Your Edge: +$${profitEdge.toFixed(2)}` : `-Rival Edge: -$${Math.abs(profitEdge).toFixed(2)}`}
+                                        {product.variantTitle && (
+                                          <Badge tone="attention" size="small">
+                                            {product.variantTitle}
                                           </Badge>
-                                        </div>
-                                        <Text as="span" variant="bodyXs" tone="subdued">
-                                          You: ${myProfit.toFixed(2)} vs Rival: ${compProfit.toFixed(2)}
-                                        </Text>
-                                      </BlockStack>
-                                    </InlineGrid>
-                                  </BlockStack>
-                                </div>
-
-                                <Divider />
-
-                                <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                                  <InlineStack gap="150" blockAlign="center">
-                                    <Button
-                                      size="slim"
-                                      variant={isSelected ? "primary" : "secondary"}
-                                      onClick={handleCardSelect}
-                                    >
-                                      {isSelected ? "Inspecting" : "Select"}
-                                    </Button>
-                                    <Button
-                                      size="slim"
-                                      icon={EditIcon}
-                                      onClick={() => handleOpenEditModal(product)}
-                                    >
-                                      Edit
-                                    </Button>
+                                        )}
+                                      </InlineStack>
+                                      <Text as="span" variant="bodyXs" tone="subdued">
+                                        SKU: {product.sku || "N/A"}
+                                      </Text>
+                                    </BlockStack>
                                   </InlineStack>
+                                </Button>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodySm" fontWeight="semibold">
+                                    {compEco.storeName || comp.storeName || "Competitor"}
+                                  </Text>
+                                  <InlineStack gap="100" blockAlign="center" wrap>
+                                    <Text as="span" variant="bodyXs" tone="subdued">
+                                      {compEco.title || comp.title || "Matched Item"}
+                                    </Text>
+                                    {(compEco.variantTitle || comp.variantTitle || product.variantTitle) &&
+                                      (compEco.variantTitle || comp.variantTitle || product.variantTitle) !== "Default Title" && (
+                                        <Badge tone="attention" size="small">
+                                          {compEco.variantTitle || comp.variantTitle || product.variantTitle}
+                                        </Badge>
+                                      )}
+                                  </InlineStack>
+                                </BlockStack>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyMd" fontWeight="bold">
+                                    ${myPrice.toFixed(2)}
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Rev: {fmtMoney(myEco.revenue)} ({myEco.units}u)
+                                  </Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                                    ${compPrice.toFixed(2)}
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Rev: {fmtMoney(compEco.revenue)} ({compEco.units}u)
+                                  </Text>
+                                  {compEco.previousPrice > 0 && compEco.priceChangeDollar !== 0 ? (
+                                    <Text
+                                      as="span"
+                                      variant="bodyXs"
+                                      tone={compEco.priceChangeDollar > 0 ? "success" : "critical"}
+                                    >
+                                      {compEco.priceChangeDollar > 0
+                                        ? `↑ +$${compEco.priceChangeDollar.toFixed(2)} (+${compEco.priceChangePercent}%)`
+                                        : `↓ -$${Math.abs(compEco.priceChangeDollar).toFixed(2)} (${compEco.priceChangePercent}%)`}
+                                    </Text>
+                                  ) : null}
+                                </BlockStack>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Text
+                                    as="span"
+                                    variant="bodySm"
+                                    fontWeight="bold"
+                                    tone={priceGapDollar > 0 ? "critical" : priceGapDollar < 0 ? "success" : "subdued"}
+                                  >
+                                    {priceGapDollar > 0 ? `+$${priceGapDollar.toFixed(2)}` : priceGapDollar < 0 ? `-$${Math.abs(priceGapDollar).toFixed(2)}` : "$0.00"}{" "}
+                                    ({priceGapPercent > 0 ? `+${priceGapPercent.toFixed(1)}%` : `${priceGapPercent.toFixed(1)}%`})
+                                  </Text>
+                                  <Text
+                                    as="span"
+                                    variant="bodyXs"
+                                    tone={myEco.revenue - compEco.revenue >= 0 ? "success" : "critical"}
+                                  >
+                                    Rev Gap: {fmtSignedMoney(myEco.revenue - compEco.revenue)}
+                                  </Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                {priceGapPercent < -1.5 && (
+                                  <Badge tone="success">Under Market (Opportunity)</Badge>
+                                )}
+                                {priceGapPercent >= -1.5 && priceGapPercent <= 1.5 && (
+                                  <Badge tone="info">Market Match</Badge>
+                                )}
+                                {priceGapPercent > 1.5 && (
+                                  <Badge tone="critical">Above Market (Risk)</Badge>
+                                )}
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <BlockStack gap="050">
+                                  <Badge tone={profitEdge >= 0 ? "success" : "warning"}>
+                                    {profitEdge >= 0 ? `+Your Edge: +$${profitEdge.toFixed(2)}/u` : `-Rival Edge: -$${Math.abs(profitEdge).toFixed(2)}/u`}
+                                  </Badge>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Total: {fmtMoney(myEco.totalProfit)} vs {fmtMoney(compEco.totalProfit)}
+                                  </Text>
+                                  <Text
+                                    as="span"
+                                    variant="bodyXs"
+                                    fontWeight="semibold"
+                                    tone={myEco.totalProfit - compEco.totalProfit >= 0 ? "success" : "critical"}
+                                  >
+                                    Impact: {fmtSignedMoney(myEco.totalProfit - compEco.totalProfit)}
+                                  </Text>
+                                </BlockStack>
+                              </IndexTable.Cell>
+
+                              <IndexTable.Cell>
+                                <InlineStack gap="150" wrap={false}>
+                                  <Button
+                                    size="slim"
+                                    variant={isSelected ? "primary" : "secondary"}
+                                    onClick={() => setSelectedProductId(product.productId)}
+                                  >
+                                    {isSelected ? "Inspecting" : "Select"}
+                                  </Button>
+                                  <Button
+                                    size="slim"
+                                    icon={EditIcon}
+                                    onClick={() => handleOpenEditModal(product)}
+                                  />
                                   <Button
                                     size="slim"
                                     variant="plain"
-                                    onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(product.sku || product.productId)}`)}
+                                    onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(product.sku || product.productId)}&competitorPrice=${encodeURIComponent(compPrice.toFixed(2))}`)}
                                   >
                                     Optimize
                                   </Button>
                                 </InlineStack>
+                              </IndexTable.Cell>
+                            </IndexTable.Row>
+                          );
+                        })}
+                      </IndexTable>
+                    ) : filteredRows.length > 0 ? (
+                      <Box padding="400">
+                        <BlockStack gap="300">
+                          {paginatedRows.map((product, index) => {
+                            const rowKey = product.entryKey || product.productId;
+                            const isSelected = (selectedProduct?.entryKey || selectedProduct?.productId) === rowKey;
+                            const myEco = getMerchantEconomics(product);
+                            const compEco = getCompetitorEconomics(product);
+                            const comp = product.competitor || {};
+                            const myPrice = myEco.price;
+                            const compPrice = compEco.price;
+                            const myProfit = myEco.netProfit;
+                            const compProfit = compEco.netProfit;
+
+                            const priceGapDollar = myPrice - compPrice;
+                            const priceGapPercent = compPrice > 0 ? (priceGapDollar / compPrice) * 100 : 0;
+                            const profitEdge = myProfit - compProfit;
+
+                            const handleCardSelect = () => setSelectedProductId(rowKey);
+                            const handleCardKeyDown = (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                handleCardSelect();
+                              }
+                            };
+
+                            return (
+                              <Box
+                                key={`cpi-matrix-mobile-${rowKey || index}`}
+                                borderWidth="025"
+                                borderColor={isSelected ? "border-brand" : "border"}
+                                borderRadius="300"
+                                padding="300"
+                                background={isSelected ? "bg-surface-selected" : "bg-surface"}
+                              >
+                                <BlockStack gap="300">
+                                  <Box
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={handleCardSelect}
+                                    onKeyDown={handleCardKeyDown}
+                                    title="Tap to view the side-by-side deep dive"
+                                  >
+                                    <BlockStack gap="200">
+                                      <InlineStack align="space-between" blockAlign="start" gap="200" wrap={false}>
+                                        <InlineStack gap="200" blockAlign="center" wrap={false}>
+                                          <Thumbnail
+                                            source={product.imageUrl || ProductIcon}
+                                            alt={product.title}
+                                            size="small"
+                                          />
+                                          <BlockStack gap="050">
+                                            <Text as="span" variant="bodyMd" fontWeight="bold">
+                                              {product.title}
+                                            </Text>
+                                            <Text as="span" variant="bodyXs" tone="subdued">
+                                              SKU: {product.sku || "N/A"}
+                                            </Text>
+                                          </BlockStack>
+                                        </InlineStack>
+                                        {isSelected && (
+                                          <Badge tone="success" size="small">
+                                            Inspecting
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+
+                                      <InlineStack gap="100" wrap>
+                                        {product.variantTitle && (
+                                          <Badge tone="attention" size="small">
+                                            {product.variantTitle}
+                                          </Badge>
+                                        )}
+                                        {priceGapPercent < -1.5 && (
+                                          <Badge tone="success" size="small">
+                                            Under Market (Opportunity)
+                                          </Badge>
+                                        )}
+                                        {priceGapPercent >= -1.5 && priceGapPercent <= 1.5 && (
+                                          <Badge tone="info" size="small">
+                                            Market Match
+                                          </Badge>
+                                        )}
+                                        {priceGapPercent > 1.5 && (
+                                          <Badge tone="critical" size="small">
+                                            Above Market (Risk)
+                                          </Badge>
+                                        )}
+                                      </InlineStack>
+
+                                      <Box
+                                        background="bg-surface-secondary"
+                                        borderRadius="200"
+                                        padding="250"
+                                      >
+                                        <BlockStack gap="050">
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Competitor Store &amp; Target
+                                          </Text>
+                                          <Text as="span" variant="bodySm" fontWeight="semibold">
+                                            {compEco.storeName || comp.storeName || "Competitor"}
+                                          </Text>
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            {compEco.title || comp.title || "Matched Item"}
+                                          </Text>
+                                        </BlockStack>
+                                      </Box>
+
+                                      <InlineGrid columns={2} gap="200">
+                                        <BlockStack gap="050">
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Your Price
+                                          </Text>
+                                          <Text as="span" variant="bodyMd" fontWeight="bold">
+                                            ${myPrice.toFixed(2)}
+                                          </Text>
+                                        </BlockStack>
+                                        <BlockStack gap="050">
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Competitor Price
+                                          </Text>
+                                          <Text as="span" variant="bodyMd" fontWeight="bold" tone="success">
+                                            ${compPrice.toFixed(2)}
+                                          </Text>
+                                        </BlockStack>
+                                        <BlockStack gap="050">
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Price Gap ($ / %)
+                                          </Text>
+                                          <Text
+                                            as="span"
+                                            variant="bodySm"
+                                            fontWeight="bold"
+                                            tone={priceGapDollar > 0 ? "critical" : priceGapDollar < 0 ? "success" : "subdued"}
+                                          >
+                                            {priceGapDollar > 0 ? `+$${priceGapDollar.toFixed(2)}` : priceGapDollar < 0 ? `-$${Math.abs(priceGapDollar).toFixed(2)}` : "$0.00"}{" "}
+                                            <Text as="span" variant="bodyXs" tone="subdued">
+                                              ({priceGapPercent > 0 ? `+${priceGapPercent.toFixed(1)}%` : `${priceGapPercent.toFixed(1)}%`})
+                                            </Text>
+                                          </Text>
+                                        </BlockStack>
+                                        <BlockStack gap="050">
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            Profit Edge Advantage
+                                          </Text>
+                                          <Box>
+                                            <Badge tone={profitEdge >= 0 ? "success" : "warning"} size="small">
+                                              {profitEdge >= 0 ? `+Your Edge: +$${profitEdge.toFixed(2)}` : `-Rival Edge: -$${Math.abs(profitEdge).toFixed(2)}`}
+                                            </Badge>
+                                          </Box>
+                                          <Text as="span" variant="bodyXs" tone="subdued">
+                                            You: ${myProfit.toFixed(2)} vs Rival: ${compProfit.toFixed(2)}
+                                          </Text>
+                                        </BlockStack>
+                                      </InlineGrid>
+                                    </BlockStack>
+                                  </Box>
+
+                                  <Divider />
+
+                                  <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                    <InlineStack gap="150" blockAlign="center">
+                                      <Button
+                                        size="slim"
+                                        variant={isSelected ? "primary" : "secondary"}
+                                        onClick={handleCardSelect}
+                                      >
+                                        {isSelected ? "Inspecting" : "Select"}
+                                      </Button>
+                                      <Button
+                                        size="slim"
+                                        icon={EditIcon}
+                                        onClick={() => handleOpenEditModal(product)}
+                                      >
+                                        Edit
+                                      </Button>
+                                    </InlineStack>
+                                    <Button
+                                      size="slim"
+                                      variant="plain"
+                                      onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(product.sku || product.productId)}`)}
+                                    >
+                                      Optimize
+                                    </Button>
+                                  </InlineStack>
+                                </BlockStack>
+                              </Box>
+                            );
+                          })}
+                        </BlockStack>
+                      </Box>
+                    ) : (
+                      <Box padding="600">
+                        <Text tone="subdued" alignment="center" as="p">
+                          No competitor products match the current filters.
+                        </Text>
+                      </Box>
+                    )}
+                    <ListPagination
+                      page={rowsPage}
+                      totalPages={rowsTotalPages}
+                      totalItems={rowsTotalItems}
+                      onPageChange={setRowsPage}
+                    />
+                  </Card>
+                )}
+
+                {/* SECTION 2: INTERACTIVE SIDE-BY-SIDE DEEP DIVE PANEL (Selected Product) */}
+                {selectedProduct && selectedDeepDive && (
+                  <Card padding="500">
+                    <BlockStack gap="400">
+                      <InlineStack align="space-between" blockAlign="center" wrap>
+                        <InlineStack gap="300" blockAlign="center">
+                          <Thumbnail
+                            source={selectedProduct.imageUrl || ProductIcon}
+                            alt={selectedProduct.title}
+                            size="medium"
+                          />
+                          <BlockStack gap="050">
+                            <InlineStack gap="200" blockAlign="center" wrap>
+                              <Text as="h2" variant="headingMd">
+                                Head-to-Head Deep Dive: {selectedProduct.title}
+                              </Text>
+                              {selectedProduct.variantTitle && selectedProduct.variantTitle !== "Default Title" && (
+                                <Badge tone="attention" size="small">
+                                  {selectedProduct.variantTitle}
+                                </Badge>
+                              )}
+                              <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
+                            </InlineStack>
+                            <Text as="p" variant="bodySm" tone="subdued">
+                              Direct unit economics comparison between Your Store and {selectedDeepDive.compStore}
+                            </Text>
+                          </BlockStack>
+                        </InlineStack>
+
+                        <InlineStack gap="200" blockAlign="center" wrap>
+                          {(() => {
+                            const sameProdComps = competitorProducts.filter(
+                              (cp) => cp.productId === selectedProduct.productId
+                            );
+                            if (sameProdComps.length <= 1) return null;
+                            return (
+                              <Box minWidth="220px">
+                                <Select
+                                  label="Switch Competitor Store"
+                                  labelHidden
+                                  options={sameProdComps.map((cp) => ({
+                                    label: `${cp.competitor?.storeName || "Competitor"} ($${Number(cp.competitor?.salePrice || 0).toFixed(2)})`,
+                                    value: cp.entryKey || cp.productId,
+                                  }))}
+                                  value={selectedProduct.entryKey || selectedProduct.productId}
+                                  onChange={(val) => setSelectedProductId(val)}
+                                />
+                              </Box>
+                            );
+                          })()}
+                          <Button
+                            icon={EditIcon}
+                            onClick={() => handleOpenEditModal(selectedProduct)}
+                          >
+                            Edit Your Store &amp; Competitor
+                          </Button>
+                          <Button
+                            variant="primary"
+                            icon={ArrowRightIcon}
+                            onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(selectedProduct.sku || selectedProduct.productId)}&competitorPrice=${encodeURIComponent(selectedDeepDive.compPrice.toFixed(2))}`)}
+                          >
+                            Adjust Price in Smart Pricing Advisor
+                          </Button>
+                        </InlineStack>
+                      </InlineStack>
+
+                      {/* Smart Pricing Advisor Second Input: Cost + Margin Target vs Market Reality */}
+                      {(() => {
+                        const m = selectedDeepDive.myEco;
+                        const c = selectedDeepDive.compEco;
+                        const gwRate = Number(selectedProduct.paymentGatewayRate ?? 0.029);
+                        const gwFixed = Number(selectedProduct.paymentGatewayFixed ?? 0.30);
+                        const nonPriceCosts = m.cogs + m.pkgLabor + m.ship + m.ads + m.discount + m.returns;
+                        const costTargetPrice = Number(((nonPriceCosts + gwFixed) / Math.max(0.05, 1 - gwRate - 0.25)).toFixed(2));
+                        const marketSupportedPrice = c.price > 0
+                          ? Number(Math.min(Math.max(costTargetPrice, m.price), c.price).toFixed(2))
+                          : costTargetPrice;
+
+                        return (
+                          <Box background="bg-surface-info-subdued" padding="300" borderRadius="200" borderWidth="025" borderColor="border-info">
+                            <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                              <BlockStack gap="050">
+                                <Text as="span" variant="bodySm" fontWeight="bold" tone="info">
+                                  Smart Pricing Advisor Market Input (Cost + Margin vs Market Ceiling)
+                                </Text>
+                                <Text as="span" variant="bodyXs" tone="subdued">
+                                  Internal 25% Margin Target Price: <strong>${costTargetPrice.toFixed(2)}</strong> &bull; Competitor Market Benchmark: <strong>${c.price.toFixed(2)}</strong>
+                                  {c.previousPrice > 0 && c.priceChangeDollar !== 0 && (
+                                    <> ({c.priceChangeDollar > 0 ? `+$${c.priceChangeDollar.toFixed(2)}` : `-$${Math.abs(c.priceChangeDollar).toFixed(2)}`} vs prev ${c.previousPrice.toFixed(2)})</>
+                                  )}
+                                </Text>
+                              </BlockStack>
+                              <Badge tone={costTargetPrice <= c.price ? "success" : "warning"}>
+                                {costTargetPrice <= c.price
+                                  ? `Market Supports $${costTargetPrice.toFixed(2)}`
+                                  : `Market Ceiling: $${marketSupportedPrice.toFixed(2)}`}
+                              </Badge>
+                            </InlineStack>
+                          </Box>
+                        );
+                      })()}
+
+                      <Divider />
+
+                      {/* Revenue, Profit & Impact Comparison Strip for Selected Product */}
+                      <PlanLockOverlay
+                        isLocked={planLimits.lockCompetitorDeepDiveSummary}
+                        title="Deep Dive Summary Locked"
+                        description="Head-to-Head Deep Dive summary metrics require Essential or Professional plan. Upgrade to unlock."
+                      >
+                        <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
+                                  YOUR STORE REVENUE &amp; PROFIT
+                                </Text>
+                                <Badge tone="info" size="small">{selectedDeepDive.myUnits} units</Badge>
+                              </InlineStack>
+                              <Text as="p" variant="headingLg">
+                                {fmtMoney(selectedDeepDive.myRevenue)}
+                              </Text>
+                              <Divider />
+                              <BlockStack gap="100">
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Total Costs</Text>
+                                  <Text as="span" variant="bodyXs">{fmtMoney(selectedDeepDive.myTotalCostTotal)}</Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical"}>
+                                    {fmtMoney(selectedDeepDive.myTotalProfit)} ({selectedDeepDive.myMargin.toFixed(1)}%)
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </BlockStack>
+                          </Box>
+
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
+                                  COMPETITOR REVENUE &amp; PROFIT
+                                </Text>
+                                <Badge tone="warning" size="small">{selectedDeepDive.compUnits} units</Badge>
+                              </InlineStack>
+                              <Text as="p" variant="headingLg">
+                                {fmtMoney(selectedDeepDive.compRevenue)}
+                              </Text>
+                              <Divider />
+                              <BlockStack gap="100">
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Est. Costs</Text>
+                                  <Text as="span" variant="bodyXs">{fmtMoney(selectedDeepDive.compTotalCostTotal)}</Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Est. Net Profit</Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical"}>
+                                    {fmtMoney(selectedDeepDive.compTotalProfit)} ({selectedDeepDive.compMargin.toFixed(1)}%)
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </BlockStack>
+                          </Box>
+
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
+                                  REVENUE &amp; PROFIT DIFFERENCE
+                                </Text>
+                                <Badge tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"} size="small">
+                                  {selectedDeepDive.totalProfitDiff >= 0 ? "You Lead" : "Rival Leads"}
+                                </Badge>
+                              </InlineStack>
+                              <Text as="p" variant="headingLg" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(selectedDeepDive.revenueDiff)}
+                              </Text>
+                              <Divider />
+                              <BlockStack gap="100">
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Revenue Gap</Text>
+                                  <Text as="span" variant="bodyXs" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
+                                    {selectedDeepDive.revenueDiffPercent >= 0 ? "+" : ""}{selectedDeepDive.revenueDiffPercent.toFixed(1)}%
+                                  </Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Total Profit Diff</Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"}>
+                                    {fmtSignedMoney(selectedDeepDive.totalProfitDiff)}
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </BlockStack>
+                          </Box>
+
+                          <Box
+                            padding="400"
+                            background={selectedDeepDive.priceMatchProfitImpact >= 0 ? "bg-surface-success" : "bg-surface-warning"}
+                            borderRadius="300"
+                            borderWidth="025"
+                            borderColor={selectedDeepDive.priceMatchProfitImpact >= 0 ? "border-success" : "border-warning"}
+                            minHeight="100%"
+                          >
+                            <BlockStack gap="200">
+                              <InlineStack align="space-between" blockAlign="center" gap="200">
+                                <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
+                                  IMPACT IF MATCHING PRICE
+                                </Text>
+                                <Badge tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"} size="small">
+                                  @${selectedDeepDive.compPrice.toFixed(2)}
+                                </Badge>
+                              </InlineStack>
+                              <Text as="p" variant="headingLg" tone={selectedDeepDive.priceMatchRevenueImpact >= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)}
+                              </Text>
+                              <Divider />
+                              <BlockStack gap="100">
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Revenue Impact</Text>
+                                  <Text as="span" variant="bodyXs" tone={selectedDeepDive.priceMatchRevenueImpact >= 0 ? "success" : "critical"}>
+                                    {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)}
+                                  </Text>
+                                </InlineStack>
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Profit Impact</Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"}>
+                                    {fmtSignedMoney(selectedDeepDive.priceMatchProfitImpact)} ({selectedDeepDive.priceMatchMargin.toFixed(1)}%)
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </BlockStack>
+                          </Box>
+                        </InlineGrid>
+                      </PlanLockOverlay>
+
+                      {/* Storefront vs. Competitor Timeframe */}
+                      <Card padding="400">
+                        <BlockStack gap="300">
+                          <InlineStack align="space-between" blockAlign="center" wrap>
+                            <BlockStack gap="050">
+                              <InlineStack gap="200" blockAlign="center">
+                                <Text as="h2" variant="headingMd">
+                                  Storefront vs. Competitor Timeframe: {periodLabel}
+                                </Text>
+                                <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
+                                  {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Real Orders Synced`}
+                                </Badge>
+                              </InlineStack>
+                              <Text as="p" variant="bodySm" tone="subdued">
+                                Your Store revenue, costs, and profit use real Shopify storefront units sold; Competitor numbers use the timeframe units you set via the Edit button.
+                              </Text>
+                            </BlockStack>
+                            <Button
+                              variant="primary"
+                              icon={RefreshIcon}
+                              loading={isSyncingOrders}
+                              onClick={handleSyncOrders}
+                            >
+                              Sync Store Orders
+                            </Button>
+                          </InlineStack>
+
+                          {orderFetcher.data?.intent === "sync_orders" && (
+                            <Banner
+                              tone={orderFetcher.data.ok ? "success" : "critical"}
+                              title={
+                                orderFetcher.data.ok
+                                  ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
+                                  : `Order sync error: ${orderFetcher.data.error}`
+                              }
+                            />
+                          )}
+
+                          <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                            {!mdUp ? (
+                              <Box width="100%">
+                                <Select
+                                  label="Timeframe"
+                                  labelHidden
+                                  options={[
+                                    { label: "Daywise (Today)", value: "today", disabled: !planLimits.allowedPeriods.includes("today") },
+                                    { label: "Yesterday", value: "yesterday", disabled: !planLimits.allowedPeriods.includes("yesterday") },
+                                    { label: "Weekwise (7d)", value: "7d", disabled: !planLimits.allowedPeriods.includes("7d") },
+                                    { label: "Monthwise (30d)", value: "30d", disabled: !planLimits.allowedPeriods.includes("30d") },
+                                    { label: "Yearwise (Year)", value: "year", disabled: !planLimits.allowedPeriods.includes("year") },
+                                    { label: "All Time", value: "all", disabled: !planLimits.allowedPeriods.includes("all") },
+                                    { label: "Custom", value: "custom", disabled: !planLimits.allowedPeriods.includes("custom") },
+                                  ]}
+                                  value={orderPeriod}
+                                  onChange={(val) => handleOrderPeriodChange(val)}
+                                />
+                              </Box>
+                            ) : (
+                              <ButtonGroup variant="segmented">
+                                {[
+                                  { id: "today", label: "Daywise (Today)" },
+                                  { id: "yesterday", label: "Yesterday" },
+                                  { id: "7d", label: "Weekwise (7d)" },
+                                  { id: "30d", label: "Monthwise (30d)" },
+                                  { id: "year", label: "Yearwise (Year)" },
+                                  { id: "all", label: "All Time" },
+                                  { id: "custom", label: "Custom" },
+                                ].map((opt) => (
+                                  <Button
+                                    key={opt.id}
+                                    pressed={orderPeriod === opt.id}
+                                    disabled={!planLimits.allowedPeriods.includes(opt.id)}
+                                    icon={!planLimits.allowedPeriods.includes(opt.id) ? LockIcon : undefined}
+                                    onClick={() => handleOrderPeriodChange(opt.id)}
+                                  >
+                                    {opt.label}
+                                  </Button>
+                                ))}
+                              </ButtonGroup>
+                            )}
+
+                            {orderPeriod === "custom" && (
+                              <InlineStack gap="200" blockAlign="end" wrap>
+                                <TextField
+                                  label="Start Date"
+                                  type="date"
+                                  value={customStart}
+                                  onChange={setCustomStart}
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label="End Date"
+                                  type="date"
+                                  value={customEnd}
+                                  onChange={setCustomEnd}
+                                  autoComplete="off"
+                                />
+                                <Button onClick={handleApplyCustomDates}>Apply Range</Button>
+                              </InlineStack>
+                            )}
+                          </InlineStack>
+                        </BlockStack>
+                      </Card>
+
+                      {/* Side-by-Side Economics Grid */}
+                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                        {/* YOUR STORE ECONOMICS CARD */}
+                        <Box
+                          padding="400"
+                          background="bg-surface-secondary"
+                          borderRadius="300"
+                          borderWidth="025"
+                          borderColor="border"
+                        >
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center">
+                              <InlineStack gap="150" blockAlign="center">
+                                <Icon source={StoreIcon} tone="base" />
+                                <Text as="h3" variant="headingSm">
+                                  Your Store Economics
+                                </Text>
+                              </InlineStack>
+                              <InlineStack gap="150" blockAlign="center">
+                                <Badge tone="info">Live Profile</Badge>
+                                <Button
+                                  size="micro"
+                                  icon={planLimits.lockCompetitorEditButton ? LockIcon : EditIcon}
+                                  disabled={planLimits.lockCompetitorEditButton}
+                                  onClick={() => handleOpenEditModal(selectedProduct)}
+                                >
+                                  Edit
+                                </Button>
+                              </InlineStack>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm">Selling Price</Text>
+                              <Text as="span" variant="bodyMd" fontWeight="bold">
+                                ${selectedDeepDive.myPrice.toFixed(2)}
+                              </Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">{periodLabel} Volume / Units</Text>
+                              <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.myUnits} units</Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" fontWeight="semibold">Gross Revenue Generated</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone="info">
+                                {fmtMoney(selectedDeepDive.myRevenue)}
+                              </Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myCogs * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myCogs.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myPkgLabor * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myPkgLabor.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myShipping * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myShipping.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myGateway * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myGateway.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myAdSpend * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myAdSpend.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.myUnits}u)</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myDiscount * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myDiscount.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
+                              <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myReturns * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myReturns.toFixed(2)}/u)</Text></Text>
+                            </InlineStack>
+
+                            <Divider />
+
+                            <InlineStack align="space-between">
+                              <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.myUnits}u)</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold">
+                                {fmtMoney(selectedDeepDive.myTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myTotalCost.toFixed(2)}/u)</Text>
+                              </Text>
+                            </InlineStack>
+
+                            <Box padding="300" background="bg-surface" borderRadius="200">
+                              <BlockStack gap="150">
+                                <InlineStack align="space-between" blockAlign="center">
+                                  <BlockStack gap="050">
+                                    <Text as="span" variant="bodyXs" tone="subdued">YOUR NET PROFIT / UNIT</Text>
+                                    <Text as="span" variant="headingMd" tone={selectedDeepDive.myProfit >= 0 ? "success" : "critical"}>
+                                      ${selectedDeepDive.myProfit.toFixed(2)}
+                                    </Text>
+                                  </BlockStack>
+                                  <BlockStack gap="050" align="end">
+                                    <Text as="span" variant="bodyXs" tone="subdued">YOUR MARGIN</Text>
+                                    <Badge tone={selectedDeepDive.myMargin >= 20 ? "success" : "warning"}>
+                                      {selectedDeepDive.myMargin.toFixed(1)}%
+                                    </Badge>
+                                  </BlockStack>
+                                </InlineStack>
+                                <Divider />
+                                <InlineStack align="space-between">
+                                  <Text as="span" variant="bodyXs" tone="subdued">Total Store Profit ({selectedDeepDive.myUnits}u)</Text>
+                                  <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical"}>
+                                    {fmtMoney(selectedDeepDive.myTotalProfit)}
+                                  </Text>
+                                </InlineStack>
+                              </BlockStack>
+                            </Box>
+                          </BlockStack>
+                        </Box>
+
+                        {/* COMPETITOR STORE ECONOMICS CARD */}
+                        <PlanLockOverlay
+                          isLocked={planLimits.lockCompetitorRivalCard}
+                          title="Competitor Store Economics Locked"
+                          description="Competitor Store Economics requires Essential or Professional plan. Upgrade to unlock."
+                        >
+                          <Box
+                            padding="400"
+                            background="bg-surface-secondary"
+                            borderRadius="300"
+                            borderWidth="025"
+                            borderColor="border"
+                          >
+                            <BlockStack gap="300">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Icon source={TargetIcon} tone="warning" />
+                                  <Text as="h3" variant="headingSm">
+                                    {selectedDeepDive.compStore} Economics
+                                  </Text>
+                                </InlineStack>
+                                <InlineStack gap="150" blockAlign="center">
+                                  <Badge tone="warning">Competitor Target</Badge>
+                                  <Button
+                                    size="micro"
+                                    icon={planLimits.lockCompetitorEditButton ? LockIcon : EditIcon}
+                                    disabled={planLimits.lockCompetitorEditButton}
+                                    onClick={() => handleOpenEditModal(selectedProduct)}
+                                  >
+                                    Edit
+                                  </Button>
+                                </InlineStack>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm">Competitor Selling Price</Text>
+                                <Text as="span" variant="bodyMd" fontWeight="bold">
+                                  ${selectedDeepDive.compPrice.toFixed(2)}
+                                </Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Est. {periodLabel} Volume / Units</Text>
+                                <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.compUnits} units</Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" fontWeight="semibold">Est. Gross Revenue Generated</Text>
+                                <Text as="span" variant="bodySm" fontWeight="bold" tone="warning">
+                                  {fmtMoney(selectedDeepDive.compRevenue)}
+                                </Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compCogs * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compCogs.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compPkgLabor * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compPkgLabor.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compShipping * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compShipping.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compGateway * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compGateway.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compAdSpend * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compAdSpend.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.compUnits}u)</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compDiscount * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compDiscount.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
+                                <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compReturns * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compReturns.toFixed(2)}/u)</Text></Text>
+                              </InlineStack>
+
+                              <Divider />
+
+                              <InlineStack align="space-between">
+                                <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.compUnits}u)</Text>
+                                <Text as="span" variant="bodySm" fontWeight="bold">
+                                  {fmtMoney(selectedDeepDive.compTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compTotalCost.toFixed(2)}/u)</Text>
+                                </Text>
+                              </InlineStack>
+
+                              <Box padding="300" background="bg-surface" borderRadius="200">
+                                <BlockStack gap="150">
+                                  <InlineStack align="space-between" blockAlign="center">
+                                    <BlockStack gap="050">
+                                      <Text as="span" variant="bodyXs" tone="subdued">COMPETITOR NET PROFIT / UNIT</Text>
+                                      <Text as="span" variant="headingMd" tone={selectedDeepDive.compProfit > 0 ? "success" : "critical"}>
+                                        ${selectedDeepDive.compProfit.toFixed(2)}
+                                      </Text>
+                                    </BlockStack>
+                                    <BlockStack gap="050" align="end">
+                                      <Text as="span" variant="bodyXs" tone="subdued">COMPETITOR MARGIN</Text>
+                                      <Badge tone={selectedDeepDive.compMargin >= 20 ? "success" : "warning"}>
+                                        {selectedDeepDive.compMargin.toFixed(1)}%
+                                      </Badge>
+                                    </BlockStack>
+                                  </InlineStack>
+                                  <Divider />
+                                  <InlineStack align="space-between">
+                                    <Text as="span" variant="bodyXs" tone="subdued">Est. Competitor Profit ({selectedDeepDive.compUnits}u)</Text>
+                                    <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical"}>
+                                      {fmtMoney(selectedDeepDive.compTotalProfit)}
+                                    </Text>
+                                  </InlineStack>
+                                </BlockStack>
+                              </Box>
+                            </BlockStack>
+                          </Box>
+                        </PlanLockOverlay>
+                      </InlineGrid>
+
+                      {/* HEAD-TO-HEAD ECONOMICS VARIANCE & DIFFERENCE MATRIX */}
+                      <PlanLockOverlay
+                        isLocked={planLimits.lockCompetitorVarianceAndTakeaway}
+                        title="Head-to-Head Economics Variance Locked"
+                        description="Head-to-Head Economics Variance requires Essential or Professional plan. Upgrade to unlock."
+                      >
+                        <Box
+                          padding="400"
+                          background="bg-surface"
+                          borderRadius="300"
+                          borderWidth="025"
+                          borderColor="border"
+                        >
+                          <BlockStack gap="300">
+                            <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                              <Box>
+                                <Text as="h3" variant="headingSm">
+                                  Head-to-Head Economics Variance (Direct Difference)
+                                </Text>
+                                <Text as="p" variant="bodyXs" tone="subdued">
+                                  Itemized cost and margin delta comparing Your Store side-by-side with {selectedDeepDive.compStore}
+                                </Text>
+                              </Box>
+                              <Badge tone={selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical"}>
+                                {selectedDeepDive.profitEdgeDollar >= 0 ? `+Your Profit Edge: +$${selectedDeepDive.profitEdgeDollar.toFixed(2)}` : `-Competitor Edge: -$${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)}`}
+                              </Badge>
+                            </InlineStack>
+
+                            {(() => {
+                              const varianceRows = [
+                                {
+                                  field: "Selling Price (Per Unit)",
+                                  myVal: `$${selectedDeepDive.myPrice.toFixed(2)}`,
+                                  compVal: `$${selectedDeepDive.compPrice.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.priceGapDollar > 0
+                                      ? `+$${selectedDeepDive.priceGapDollar.toFixed(2)} (+${selectedDeepDive.priceGapPercent.toFixed(1)}%)`
+                                      : selectedDeepDive.priceGapDollar < 0
+                                        ? `-$${Math.abs(selectedDeepDive.priceGapDollar).toFixed(2)} (${selectedDeepDive.priceGapPercent.toFixed(1)}%)`
+                                        : "$0.00 (Parity)",
+                                  diffTone:
+                                    selectedDeepDive.priceGapDollar > 0
+                                      ? "critical"
+                                      : selectedDeepDive.priceGapDollar < 0
+                                        ? "success"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.priceGapDollar < -0.5
+                                      ? "success"
+                                      : selectedDeepDive.priceGapDollar > 0.5
+                                        ? "critical"
+                                        : "info",
+                                  badgeText:
+                                    selectedDeepDive.priceGapDollar < -0.5
+                                      ? "Under Market (Pricing Room)"
+                                      : selectedDeepDive.priceGapDollar > 0.5
+                                        ? "Above Market (Volume Risk)"
+                                        : "Market Parity",
+                                  highlight: "price",
+                                },
+                                {
+                                  field: "Monthly Volume (Units Sold)",
+                                  myVal: `${selectedDeepDive.myUnits} units`,
+                                  compVal: `${selectedDeepDive.compUnits} units`,
+                                  diffText:
+                                    selectedDeepDive.unitsDiff > 0
+                                      ? `+${selectedDeepDive.unitsDiff} units`
+                                      : selectedDeepDive.unitsDiff < 0
+                                        ? `${selectedDeepDive.unitsDiff} units`
+                                        : "0 units (Parity)",
+                                  diffTone:
+                                    selectedDeepDive.unitsDiff > 0
+                                      ? "success"
+                                      : selectedDeepDive.unitsDiff < 0
+                                        ? "warning"
+                                        : undefined,
+                                  badgeTone: "info",
+                                  badgeText: "Sales Volume",
+                                },
+                                {
+                                  field: "Gross Revenue Generated (Price × Units)",
+                                  myVal: fmtMoney(selectedDeepDive.myRevenue),
+                                  compVal: fmtMoney(selectedDeepDive.compRevenue),
+                                  myTone: "info",
+                                  compTone: "warning",
+                                  diffText: `${fmtSignedMoney(selectedDeepDive.revenueDiff)} (${selectedDeepDive.revenueDiffPercent >= 0 ? "+" : ""}${selectedDeepDive.revenueDiffPercent.toFixed(1)}%)`,
+                                  diffTone: selectedDeepDive.revenueDiff >= 0 ? "success" : "critical",
+                                  badgeTone: selectedDeepDive.revenueDiff >= 0 ? "success" : "warning",
+                                  badgeText: selectedDeepDive.revenueDiff >= 0 ? "Higher Store Revenue" : "Lower Store Revenue",
+                                  highlight: "summary",
+                                },
+                                {
+                                  field: "Product Cost (COGS)",
+                                  myVal: `-$${selectedDeepDive.myCogs.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compCogs.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.cogsDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.cogsDiff).toFixed(2)} (Leaner)`
+                                      : selectedDeepDive.cogsDiff > 0
+                                        ? `+$${selectedDeepDive.cogsDiff.toFixed(2)} (Higher)`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.cogsDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.cogsDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.cogsDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.cogsDiff > 0
+                                        ? "warning"
+                                        : "subdued",
+                                  badgeText:
+                                    selectedDeepDive.cogsDiff < 0
+                                      ? "COGS Advantage"
+                                      : selectedDeepDive.cogsDiff > 0
+                                        ? "Procurement Deficit"
+                                        : "Equal COGS",
+                                },
+                                {
+                                  field: "Packaging & Handling Labor",
+                                  myVal: `-$${selectedDeepDive.myPkgLabor.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compPkgLabor.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.pkgLaborDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.pkgLaborDiff).toFixed(2)}`
+                                      : selectedDeepDive.pkgLaborDiff > 0
+                                        ? `+$${selectedDeepDive.pkgLaborDiff.toFixed(2)}`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.pkgLaborDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.pkgLaborDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.pkgLaborDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.pkgLaborDiff > 0
+                                        ? "warning"
+                                        : "subdued",
+                                  badgeText:
+                                    selectedDeepDive.pkgLaborDiff < 0
+                                      ? "Fulfillment Edge"
+                                      : selectedDeepDive.pkgLaborDiff > 0
+                                        ? "Higher Labor"
+                                        : "Fulfillment Parity",
+                                },
+                                {
+                                  field: "Carrier Shipping Gap",
+                                  myVal: `-$${selectedDeepDive.myShipping.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compShipping.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.shippingDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.shippingDiff).toFixed(2)}`
+                                      : selectedDeepDive.shippingDiff > 0
+                                        ? `+$${selectedDeepDive.shippingDiff.toFixed(2)}`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.shippingDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.shippingDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.shippingDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.shippingDiff > 0
+                                        ? "warning"
+                                        : "subdued",
+                                  badgeText:
+                                    selectedDeepDive.shippingDiff < 0
+                                      ? "Shipping Edge"
+                                      : selectedDeepDive.shippingDiff > 0
+                                        ? "Carrier Deficit"
+                                        : "Equal Shipping",
+                                },
+                                {
+                                  field: "Payment Gateway Fee",
+                                  myVal: `-$${selectedDeepDive.myGateway.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compGateway.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.gatewayDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.gatewayDiff).toFixed(2)}`
+                                      : selectedDeepDive.gatewayDiff > 0
+                                        ? `+$${selectedDeepDive.gatewayDiff.toFixed(2)}`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.gatewayDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.gatewayDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone: "info",
+                                  badgeText: "2.9% + $0.30 Model",
+                                },
+                                {
+                                  field: "Ad Spend CAC",
+                                  myVal: `-$${selectedDeepDive.myAdSpend.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compAdSpend.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.adSpendDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.adSpendDiff).toFixed(2)} (Leaner)`
+                                      : selectedDeepDive.adSpendDiff > 0
+                                        ? `+$${selectedDeepDive.adSpendDiff.toFixed(2)} (Higher)`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.adSpendDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.adSpendDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.adSpendDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.adSpendDiff > 0
+                                        ? "warning"
+                                        : "subdued",
+                                  badgeText:
+                                    selectedDeepDive.adSpendDiff < 0
+                                      ? "CAC Efficiency Lead"
+                                      : selectedDeepDive.adSpendDiff > 0
+                                        ? "Higher CAC Burn"
+                                        : "Equal Ad CAC",
+                                },
+                                {
+                                  field: "Amortized Return Loss",
+                                  myVal: `-$${selectedDeepDive.myReturns.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compReturns.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.returnsDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.returnsDiff).toFixed(2)}`
+                                      : selectedDeepDive.returnsDiff > 0
+                                        ? `+$${selectedDeepDive.returnsDiff.toFixed(2)}`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.returnsDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.returnsDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone:
+                                    selectedDeepDive.returnsDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.returnsDiff > 0
+                                        ? "warning"
+                                        : "subdued",
+                                  badgeText:
+                                    selectedDeepDive.returnsDiff < 0
+                                      ? "Lower Return Rate"
+                                      : selectedDeepDive.returnsDiff > 0
+                                        ? "Higher Return Loss"
+                                        : "Standard 6% Model",
+                                },
+                                {
+                                  field: "Discount per Unit",
+                                  myVal: `-$${selectedDeepDive.myDiscount.toFixed(2)}`,
+                                  compVal: `-$${selectedDeepDive.compDiscount.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.discountDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.discountDiff).toFixed(2)}`
+                                      : selectedDeepDive.discountDiff > 0
+                                        ? `+$${selectedDeepDive.discountDiff.toFixed(2)}`
+                                        : "$0.00",
+                                  diffTone:
+                                    selectedDeepDive.discountDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.discountDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone: selectedDeepDive.discountDiff <= 0 ? "success" : "warning",
+                                  badgeText: selectedDeepDive.discountDiff <= 0 ? "Leaner Discounts" : "Higher Discounts",
+                                },
+                                {
+                                  field: "Total Delivered Cost (Per Unit)",
+                                  myVal: `$${selectedDeepDive.myTotalCost.toFixed(2)}`,
+                                  compVal: `$${selectedDeepDive.compTotalCost.toFixed(2)}`,
+                                  diffText:
+                                    selectedDeepDive.totalCostDiff < 0
+                                      ? `-$${Math.abs(selectedDeepDive.totalCostDiff).toFixed(2)} (Leaner Cost)`
+                                      : selectedDeepDive.totalCostDiff > 0
+                                        ? `+$${selectedDeepDive.totalCostDiff.toFixed(2)} (Cost Deficit)`
+                                        : "$0.00 (Parity)",
+                                  diffTone:
+                                    selectedDeepDive.totalCostDiff < 0
+                                      ? "success"
+                                      : selectedDeepDive.totalCostDiff > 0
+                                        ? "critical"
+                                        : undefined,
+                                  badgeTone: selectedDeepDive.totalCostDiff <= 0 ? "success" : "critical",
+                                  badgeText:
+                                    selectedDeepDive.totalCostDiff <= 0
+                                      ? "Leaner Total Cost Structure"
+                                      : "Higher Cost Structure",
+                                  highlight: "summary",
+                                },
+                                {
+                                  field: "Net Profit Per Unit",
+                                  myVal: `$${selectedDeepDive.myProfit.toFixed(2)}`,
+                                  compVal: `$${selectedDeepDive.compProfit.toFixed(2)}`,
+                                  myTone: "success",
+                                  compTone: selectedDeepDive.compProfit >= 0 ? "success" : "critical",
+                                  diffText:
+                                    selectedDeepDive.profitEdgeDollar >= 0
+                                      ? `+$${selectedDeepDive.profitEdgeDollar.toFixed(2)} Net Edge`
+                                      : `-$${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)} Net Deficit`,
+                                  diffTone: selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical",
+                                  badgeTone: selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical",
+                                  badgeText:
+                                    selectedDeepDive.profitEdgeDollar >= 0
+                                      ? "+Your Profit Advantage"
+                                      : "-Rival Profit Advantage",
+                                  highlight: "profit",
+                                },
+                                {
+                                  field: "Total Net Profit Generated (Profit × Units)",
+                                  myVal: fmtMoney(selectedDeepDive.myTotalProfit),
+                                  compVal: fmtMoney(selectedDeepDive.compTotalProfit),
+                                  myTone: selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical",
+                                  compTone: selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical",
+                                  diffText: `${fmtSignedMoney(selectedDeepDive.totalProfitDiff)} (${selectedDeepDive.totalProfitDiffPercent >= 0 ? "+" : ""}${selectedDeepDive.totalProfitDiffPercent.toFixed(1)}%)`,
+                                  diffTone: selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical",
+                                  badgeTone: selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical",
+                                  badgeText:
+                                    selectedDeepDive.totalProfitDiff >= 0
+                                      ? "Total Store Profit Lead"
+                                      : "Total Store Profit Deficit",
+                                  highlight: "profit",
+                                },
+                                {
+                                  field: "Net Profit Margin (%)",
+                                  myVal: `${selectedDeepDive.myMargin.toFixed(1)}%`,
+                                  compVal: `${selectedDeepDive.compMargin.toFixed(1)}%`,
+                                  myTone: "success",
+                                  compTone: selectedDeepDive.compMargin >= 0 ? "success" : "critical",
+                                  diffText:
+                                    selectedDeepDive.marginGapPercent >= 0
+                                      ? `+${selectedDeepDive.marginGapPercent.toFixed(1)}% Lead`
+                                      : `${selectedDeepDive.marginGapPercent.toFixed(1)}% Deficit`,
+                                  diffTone: selectedDeepDive.marginGapPercent >= 0 ? "success" : "critical",
+                                  badgeTone: selectedDeepDive.marginGapPercent >= 0 ? "success" : "critical",
+                                  badgeText:
+                                    selectedDeepDive.marginGapPercent >= 0
+                                      ? "Superior Margin Retention"
+                                      : "Lower Margin Cushion",
+                                  highlight: "profit",
+                                },
+                              ];
+
+                              return mdUp ? (
+                                <Box overflowX="auto">
+                                  <DataTable
+                                    columnContentTypes={["text", "text", "text", "text", "text"]}
+                                    headings={[
+                                      "Economics Field",
+                                      "Your Store",
+                                      selectedDeepDive.compStore,
+                                      "Difference (Variance)",
+                                      "Economic Insight",
+                                    ]}
+                                    rows={varianceRows.map((row) => [
+                                      <Text
+                                        key={`${row.field}-label`}
+                                        as="span"
+                                        variant="bodySm"
+                                        fontWeight={row.highlight === "profit" || row.highlight === "summary" ? "bold" : "semibold"}
+                                        tone={row.highlight === "profit" ? "success" : undefined}
+                                      >
+                                        {row.field}
+                                      </Text>,
+                                      <Text
+                                        key={`${row.field}-my`}
+                                        as="span"
+                                        variant="bodySm"
+                                        fontWeight={row.highlight ? "bold" : "regular"}
+                                        tone={row.myTone}
+                                      >
+                                        {row.myVal}
+                                      </Text>,
+                                      <Text
+                                        key={`${row.field}-comp`}
+                                        as="span"
+                                        variant="bodySm"
+                                        fontWeight={row.highlight ? "bold" : "regular"}
+                                        tone={row.compTone}
+                                      >
+                                        {row.compVal}
+                                      </Text>,
+                                      <Text
+                                        key={`${row.field}-diff`}
+                                        as="span"
+                                        variant="bodySm"
+                                        fontWeight={row.highlight === "profit" || row.highlight === "summary" ? "bold" : "semibold"}
+                                        tone={row.diffTone}
+                                      >
+                                        {row.diffText}
+                                      </Text>,
+                                      <Badge key={`${row.field}-badge`} tone={row.badgeTone}>
+                                        {row.badgeText}
+                                      </Badge>,
+                                    ])}
+                                  />
+                                </Box>
+                              ) : (
+                                <BlockStack gap="200">
+                                  {varianceRows.map((row) => (
+                                    <Box
+                                      key={row.field}
+                                      borderWidth="025"
+                                      borderColor={row.highlight === "profit" ? "border-success" : "border"}
+                                      borderRadius="200"
+                                      padding="300"
+                                      background={
+                                        row.highlight === "profit"
+                                          ? "bg-surface-success"
+                                          : row.highlight === "summary"
+                                            ? "bg-surface-secondary"
+                                            : "bg-surface"
+                                      }
+                                    >
+                                      <BlockStack gap="200">
+                                        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                          <Text variant="bodyMd" fontWeight="bold" as="span">
+                                            {row.field}
+                                          </Text>
+                                          <Badge tone={row.badgeTone} size="small">
+                                            {row.badgeText}
+                                          </Badge>
+                                        </InlineStack>
+
+                                        <InlineGrid columns={2} gap="200">
+                                          <BlockStack gap="050">
+                                            <Text variant="bodyXs" tone="subdued" as="span">
+                                              Your Store
+                                            </Text>
+                                            <Text
+                                              as="span"
+                                              variant="bodySm"
+                                              fontWeight={row.highlight ? "bold" : "semibold"}
+                                              tone={row.myTone}
+                                            >
+                                              {row.myVal}
+                                            </Text>
+                                          </BlockStack>
+                                          <BlockStack gap="050">
+                                            <Text variant="bodyXs" tone="subdued" as="span">
+                                              {selectedDeepDive.compStore}
+                                            </Text>
+                                            <Text
+                                              as="span"
+                                              variant="bodySm"
+                                              fontWeight={row.highlight ? "bold" : "semibold"}
+                                              tone={row.compTone}
+                                            >
+                                              {row.compVal}
+                                            </Text>
+                                          </BlockStack>
+                                        </InlineGrid>
+
+                                        <Divider />
+
+                                        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
+                                          <Text variant="bodyXs" tone="subdued" as="span">
+                                            Difference (Variance)
+                                          </Text>
+                                          <Text
+                                            as="span"
+                                            variant="bodySm"
+                                            fontWeight="bold"
+                                            tone={row.diffTone}
+                                          >
+                                            {row.diffText}
+                                          </Text>
+                                        </InlineStack>
+                                      </BlockStack>
+                                    </Box>
+                                  ))}
+                                </BlockStack>
+                              );
+                            })()}
+                          </BlockStack>
+                        </Box>
+                      </PlanLockOverlay>
+
+                      {/* STRATEGIC TAKEAWAY & ACTION ADVICE CARD */}
+                      <PlanLockOverlay
+                        isLocked={planLimits.lockCompetitorVarianceAndTakeaway}
+                        title="Strategic Takeaway Locked"
+                        description="Competitor Intelligence Strategic Takeaway requires Essential or Professional plan. Upgrade to unlock."
+                      >
+                        {(() => {
+                          const isUnderMarket = selectedDeepDive.priceGapDollar < -0.5;
+                          const isAboveMarket = selectedDeepDive.priceGapDollar > 0.5;
+
+                          const containerBg = isUnderMarket
+                            ? "bg-surface-success"
+                            : isAboveMarket
+                              ? "bg-surface-critical"
+                              : "bg-surface-info";
+
+                          const tone = isUnderMarket
+                            ? "success"
+                            : isAboveMarket
+                              ? "critical"
+                              : "info";
+
+                          const iconSource = isUnderMarket
+                            ? CashDollarIcon
+                            : isAboveMarket
+                              ? AlertTriangleIcon
+                              : TargetIcon;
+
+                          const badgeLabel = isUnderMarket
+                            ? "Margin Opportunity • Strong Pricing Power"
+                            : isAboveMarket
+                              ? "Volume Risk • Priced Above Rival"
+                              : `Market Price Parity • ${selectedDeepDive.profitEdgeDollar >= 0 ? "Profit Leader" : "Cost Deficit"}`;
+
+                          const subtitle = isUnderMarket
+                            ? "Priced below rival benchmark - Safe room to expand unit profit margins"
+                            : isAboveMarket
+                              ? "Priced above rival benchmark - Monitor conversion and protect against margin erosion"
+                              : "Priced within $0.50 of competitor - Focus on operational cost advantages and unit profit edge";
+
+                          return (
+                            <Box
+                              padding="400"
+                              background={containerBg}
+                              borderRadius="300"
+                            >
+                              <BlockStack gap="300">
+                                <InlineStack align="space-between" blockAlign="center" wrap>
+                                  <InlineStack gap="200" blockAlign="center">
+                                    <Box
+                                      padding="200"
+                                      borderRadius="200"
+                                      background={
+                                        isUnderMarket
+                                          ? "bg-fill-success-secondary"
+                                          : isAboveMarket
+                                            ? "bg-fill-critical-secondary"
+                                            : "bg-fill-info-secondary"
+                                      }
+                                    >
+                                      <Icon source={iconSource} tone={tone} />
+                                    </Box>
+                                    <BlockStack gap="050">
+                                      <InlineStack gap="150" blockAlign="center">
+                                        <Text as="h3" variant="headingSm" fontWeight="bold">
+                                          Competitor Intelligence Strategic Takeaway
+                                        </Text>
+                                        <Badge tone={tone}>{badgeLabel}</Badge>
+                                      </InlineStack>
+                                      <Text as="p" variant="bodyXs" tone="subdued">
+                                        {subtitle}
+                                      </Text>
+                                    </BlockStack>
+                                  </InlineStack>
+
+                                  <Button
+                                    size="slim"
+                                    variant="plain"
+                                    icon={ArrowRightIcon}
+                                    onClick={() => navigate("/app/smart-pricing-advisor")}
+                                  >
+                                    Open Smart Pricing Advisor
+                                  </Button>
+                                </InlineStack>
+
+                                <Divider />
+
+                                {/* Direct Revenue & Profit Impact Summary Box */}
+                                <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border">
+                                  <BlockStack gap="150">
+                                    <Text as="h4" variant="headingXs" fontWeight="bold">
+                                      Revenue &amp; Profit Impact Summary for Your Store
+                                    </Text>
+                                    <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">What Revenue Happened</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          You: {fmtMoney(selectedDeepDive.myRevenue)} vs Rival: {fmtMoney(selectedDeepDive.compRevenue)}
+                                        </Text>
+                                        <Text as="span" variant="bodyXs" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
+                                          Difference: {fmtSignedMoney(selectedDeepDive.revenueDiff)}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Generated</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold">
+                                          You: {fmtMoney(selectedDeepDive.myTotalProfit)} vs Rival: {fmtMoney(selectedDeepDive.compTotalProfit)}
+                                        </Text>
+                                        <Text as="span" variant="bodyXs" tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"}>
+                                          Difference: {fmtSignedMoney(selectedDeepDive.totalProfitDiff)}
+                                        </Text>
+                                      </BlockStack>
+                                      <BlockStack gap="050">
+                                        <Text as="span" variant="bodyXs" tone="subdued">Impact If You Match Competitor Price</Text>
+                                        <Text as="span" variant="bodySm" fontWeight="semibold" tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"}>
+                                          {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)} Rev / {fmtSignedMoney(selectedDeepDive.priceMatchProfitImpact)} Profit
+                                        </Text>
+                                        <Text as="span" variant="bodyXs" tone="subdued">
+                                          At {selectedDeepDive.myUnits} units/mo &bull; New Margin: {selectedDeepDive.priceMatchMargin.toFixed(1)}%
+                                        </Text>
+                                      </BlockStack>
+                                    </InlineGrid>
+                                  </BlockStack>
+                                </Box>
+
+                                {isUnderMarket ? (
+                                  <BlockStack gap="200">
+                                    <Text as="p" variant="bodyMd">
+                                      You are currently priced <strong>${Math.abs(selectedDeepDive.priceGapDollar).toFixed(2)} lower</strong> than {selectedDeepDive.compStore} ({Math.abs(selectedDeepDive.priceGapPercent).toFixed(1)}% cheaper).
+                                    </Text>
+                                    <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-success">
+                                      <InlineStack gap="250" blockAlign="start" wrap={false}>
+                                        <Box paddingBlockStart="050">
+                                          <Icon source={CheckCircleIcon} tone="success" />
+                                        </Box>
+                                        <Text as="span" variant="bodySm">
+                                          <strong>Strategic Pricing Power Action:</strong> Because your price is comfortably below the competitor benchmark, you have significant <strong>pricing power</strong>. You can safely increase your selling price by up to <strong>+${(Math.abs(selectedDeepDive.priceGapDollar) * 0.75).toFixed(2)}</strong> in the <strong>Smart Pricing Advisor</strong> to capture higher net profit per unit while preserving your price competitiveness against {selectedDeepDive.compStore}.
+                                        </Text>
+                                      </InlineStack>
+                                    </Box>
+                                  </BlockStack>
+                                ) : isAboveMarket ? (
+                                  <BlockStack gap="200">
+                                    <Text as="p" variant="bodyMd">
+                                      You are priced <strong>${selectedDeepDive.priceGapDollar.toFixed(2)} higher</strong> than {selectedDeepDive.compStore} (+{selectedDeepDive.priceGapPercent.toFixed(1)}% more expensive).
+                                    </Text>
+                                    <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-critical">
+                                      <InlineStack gap="250" blockAlign="start" wrap={false}>
+                                        <Box paddingBlockStart="050">
+                                          <Icon source={AlertTriangleIcon} tone="critical" />
+                                        </Box>
+                                        <Text as="span" variant="bodySm">
+                                          {selectedDeepDive.compProfit <= 0 ? (
+                                            <span>
+                                              <strong>Price War Defense:</strong> <strong>{selectedDeepDive.compStore} is selling at a net loss or razor-thin margin (${selectedDeepDive.compProfit.toFixed(2)})</strong>. Do NOT start a destructive price war by slashing your prices to match them. Maintain your margin-healthy price and differentiate via premium bundle offers, warranties, or faster shipping.
+                                            </span>
+                                          ) : (
+                                            <span>
+                                              <strong>Competitive Optimization:</strong> If sales velocity or conversion drops, navigate to the <strong>Smart Pricing Advisor</strong> to model safe price adjustments, or audit your supplier COGS and carrier shipping in the <strong>Hidden Cost Detector</strong> to close the gap without sacrificing profit margins.
+                                            </span>
+                                          )}
+                                        </Text>
+                                      </InlineStack>
+                                    </Box>
+                                  </BlockStack>
+                                ) : (
+                                  <BlockStack gap="200">
+                                    <Text as="p" variant="bodyMd">
+                                      Your selling price is <strong>matched evenly</strong> with {selectedDeepDive.compStore} (within $0.50 price parity).
+                                    </Text>
+                                    <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-info">
+                                      <InlineStack gap="250" blockAlign="start" wrap={false}>
+                                        <Box paddingBlockStart="050">
+                                          <Icon source={selectedDeepDive.profitEdgeDollar >= 0 ? CheckCircleIcon : InfoIcon} tone={selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "info"} />
+                                        </Box>
+                                        <Text as="span" variant="bodySm">
+                                          {selectedDeepDive.profitEdgeDollar >= 0 ? (
+                                            <span>
+                                              <strong>Strategic Profit Edge:</strong> You hold a <strong>+${selectedDeepDive.profitEdgeDollar.toFixed(2)} net profit edge</strong> per unit over {selectedDeepDive.compStore} due to superior cost controls and leaner overhead.
+                                            </span>
+                                          ) : (
+                                            <span>
+                                              <strong>Cost Reduction Opportunity:</strong> {selectedDeepDive.compStore} captures <strong>${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)} more profit per unit</strong> despite identical pricing. Review the <strong>Hidden Cost Detector</strong> to identify potential savings across procurement COGS, gateway fees, and shipping.
+                                            </span>
+                                          )}
+                                        </Text>
+                                      </InlineStack>
+                                    </Box>
+                                  </BlockStack>
+                                )}
                               </BlockStack>
                             </Box>
                           );
-                        })}
-                      </BlockStack>
-                    </Box>
-                  ) : (
-                    <Box padding="600">
-                      <Text tone="subdued" alignment="center" as="p">
-                        No competitor products match the current filters.
-                      </Text>
-                    </Box>
-                  )}
-                  <ListPagination
-                    page={rowsPage}
-                    totalPages={rowsTotalPages}
-                    totalItems={rowsTotalItems}
-                    onPageChange={setRowsPage}
-                  />
-                </Card>
-              )}
-
-              {/* SECTION 2: INTERACTIVE SIDE-BY-SIDE DEEP DIVE PANEL (Selected Product) */}
-              {selectedProduct && selectedDeepDive && (
-                <Card padding="500">
-                  <BlockStack gap="400">
-                    <InlineStack align="space-between" blockAlign="center" wrap>
-                      <InlineStack gap="300" blockAlign="center">
-                        <Thumbnail
-                          source={selectedProduct.imageUrl || ProductIcon}
-                          alt={selectedProduct.title}
-                          size="medium"
-                        />
-                        <BlockStack gap="050">
-                          <InlineStack gap="200" blockAlign="center" wrap>
-                            <Text as="h2" variant="headingMd">
-                              Head-to-Head Deep Dive: {selectedProduct.title}
-                            </Text>
-                            {selectedProduct.variantTitle && selectedProduct.variantTitle !== "Default Title" && (
-                              <Badge tone="attention" size="small">
-                                {selectedProduct.variantTitle}
-                              </Badge>
-                            )}
-                            <Badge tone="info">SKU: {selectedProduct.sku || "N/A"}</Badge>
-                          </InlineStack>
-                          <Text as="p" variant="bodySm" tone="subdued">
-                            Direct unit economics comparison between Your Store and {selectedDeepDive.compStore}
-                          </Text>
-                        </BlockStack>
-                      </InlineStack>
-
-                      <InlineStack gap="200" blockAlign="center" wrap>
-                        {(() => {
-                          const sameProdComps = competitorProducts.filter(
-                            (cp) => cp.productId === selectedProduct.productId
-                          );
-                          if (sameProdComps.length <= 1) return null;
-                          return (
-                            <Box minWidth="220px">
-                              <Select
-                                label="Switch Competitor Store"
-                                labelHidden
-                                options={sameProdComps.map((cp) => ({
-                                  label: `${cp.competitor?.storeName || "Competitor"} ($${Number(cp.competitor?.salePrice || 0).toFixed(2)})`,
-                                  value: cp.entryKey || cp.productId,
-                                }))}
-                                value={selectedProduct.entryKey || selectedProduct.productId}
-                                onChange={(val) => setSelectedProductId(val)}
-                              />
-                            </Box>
-                          );
                         })()}
-                        <Button
-                          icon={EditIcon}
-                          onClick={() => handleOpenEditModal(selectedProduct)}
-                        >
-                          Edit Your Store &amp; Competitor
-                        </Button>
-                        <Button
-                          variant="primary"
-                          icon={ArrowRightIcon}
-                          onClick={() => navigate(`/app/smart-pricing-advisor?selectSku=${encodeURIComponent(selectedProduct.sku || selectedProduct.productId)}&competitorPrice=${encodeURIComponent(selectedDeepDive.compPrice.toFixed(2))}`)}
-                        >
-                          Adjust Price in Smart Pricing Advisor
-                        </Button>
-                      </InlineStack>
-                    </InlineStack>
+                      </PlanLockOverlay>
+                    </BlockStack>
+                  </Card>
+                )}
+              </BlockStack>
 
-                    {/* Smart Pricing Advisor Second Input: Cost + Margin Target vs Market Reality */}
-                    {(() => {
-                      const m = selectedDeepDive.myEco;
-                      const c = selectedDeepDive.compEco;
-                      const gwRate = Number(selectedProduct.paymentGatewayRate ?? 0.029);
-                      const gwFixed = Number(selectedProduct.paymentGatewayFixed ?? 0.30);
-                      const nonPriceCosts = m.cogs + m.pkgLabor + m.ship + m.ads + m.discount + m.returns;
-                      const costTargetPrice = Number(((nonPriceCosts + gwFixed) / Math.max(0.05, 1 - gwRate - 0.25)).toFixed(2));
-                      const marketSupportedPrice = c.price > 0
-                        ? Number(Math.min(Math.max(costTargetPrice, m.price), c.price).toFixed(2))
-                        : costTargetPrice;
-
-                      return (
-                        <Box background="bg-surface-info-subdued" padding="300" borderRadius="200" borderWidth="025" borderColor="border-info">
-                          <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                            <BlockStack gap="050">
-                              <Text as="span" variant="bodySm" fontWeight="bold" tone="info">
-                                Smart Pricing Advisor Market Input (Cost + Margin vs Market Ceiling)
-                              </Text>
-                              <Text as="span" variant="bodyXs" tone="subdued">
-                                Internal 25% Margin Target Price: <strong>${costTargetPrice.toFixed(2)}</strong> &bull; Competitor Market Benchmark: <strong>${c.price.toFixed(2)}</strong>
-                                {c.previousPrice > 0 && c.priceChangeDollar !== 0 && (
-                                  <> ({c.priceChangeDollar > 0 ? `+$${c.priceChangeDollar.toFixed(2)}` : `-$${Math.abs(c.priceChangeDollar).toFixed(2)}`} vs prev ${c.previousPrice.toFixed(2)})</>
-                                )}
-                              </Text>
-                            </BlockStack>
-                            <Badge tone={costTargetPrice <= c.price ? "success" : "warning"}>
-                              {costTargetPrice <= c.price
-                                ? `Market Supports $${costTargetPrice.toFixed(2)}`
-                                : `Market Ceiling: $${marketSupportedPrice.toFixed(2)}`}
-                            </Badge>
-                          </InlineStack>
-                        </Box>
-                      );
-                    })()}
-
-                    <Divider />
-
-                    {/* Revenue, Profit & Impact Comparison Strip for Selected Product */}
-                    <InlineGrid columns={{ xs: 1, sm: 2, lg: 4 }} gap="400">
-                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                        <BlockStack gap="200">
-                          <InlineStack align="space-between" blockAlign="center" gap="200">
-                            <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
-                              YOUR STORE REVENUE &amp; PROFIT
-                            </Text>
-                            <Badge tone="info" size="small">{selectedDeepDive.myUnits} units</Badge>
-                          </InlineStack>
-                          <Text as="p" variant="headingLg">
-                            {fmtMoney(selectedDeepDive.myRevenue)}
-                          </Text>
-                          <Divider />
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Total Costs</Text>
-                              <Text as="span" variant="bodyXs">{fmtMoney(selectedDeepDive.myTotalCostTotal)}</Text>
-                            </InlineStack>
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Net Profit</Text>
-                              <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical"}>
-                                {fmtMoney(selectedDeepDive.myTotalProfit)} ({selectedDeepDive.myMargin.toFixed(1)}%)
-                              </Text>
-                            </InlineStack>
-                          </BlockStack>
-                        </BlockStack>
-                      </Box>
-
-                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                        <BlockStack gap="200">
-                          <InlineStack align="space-between" blockAlign="center" gap="200">
-                            <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
-                              COMPETITOR REVENUE &amp; PROFIT
-                            </Text>
-                            <Badge tone="warning" size="small">{selectedDeepDive.compUnits} units</Badge>
-                          </InlineStack>
-                          <Text as="p" variant="headingLg">
-                            {fmtMoney(selectedDeepDive.compRevenue)}
-                          </Text>
-                          <Divider />
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Est. Costs</Text>
-                              <Text as="span" variant="bodyXs">{fmtMoney(selectedDeepDive.compTotalCostTotal)}</Text>
-                            </InlineStack>
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Est. Net Profit</Text>
-                              <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical"}>
-                                {fmtMoney(selectedDeepDive.compTotalProfit)} ({selectedDeepDive.compMargin.toFixed(1)}%)
-                              </Text>
-                            </InlineStack>
-                          </BlockStack>
-                        </BlockStack>
-                      </Box>
-
-                      <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                        <BlockStack gap="200">
-                          <InlineStack align="space-between" blockAlign="center" gap="200">
-                            <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
-                              REVENUE &amp; PROFIT DIFFERENCE
-                            </Text>
-                            <Badge tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"} size="small">
-                              {selectedDeepDive.totalProfitDiff >= 0 ? "You Lead" : "Rival Leads"}
-                            </Badge>
-                          </InlineStack>
-                          <Text as="p" variant="headingLg" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
-                            {fmtSignedMoney(selectedDeepDive.revenueDiff)}
-                          </Text>
-                          <Divider />
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Revenue Gap</Text>
-                              <Text as="span" variant="bodyXs" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
-                                {selectedDeepDive.revenueDiffPercent >= 0 ? "+" : ""}{selectedDeepDive.revenueDiffPercent.toFixed(1)}%
-                              </Text>
-                            </InlineStack>
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Total Profit Diff</Text>
-                              <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"}>
-                                {fmtSignedMoney(selectedDeepDive.totalProfitDiff)}
-                              </Text>
-                            </InlineStack>
-                          </BlockStack>
-                        </BlockStack>
-                      </Box>
-
-                      <Box
-                        padding="400"
-                        background={selectedDeepDive.priceMatchProfitImpact >= 0 ? "bg-surface-success" : "bg-surface-warning"}
-                        borderRadius="300"
-                        borderWidth="025"
-                        borderColor={selectedDeepDive.priceMatchProfitImpact >= 0 ? "border-success" : "border-warning"}
-                        minHeight="100%"
-                      >
-                        <BlockStack gap="200">
-                          <InlineStack align="space-between" blockAlign="center" gap="200">
-                            <Text as="span" variant="bodyXs" tone="subdued" fontWeight="bold">
-                              IMPACT IF MATCHING PRICE
-                            </Text>
-                            <Badge tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"} size="small">
-                              @${selectedDeepDive.compPrice.toFixed(2)}
-                            </Badge>
-                          </InlineStack>
-                          <Text as="p" variant="headingLg" tone={selectedDeepDive.priceMatchRevenueImpact >= 0 ? "success" : "critical"}>
-                            {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)}
-                          </Text>
-                          <Divider />
-                          <BlockStack gap="100">
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Revenue Impact</Text>
-                              <Text as="span" variant="bodyXs" tone={selectedDeepDive.priceMatchRevenueImpact >= 0 ? "success" : "critical"}>
-                                {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)}
-                              </Text>
-                            </InlineStack>
-                            <InlineStack align="space-between">
-                              <Text as="span" variant="bodyXs" tone="subdued">Profit Impact</Text>
-                              <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"}>
-                                {fmtSignedMoney(selectedDeepDive.priceMatchProfitImpact)} ({selectedDeepDive.priceMatchMargin.toFixed(1)}%)
-                              </Text>
-                            </InlineStack>
-                          </BlockStack>
-                        </BlockStack>
-                      </Box>
-                    </InlineGrid>
-
-                    {/* Storefront vs. Competitor Timeframe */}
-                    <Card padding="400">
-                      <BlockStack gap="300">
-                        <InlineStack align="space-between" blockAlign="center" wrap>
-                          <BlockStack gap="050">
-                            <InlineStack gap="200" blockAlign="center">
-                              <Text as="h2" variant="headingMd">
-                                Storefront vs. Competitor Timeframe: {periodLabel}
-                              </Text>
-                              <Badge tone={realTimeProfit?.totalSyncedOrdersInStore > 0 ? "success" : "info"}>
-                                {`${realTimeProfit?.totalSyncedOrdersInStore || 0} Real Orders Synced`}
-                              </Badge>
-                            </InlineStack>
-                            <Text as="p" variant="bodySm" tone="subdued">
-                              Your Store revenue, costs, and profit use real Shopify storefront units sold; Competitor numbers use the timeframe units you set via the Edit button.
-                            </Text>
-                          </BlockStack>
-                          <Button
-                            variant="primary"
-                            icon={RefreshIcon}
-                            loading={isSyncingOrders}
-                            onClick={handleSyncOrders}
-                          >
-                            Sync Store Orders
-                          </Button>
-                        </InlineStack>
-
-                        {orderFetcher.data?.intent === "sync_orders" && (
-                          <Banner
-                            tone={orderFetcher.data.ok ? "success" : "critical"}
-                            title={
-                              orderFetcher.data.ok
-                                ? `Synced ${orderFetcher.data.syncedCount} orders from Shopify`
-                                : `Order sync error: ${orderFetcher.data.error}`
-                            }
-                          />
-                        )}
-
+              {/* QUICK EDIT COMPETITOR CALCULATION MODAL */}
+              {selectedProduct && (
+                <Modal
+                  open={isEditModalOpen}
+                  onClose={() => {
+                    setIsEditModalOpen(false);
+                    setModalMyErrors({});
+                    setModalCompErrors({});
+                  }}
+                  title={`Edit Your Store & Competitor Economics: ${selectedProduct.title}`}
+                  size="large"
+                  primaryAction={{
+                    content: "Save Both Calculations",
+                    onAction: handleSaveCompetitorQuick,
+                    loading: fetcher.state === "submitting",
+                    disabled: modalLivePreview.rawMyProfit < 0 || modalLivePreview.rawCompProfit < 0,
+                  }}
+                  secondaryActions={[
+                    {
+                      content: "Cancel",
+                      onAction: () => {
+                        setIsEditModalOpen(false);
+                        setModalMyErrors({});
+                        setModalCompErrors({});
+                      },
+                    },
+                  ]}
+                >
+                  <Modal.Section>
+                    <Box paddingInline={{ xs: "300", sm: "0" }}>
+                      <BlockStack gap="400">
                         <InlineStack align="space-between" blockAlign="center" wrap gap="300">
+                          <Text as="p" variant="bodySm" tone="subdued">
+                            <strong>Your Store</strong> Selling Price &amp; Units Sold are locked to real storefront orders. Switch timeframe to inspect &amp; edit competitor volumes.
+                          </Text>
                           {!mdUp ? (
                             <Box width="100%">
                               <Select
                                 label="Timeframe"
                                 labelHidden
                                 options={[
-                                  { label: "Daywise (Today)", value: "today" },
+                                  { label: "Daywise", value: "today" },
                                   { label: "Yesterday", value: "yesterday" },
-                                  { label: "Weekwise (7d)", value: "7d" },
-                                  { label: "Monthwise (30d)", value: "30d" },
-                                  { label: "Yearwise (Year)", value: "year" },
-                                  { label: "All Time", value: "all" },
-                                  { label: "Custom", value: "custom" },
+                                  { label: "Weekwise", value: "7d" },
+                                  { label: "Monthwise", value: "30d" },
+                                  { label: "Yearwise", value: "year" },
                                 ]}
-                                value={orderPeriod}
-                                onChange={(val) => handleOrderPeriodChange(val)}
+                                value={modalPeriod}
+                                onChange={(val) => setModalPeriod(val)}
                               />
                             </Box>
                           ) : (
                             <ButtonGroup variant="segmented">
                               {[
-                                { id: "today", label: "Daywise (Today)" },
+                                { id: "today", label: "Daywise" },
                                 { id: "yesterday", label: "Yesterday" },
-                                { id: "7d", label: "Weekwise (7d)" },
-                                { id: "30d", label: "Monthwise (30d)" },
-                                { id: "year", label: "Yearwise (Year)" },
-                                { id: "all", label: "All Time" },
-                                { id: "custom", label: "Custom" },
+                                { id: "7d", label: "Weekwise" },
+                                { id: "30d", label: "Monthwise" },
+                                { id: "year", label: "Yearwise" },
                               ].map((opt) => (
                                 <Button
                                   key={opt.id}
-                                  pressed={orderPeriod === opt.id}
-                                  onClick={() => handleOrderPeriodChange(opt.id)}
+                                  pressed={modalPeriod === opt.id}
+                                  onClick={() => setModalPeriod(opt.id)}
                                 >
                                   {opt.label}
                                 </Button>
                               ))}
                             </ButtonGroup>
                           )}
-
-                          {orderPeriod === "custom" && (
-                            <InlineStack gap="200" blockAlign="end" wrap>
-                              <TextField
-                                label="Start Date"
-                                type="date"
-                                value={customStart}
-                                onChange={setCustomStart}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="End Date"
-                                type="date"
-                                value={customEnd}
-                                onChange={setCustomEnd}
-                                autoComplete="off"
-                              />
-                              <Button onClick={handleApplyCustomDates}>Apply Range</Button>
-                            </InlineStack>
-                          )}
-                        </InlineStack>
-                      </BlockStack>
-                    </Card>
-
-                    {/* Side-by-Side Economics Grid */}
-                    <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                      {/* YOUR STORE ECONOMICS CARD */}
-                      <Box
-                        padding="400"
-                        background="bg-surface-secondary"
-                        borderRadius="300"
-                        borderWidth="025"
-                        borderColor="border"
-                      >
-                        <BlockStack gap="300">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <InlineStack gap="150" blockAlign="center">
-                              <Icon source={StoreIcon} tone="base" />
-                              <Text as="h3" variant="headingSm">
-                                Your Store Economics
-                              </Text>
-                            </InlineStack>
-                            <InlineStack gap="150" blockAlign="center">
-                              <Badge tone="info">Live Profile</Badge>
-                              <Button size="micro" icon={EditIcon} onClick={() => handleOpenEditModal(selectedProduct)}>
-                                Edit
-                              </Button>
-                            </InlineStack>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm">Selling Price</Text>
-                            <Text as="span" variant="bodyMd" fontWeight="bold">
-                              ${selectedDeepDive.myPrice.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">{periodLabel} Volume / Units</Text>
-                            <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.myUnits} units</Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">Gross Revenue Generated</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone="info">
-                              {fmtMoney(selectedDeepDive.myRevenue)}
-                            </Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myCogs * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myCogs.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myPkgLabor * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myPkgLabor.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myShipping * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myShipping.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myGateway * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myGateway.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myAdSpend * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myAdSpend.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.myUnits}u)</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myDiscount * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myDiscount.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.myReturns * selectedDeepDive.myUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myReturns.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <Divider />
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.myUnits}u)</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold">
-                              {fmtMoney(selectedDeepDive.myTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.myTotalCost.toFixed(2)}/u)</Text>
-                            </Text>
-                          </InlineStack>
-
-                          <Box padding="300" background="bg-surface" borderRadius="200">
-                            <BlockStack gap="150">
-                              <InlineStack align="space-between" blockAlign="center">
-                                <BlockStack gap="050">
-                                  <Text as="span" variant="bodyXs" tone="subdued">YOUR NET PROFIT / UNIT</Text>
-                                  <Text as="span" variant="headingMd" tone={selectedDeepDive.myProfit >= 0 ? "success" : "critical"}>
-                                    ${selectedDeepDive.myProfit.toFixed(2)}
-                                  </Text>
-                                </BlockStack>
-                                <BlockStack gap="050" align="end">
-                                  <Text as="span" variant="bodyXs" tone="subdued">YOUR MARGIN</Text>
-                                  <Badge tone={selectedDeepDive.myMargin >= 20 ? "success" : "warning"}>
-                                    {selectedDeepDive.myMargin.toFixed(1)}%
-                                  </Badge>
-                                </BlockStack>
-                              </InlineStack>
-                              <Divider />
-                              <InlineStack align="space-between">
-                                <Text as="span" variant="bodyXs" tone="subdued">Total Store Profit ({selectedDeepDive.myUnits}u)</Text>
-                                <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical"}>
-                                  {fmtMoney(selectedDeepDive.myTotalProfit)}
-                                </Text>
-                              </InlineStack>
-                            </BlockStack>
-                          </Box>
-                        </BlockStack>
-                      </Box>
-
-                      {/* COMPETITOR STORE ECONOMICS CARD */}
-                      <Box
-                        padding="400"
-                        background="bg-surface-secondary"
-                        borderRadius="300"
-                        borderWidth="025"
-                        borderColor="border"
-                      >
-                        <BlockStack gap="300">
-                          <InlineStack align="space-between" blockAlign="center">
-                            <InlineStack gap="150" blockAlign="center">
-                              <Icon source={TargetIcon} tone="warning" />
-                              <Text as="h3" variant="headingSm">
-                                {selectedDeepDive.compStore} Economics
-                              </Text>
-                            </InlineStack>
-                            <InlineStack gap="150" blockAlign="center">
-                              <Badge tone="warning">Competitor Target</Badge>
-                              <Button size="micro" icon={EditIcon} onClick={() => handleOpenEditModal(selectedProduct)}>
-                                Edit
-                              </Button>
-                            </InlineStack>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm">Competitor Selling Price</Text>
-                            <Text as="span" variant="bodyMd" fontWeight="bold">
-                              ${selectedDeepDive.compPrice.toFixed(2)}
-                            </Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Est. {periodLabel} Volume / Units</Text>
-                            <Text as="span" variant="bodySm" fontWeight="semibold">{selectedDeepDive.compUnits} units</Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="semibold">Est. Gross Revenue Generated</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone="warning">
-                              {fmtMoney(selectedDeepDive.compRevenue)}
-                            </Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Product Cost (COGS)</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compCogs * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compCogs.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Packaging &amp; Handling Labor</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compPkgLabor * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compPkgLabor.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Carrier Shipping Gap</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compShipping * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compShipping.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Payment Gateway Fee</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compGateway * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compGateway.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Ad Spend CAC</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compAdSpend * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compAdSpend.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Discount ({selectedDeepDive.compUnits}u)</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compDiscount * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compDiscount.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" tone="subdued">Amortized Return Loss</Text>
-                            <Text as="span" variant="bodySm">-{fmtMoney(selectedDeepDive.compReturns * selectedDeepDive.compUnits)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compReturns.toFixed(2)}/u)</Text></Text>
-                          </InlineStack>
-
-                          <Divider />
-
-                          <InlineStack align="space-between">
-                            <Text as="span" variant="bodySm" fontWeight="bold">Total Delivered Cost ({selectedDeepDive.compUnits}u)</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold">
-                              {fmtMoney(selectedDeepDive.compTotalCostTotal)} <Text as="span" variant="bodyXs" tone="subdued">(${selectedDeepDive.compTotalCost.toFixed(2)}/u)</Text>
-                            </Text>
-                          </InlineStack>
-
-                          <Box padding="300" background="bg-surface" borderRadius="200">
-                            <BlockStack gap="150">
-                              <InlineStack align="space-between" blockAlign="center">
-                                <BlockStack gap="050">
-                                  <Text as="span" variant="bodyXs" tone="subdued">COMPETITOR NET PROFIT / UNIT</Text>
-                                  <Text as="span" variant="headingMd" tone={selectedDeepDive.compProfit > 0 ? "success" : "critical"}>
-                                    ${selectedDeepDive.compProfit.toFixed(2)}
-                                  </Text>
-                                </BlockStack>
-                                <BlockStack gap="050" align="end">
-                                  <Text as="span" variant="bodyXs" tone="subdued">COMPETITOR MARGIN</Text>
-                                  <Badge tone={selectedDeepDive.compMargin >= 20 ? "success" : "warning"}>
-                                    {selectedDeepDive.compMargin.toFixed(1)}%
-                                  </Badge>
-                                </BlockStack>
-                              </InlineStack>
-                              <Divider />
-                              <InlineStack align="space-between">
-                                <Text as="span" variant="bodyXs" tone="subdued">Est. Competitor Profit ({selectedDeepDive.compUnits}u)</Text>
-                                <Text as="span" variant="bodySm" fontWeight="bold" tone={selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical"}>
-                                  {fmtMoney(selectedDeepDive.compTotalProfit)}
-                                </Text>
-                              </InlineStack>
-                            </BlockStack>
-                          </Box>
-                        </BlockStack>
-                      </Box>
-                    </InlineGrid>
-
-                    {/* HEAD-TO-HEAD ECONOMICS VARIANCE & DIFFERENCE MATRIX */}
-                    <Box
-                      padding="400"
-                      background="bg-surface"
-                      borderRadius="300"
-                      borderWidth="025"
-                      borderColor="border"
-                    >
-                      <BlockStack gap="300">
-                        <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                          <div>
-                            <Text as="h3" variant="headingSm">
-                              Head-to-Head Economics Variance (Direct Difference)
-                            </Text>
-                            <Text as="p" variant="bodyXs" tone="subdued">
-                              Itemized cost and margin delta comparing Your Store side-by-side with {selectedDeepDive.compStore}
-                            </Text>
-                          </div>
-                          <Badge tone={selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical"}>
-                            {selectedDeepDive.profitEdgeDollar >= 0 ? `+Your Profit Edge: +$${selectedDeepDive.profitEdgeDollar.toFixed(2)}` : `-Competitor Edge: -$${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)}`}
-                          </Badge>
                         </InlineStack>
 
-                        {(() => {
-                          const varianceRows = [
-                            {
-                              field: "Selling Price (Per Unit)",
-                              myVal: `$${selectedDeepDive.myPrice.toFixed(2)}`,
-                              compVal: `$${selectedDeepDive.compPrice.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.priceGapDollar > 0
-                                  ? `+$${selectedDeepDive.priceGapDollar.toFixed(2)} (+${selectedDeepDive.priceGapPercent.toFixed(1)}%)`
-                                  : selectedDeepDive.priceGapDollar < 0
-                                    ? `-$${Math.abs(selectedDeepDive.priceGapDollar).toFixed(2)} (${selectedDeepDive.priceGapPercent.toFixed(1)}%)`
-                                    : "$0.00 (Parity)",
-                              diffTone:
-                                selectedDeepDive.priceGapDollar > 0
-                                  ? "critical"
-                                  : selectedDeepDive.priceGapDollar < 0
-                                    ? "success"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.priceGapDollar < -0.5
-                                  ? "success"
-                                  : selectedDeepDive.priceGapDollar > 0.5
-                                    ? "critical"
-                                    : "info",
-                              badgeText:
-                                selectedDeepDive.priceGapDollar < -0.5
-                                  ? "Under Market (Pricing Room)"
-                                  : selectedDeepDive.priceGapDollar > 0.5
-                                    ? "Above Market (Volume Risk)"
-                                    : "Market Parity",
-                              highlight: "price",
-                            },
-                            {
-                              field: "Monthly Volume (Units Sold)",
-                              myVal: `${selectedDeepDive.myUnits} units`,
-                              compVal: `${selectedDeepDive.compUnits} units`,
-                              diffText:
-                                selectedDeepDive.unitsDiff > 0
-                                  ? `+${selectedDeepDive.unitsDiff} units`
-                                  : selectedDeepDive.unitsDiff < 0
-                                    ? `${selectedDeepDive.unitsDiff} units`
-                                    : "0 units (Parity)",
-                              diffTone:
-                                selectedDeepDive.unitsDiff > 0
-                                  ? "success"
-                                  : selectedDeepDive.unitsDiff < 0
-                                    ? "warning"
-                                    : undefined,
-                              badgeTone: "info",
-                              badgeText: "Sales Volume",
-                            },
-                            {
-                              field: "Gross Revenue Generated (Price × Units)",
-                              myVal: fmtMoney(selectedDeepDive.myRevenue),
-                              compVal: fmtMoney(selectedDeepDive.compRevenue),
-                              myTone: "info",
-                              compTone: "warning",
-                              diffText: `${fmtSignedMoney(selectedDeepDive.revenueDiff)} (${selectedDeepDive.revenueDiffPercent >= 0 ? "+" : ""}${selectedDeepDive.revenueDiffPercent.toFixed(1)}%)`,
-                              diffTone: selectedDeepDive.revenueDiff >= 0 ? "success" : "critical",
-                              badgeTone: selectedDeepDive.revenueDiff >= 0 ? "success" : "warning",
-                              badgeText: selectedDeepDive.revenueDiff >= 0 ? "Higher Store Revenue" : "Lower Store Revenue",
-                              highlight: "summary",
-                            },
-                            {
-                              field: "Product Cost (COGS)",
-                              myVal: `-$${selectedDeepDive.myCogs.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compCogs.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.cogsDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.cogsDiff).toFixed(2)} (Leaner)`
-                                  : selectedDeepDive.cogsDiff > 0
-                                    ? `+$${selectedDeepDive.cogsDiff.toFixed(2)} (Higher)`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.cogsDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.cogsDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.cogsDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.cogsDiff > 0
-                                    ? "warning"
-                                    : "subdued",
-                              badgeText:
-                                selectedDeepDive.cogsDiff < 0
-                                  ? "COGS Advantage"
-                                  : selectedDeepDive.cogsDiff > 0
-                                    ? "Procurement Deficit"
-                                    : "Equal COGS",
-                            },
-                            {
-                              field: "Packaging & Handling Labor",
-                              myVal: `-$${selectedDeepDive.myPkgLabor.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compPkgLabor.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.pkgLaborDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.pkgLaborDiff).toFixed(2)}`
-                                  : selectedDeepDive.pkgLaborDiff > 0
-                                    ? `+$${selectedDeepDive.pkgLaborDiff.toFixed(2)}`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.pkgLaborDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.pkgLaborDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.pkgLaborDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.pkgLaborDiff > 0
-                                    ? "warning"
-                                    : "subdued",
-                              badgeText:
-                                selectedDeepDive.pkgLaborDiff < 0
-                                  ? "Fulfillment Edge"
-                                  : selectedDeepDive.pkgLaborDiff > 0
-                                    ? "Higher Labor"
-                                    : "Fulfillment Parity",
-                            },
-                            {
-                              field: "Carrier Shipping Gap",
-                              myVal: `-$${selectedDeepDive.myShipping.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compShipping.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.shippingDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.shippingDiff).toFixed(2)}`
-                                  : selectedDeepDive.shippingDiff > 0
-                                    ? `+$${selectedDeepDive.shippingDiff.toFixed(2)}`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.shippingDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.shippingDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.shippingDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.shippingDiff > 0
-                                    ? "warning"
-                                    : "subdued",
-                              badgeText:
-                                selectedDeepDive.shippingDiff < 0
-                                  ? "Shipping Edge"
-                                  : selectedDeepDive.shippingDiff > 0
-                                    ? "Carrier Deficit"
-                                    : "Equal Shipping",
-                            },
-                            {
-                              field: "Payment Gateway Fee",
-                              myVal: `-$${selectedDeepDive.myGateway.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compGateway.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.gatewayDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.gatewayDiff).toFixed(2)}`
-                                  : selectedDeepDive.gatewayDiff > 0
-                                    ? `+$${selectedDeepDive.gatewayDiff.toFixed(2)}`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.gatewayDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.gatewayDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone: "info",
-                              badgeText: "2.9% + $0.30 Model",
-                            },
-                            {
-                              field: "Ad Spend CAC",
-                              myVal: `-$${selectedDeepDive.myAdSpend.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compAdSpend.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.adSpendDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.adSpendDiff).toFixed(2)} (Leaner)`
-                                  : selectedDeepDive.adSpendDiff > 0
-                                    ? `+$${selectedDeepDive.adSpendDiff.toFixed(2)} (Higher)`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.adSpendDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.adSpendDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.adSpendDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.adSpendDiff > 0
-                                    ? "warning"
-                                    : "subdued",
-                              badgeText:
-                                selectedDeepDive.adSpendDiff < 0
-                                  ? "CAC Efficiency Lead"
-                                  : selectedDeepDive.adSpendDiff > 0
-                                    ? "Higher CAC Burn"
-                                    : "Equal Ad CAC",
-                            },
-                            {
-                              field: "Amortized Return Loss",
-                              myVal: `-$${selectedDeepDive.myReturns.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compReturns.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.returnsDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.returnsDiff).toFixed(2)}`
-                                  : selectedDeepDive.returnsDiff > 0
-                                    ? `+$${selectedDeepDive.returnsDiff.toFixed(2)}`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.returnsDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.returnsDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone:
-                                selectedDeepDive.returnsDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.returnsDiff > 0
-                                    ? "warning"
-                                    : "subdued",
-                              badgeText:
-                                selectedDeepDive.returnsDiff < 0
-                                  ? "Lower Return Rate"
-                                  : selectedDeepDive.returnsDiff > 0
-                                    ? "Higher Return Loss"
-                                    : "Standard 6% Model",
-                            },
-                            {
-                              field: "Discount per Unit",
-                              myVal: `-$${selectedDeepDive.myDiscount.toFixed(2)}`,
-                              compVal: `-$${selectedDeepDive.compDiscount.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.discountDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.discountDiff).toFixed(2)}`
-                                  : selectedDeepDive.discountDiff > 0
-                                    ? `+$${selectedDeepDive.discountDiff.toFixed(2)}`
-                                    : "$0.00",
-                              diffTone:
-                                selectedDeepDive.discountDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.discountDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone: selectedDeepDive.discountDiff <= 0 ? "success" : "warning",
-                              badgeText: selectedDeepDive.discountDiff <= 0 ? "Leaner Discounts" : "Higher Discounts",
-                            },
-                            {
-                              field: "Total Delivered Cost (Per Unit)",
-                              myVal: `$${selectedDeepDive.myTotalCost.toFixed(2)}`,
-                              compVal: `$${selectedDeepDive.compTotalCost.toFixed(2)}`,
-                              diffText:
-                                selectedDeepDive.totalCostDiff < 0
-                                  ? `-$${Math.abs(selectedDeepDive.totalCostDiff).toFixed(2)} (Leaner Cost)`
-                                  : selectedDeepDive.totalCostDiff > 0
-                                    ? `+$${selectedDeepDive.totalCostDiff.toFixed(2)} (Cost Deficit)`
-                                    : "$0.00 (Parity)",
-                              diffTone:
-                                selectedDeepDive.totalCostDiff < 0
-                                  ? "success"
-                                  : selectedDeepDive.totalCostDiff > 0
-                                    ? "critical"
-                                    : undefined,
-                              badgeTone: selectedDeepDive.totalCostDiff <= 0 ? "success" : "critical",
-                              badgeText:
-                                selectedDeepDive.totalCostDiff <= 0
-                                  ? "Leaner Total Cost Structure"
-                                  : "Higher Cost Structure",
-                              highlight: "summary",
-                            },
-                            {
-                              field: "Net Profit Per Unit",
-                              myVal: `$${selectedDeepDive.myProfit.toFixed(2)}`,
-                              compVal: `$${selectedDeepDive.compProfit.toFixed(2)}`,
-                              myTone: "success",
-                              compTone: selectedDeepDive.compProfit >= 0 ? "success" : "critical",
-                              diffText:
-                                selectedDeepDive.profitEdgeDollar >= 0
-                                  ? `+$${selectedDeepDive.profitEdgeDollar.toFixed(2)} Net Edge`
-                                  : `-$${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)} Net Deficit`,
-                              diffTone: selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical",
-                              badgeTone: selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "critical",
-                              badgeText:
-                                selectedDeepDive.profitEdgeDollar >= 0
-                                  ? "+Your Profit Advantage"
-                                  : "-Rival Profit Advantage",
-                              highlight: "profit",
-                            },
-                            {
-                              field: "Total Net Profit Generated (Profit × Units)",
-                              myVal: fmtMoney(selectedDeepDive.myTotalProfit),
-                              compVal: fmtMoney(selectedDeepDive.compTotalProfit),
-                              myTone: selectedDeepDive.myTotalProfit >= 0 ? "success" : "critical",
-                              compTone: selectedDeepDive.compTotalProfit >= 0 ? "success" : "critical",
-                              diffText: `${fmtSignedMoney(selectedDeepDive.totalProfitDiff)} (${selectedDeepDive.totalProfitDiffPercent >= 0 ? "+" : ""}${selectedDeepDive.totalProfitDiffPercent.toFixed(1)}%)`,
-                              diffTone: selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical",
-                              badgeTone: selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical",
-                              badgeText:
-                                selectedDeepDive.totalProfitDiff >= 0
-                                  ? "Total Store Profit Lead"
-                                  : "Total Store Profit Deficit",
-                              highlight: "profit",
-                            },
-                            {
-                              field: "Net Profit Margin (%)",
-                              myVal: `${selectedDeepDive.myMargin.toFixed(1)}%`,
-                              compVal: `${selectedDeepDive.compMargin.toFixed(1)}%`,
-                              myTone: "success",
-                              compTone: selectedDeepDive.compMargin >= 0 ? "success" : "critical",
-                              diffText:
-                                selectedDeepDive.marginGapPercent >= 0
-                                  ? `+${selectedDeepDive.marginGapPercent.toFixed(1)}% Lead`
-                                  : `${selectedDeepDive.marginGapPercent.toFixed(1)}% Deficit`,
-                              diffTone: selectedDeepDive.marginGapPercent >= 0 ? "success" : "critical",
-                              badgeTone: selectedDeepDive.marginGapPercent >= 0 ? "success" : "critical",
-                              badgeText:
-                                selectedDeepDive.marginGapPercent >= 0
-                                  ? "Superior Margin Retention"
-                                  : "Lower Margin Cushion",
-                              highlight: "profit",
-                            },
-                          ];
+                        <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+                          {/* LEFT COLUMN: YOUR STORE (MERCHANT) */}
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                            <BlockStack gap="300">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text as="h3" variant="headingSm">Your Store (Merchant)</Text>
+                                <Badge tone="info">Own Store</Badge>
+                              </InlineStack>
 
-                          return mdUp ? (
-                            <Box overflowX="auto">
-                              <DataTable
-                                columnContentTypes={["text", "text", "text", "text", "text"]}
-                                headings={[
-                                  "Economics Field",
-                                  "Your Store",
-                                  selectedDeepDive.compStore,
-                                  "Difference (Variance)",
-                                  "Economic Insight",
-                                ]}
-                                rows={varianceRows.map((row) => [
-                                  <Text
-                                    key={`${row.field}-label`}
-                                    as="span"
-                                    variant="bodySm"
-                                    fontWeight={row.highlight === "profit" || row.highlight === "summary" ? "bold" : "semibold"}
-                                    tone={row.highlight === "profit" ? "success" : undefined}
-                                  >
-                                    {row.field}
-                                  </Text>,
-                                  <Text
-                                    key={`${row.field}-my`}
-                                    as="span"
-                                    variant="bodySm"
-                                    fontWeight={row.highlight ? "bold" : "regular"}
-                                    tone={row.myTone}
-                                  >
-                                    {row.myVal}
-                                  </Text>,
-                                  <Text
-                                    key={`${row.field}-comp`}
-                                    as="span"
-                                    variant="bodySm"
-                                    fontWeight={row.highlight ? "bold" : "regular"}
-                                    tone={row.compTone}
-                                  >
-                                    {row.compVal}
-                                  </Text>,
-                                  <Text
-                                    key={`${row.field}-diff`}
-                                    as="span"
-                                    variant="bodySm"
-                                    fontWeight={row.highlight === "profit" || row.highlight === "summary" ? "bold" : "semibold"}
-                                    tone={row.diffTone}
-                                  >
-                                    {row.diffText}
-                                  </Text>,
-                                  <Badge key={`${row.field}-badge`} tone={row.badgeTone}>
-                                    {row.badgeText}
-                                  </Badge>,
-                                ])}
+                              <TextField
+                                label="Your Store"
+                                value={selectedProduct.sku ? `Your Shopify Store (SKU: ${selectedProduct.sku})` : "Your Shopify Store"}
+                                disabled
+                                autoComplete="off"
                               />
-                            </Box>
-                          ) : (
-                            <BlockStack gap="200">
-                              {varianceRows.map((row) => (
-                                <Box
-                                  key={row.field}
-                                  borderWidth="025"
-                                  borderColor={row.highlight === "profit" ? "border-success" : "border"}
-                                  borderRadius="200"
-                                  padding="300"
-                                  background={
-                                    row.highlight === "profit"
-                                      ? "bg-surface-success"
-                                      : row.highlight === "summary"
-                                        ? "bg-surface-secondary"
-                                        : "bg-surface"
+
+                              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                                <DollarField
+                                  label="Selling Price ($)"
+                                  value={modalLivePreview.myPrice.toFixed(2)}
+                                  disabled
+                                  helpText="Fixed from Shopify store"
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label={
+                                    modalPeriod === "today"
+                                      ? "Daywise Units Sold"
+                                      : modalPeriod === "yesterday"
+                                        ? "Yesterday Units Sold"
+                                        : modalPeriod === "7d"
+                                          ? "Weekwise Units Sold"
+                                          : modalPeriod === "year"
+                                            ? "Yearwise Units Sold"
+                                            : "Monthwise Units Sold"
                                   }
-                                >
-                                  <BlockStack gap="200">
-                                    <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                                      <Text variant="bodyMd" fontWeight="bold" as="span">
-                                        {row.field}
-                                      </Text>
-                                      <Badge tone={row.badgeTone} size="small">
-                                        {row.badgeText}
-                                      </Badge>
-                                    </InlineStack>
+                                  type="number"
+                                  value={String(modalLivePreview.myUnits)}
+                                  disabled
+                                  helpText={modalLivePreview.hasRealOrders ? "Fixed from real store orders" : "Fixed from store profile"}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Product Cost / COGS ($)"
+                                  value={modalMyCogs}
+                                  onChange={(val) => handleMyModalInputChange("cogs", val, setModalMyCogs)}
+                                  error={modalMyErrors.cogs}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Carrier Shipping ($)"
+                                  value={modalMyShipping}
+                                  onChange={(val) => handleMyModalInputChange("shipping", val, setModalMyShipping)}
+                                  error={modalMyErrors.shipping}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Packaging Cost ($)"
+                                  value={modalMyPkg}
+                                  onChange={(val) => handleMyModalInputChange("pkg", val, setModalMyPkg)}
+                                  error={modalMyErrors.pkg}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Handling Labor ($)"
+                                  value={modalMyLabor}
+                                  onChange={(val) => handleMyModalInputChange("labor", val, setModalMyLabor)}
+                                  error={modalMyErrors.labor}
+                                  autoComplete="off"
+                                />
+                                <PercentageField
+                                  label="Gateway Rate (%)"
+                                  value={modalMyGwRate}
+                                  onChange={(val) => handleMyModalInputChange("gwRate", val, setModalMyGwRate)}
+                                  error={modalMyErrors.gwRate}
+                                  suffix="%"
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Gateway Fixed ($)"
+                                  value={modalMyGwFixed}
+                                  onChange={(val) => handleMyModalInputChange("gwFixed", val, setModalMyGwFixed)}
+                                  error={modalMyErrors.gwFixed}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Ad Spend CAC ($)"
+                                  value={modalMyAdSpend}
+                                  onChange={(val) => handleMyModalInputChange("adSpend", val, setModalMyAdSpend)}
+                                  error={modalMyErrors.adSpend}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Discount / Unit ($)"
+                                  value={modalMyDiscount}
+                                  onChange={(val) => handleMyModalInputChange("discount", val, setModalMyDiscount)}
+                                  error={modalMyErrors.discount}
+                                  autoComplete="off"
+                                />
+                                <PercentageField
+                                  label="Return Rate (%)"
+                                  value={modalMyReturnRate}
+                                  onChange={(val) => handleMyModalInputChange("returnRate", val, setModalMyReturnRate)}
+                                  error={modalMyErrors.returnRate}
+                                  suffix="%"
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Return Cost / Unit ($)"
+                                  value={modalMyReturnCost}
+                                  onChange={(val) => handleMyModalInputChange("returnCost", val, setModalMyReturnCost)}
+                                  error={modalMyErrors.returnCost}
+                                  autoComplete="off"
+                                />
+                              </InlineGrid>
 
-                                    <InlineGrid columns={2} gap="200">
-                                      <BlockStack gap="050">
-                                        <Text variant="bodyXs" tone="subdued" as="span">
-                                          Your Store
-                                        </Text>
-                                        <Text
-                                          as="span"
-                                          variant="bodySm"
-                                          fontWeight={row.highlight ? "bold" : "semibold"}
-                                          tone={row.myTone}
-                                        >
-                                          {row.myVal}
-                                        </Text>
-                                      </BlockStack>
-                                      <BlockStack gap="050">
-                                        <Text variant="bodyXs" tone="subdued" as="span">
-                                          {selectedDeepDive.compStore}
-                                        </Text>
-                                        <Text
-                                          as="span"
-                                          variant="bodySm"
-                                          fontWeight={row.highlight ? "bold" : "semibold"}
-                                          tone={row.compTone}
-                                        >
-                                          {row.compVal}
-                                        </Text>
-                                      </BlockStack>
-                                    </InlineGrid>
-
-                                    <Divider />
-
-                                    <InlineStack align="space-between" blockAlign="center" gap="200" wrap>
-                                      <Text variant="bodyXs" tone="subdued" as="span">
-                                        Difference (Variance)
-                                      </Text>
-                                      <Text
-                                        as="span"
-                                        variant="bodySm"
-                                        fontWeight="bold"
-                                        tone={row.diffTone}
-                                      >
-                                        {row.diffText}
-                                      </Text>
-                                    </InlineStack>
-                                  </BlockStack>
-                                </Box>
-                              ))}
+                              <Box padding="300" background="bg-surface" borderRadius="200">
+                                <InlineStack align="space-between" wrap gap="200">
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Rev ({modalLivePreview.myUnits}u): <strong>{fmtMoney(modalLivePreview.myRevenue)}</strong>
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Costs: <strong>{fmtMoney(modalLivePreview.myTotalCost)}</strong>
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Profit/u: <strong>${modalLivePreview.myProfit.toFixed(2)}</strong> ({modalLivePreview.myMargin.toFixed(1)}%)
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.myTotalProfit >= 0 ? "success" : "critical"}>
+                                    Total: {fmtMoney(modalLivePreview.myTotalProfit)}
+                                  </Text>
+                                </InlineStack>
+                              </Box>
                             </BlockStack>
-                          );
-                        })()}
+                          </Box>
+
+                          {/* RIGHT COLUMN: COMPETITOR STORE */}
+                          <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
+                            <BlockStack gap="300">
+                              <InlineStack align="space-between" blockAlign="center">
+                                <Text as="h3" variant="headingSm">Competitor Store</Text>
+                                <Badge tone="warning">Rival</Badge>
+                              </InlineStack>
+
+                              <TextField
+                                label="Competitor Store Name"
+                                placeholder="e.g. Amazon, Rival Boutique, Walmart"
+                                value={modalCompStoreName}
+                                onChange={setModalCompStoreName}
+                                autoComplete="off"
+                              />
+
+                              <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+                                <DollarField
+                                  label="Selling Price ($)"
+                                  value={modalCompPrice}
+                                  onChange={(val) => handleCompModalInputChange("price", val, setModalCompPrice)}
+                                  error={modalCompErrors.price}
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label="Daywise Units (Today)"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={modalCompDailyUnits}
+                                  onChange={(val) => handleCompUnitsInputChange(val, setModalCompDailyUnits)}
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label="Weekwise Units (7d)"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={modalCompWeeklyUnits}
+                                  onChange={(val) => handleCompUnitsInputChange(val, setModalCompWeeklyUnits)}
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label="Monthwise Units (30d)"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={modalCompUnits}
+                                  onChange={(val) => handleCompUnitsInputChange(val, setModalCompUnits)}
+                                  autoComplete="off"
+                                />
+                                <TextField
+                                  label="Yearwise Units (Year)"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={modalCompYearlyUnits}
+                                  onChange={(val) => handleCompUnitsInputChange(val, setModalCompYearlyUnits)}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. COGS ($)"
+                                  value={modalCompCogs}
+                                  onChange={(val) => handleCompModalInputChange("cogs", val, setModalCompCogs)}
+                                  error={modalCompErrors.cogs}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Shipping ($)"
+                                  value={modalCompShipping}
+                                  onChange={(val) => handleCompModalInputChange("shipping", val, setModalCompShipping)}
+                                  error={modalCompErrors.shipping}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Pkg &amp; Labor ($)"
+                                  value={modalCompPkgLabor}
+                                  onChange={(val) => handleCompModalInputChange("pkgLabor", val, setModalCompPkgLabor)}
+                                  error={modalCompErrors.pkgLabor}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Gateway Fee ($)"
+                                  value={modalCompGatewayFee}
+                                  onChange={(val) => handleCompModalInputChange("gatewayFee", val, setModalCompGatewayFee)}
+                                  error={modalCompErrors.gatewayFee}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Ad Spend CAC ($)"
+                                  value={modalCompAdSpend}
+                                  onChange={(val) => handleCompModalInputChange("adSpend", val, setModalCompAdSpend)}
+                                  error={modalCompErrors.adSpend}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Discount / Unit ($)"
+                                  value={modalCompDiscount}
+                                  onChange={(val) => handleCompModalInputChange("discount", val, setModalCompDiscount)}
+                                  error={modalCompErrors.discount}
+                                  autoComplete="off"
+                                />
+                                <DollarField
+                                  label="Est. Return Loss ($)"
+                                  value={modalCompReturnLoss}
+                                  onChange={(val) => handleCompModalInputChange("returnLoss", val, setModalCompReturnLoss)}
+                                  error={modalCompErrors.returnLoss}
+                                  autoComplete="off"
+                                />
+                              </InlineGrid>
+
+                              <Box padding="300" background="bg-surface" borderRadius="200">
+                                <InlineStack align="space-between" wrap gap="200">
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Rev ({modalLivePreview.compUnits}u): <strong>{fmtMoney(modalLivePreview.compRevenue)}</strong>
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Costs: <strong>{fmtMoney(modalLivePreview.compTotalCost)}</strong>
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" tone="subdued">
+                                    Profit/u: <strong>${modalLivePreview.compProfit.toFixed(2)}</strong> ({modalLivePreview.compMargin.toFixed(1)}%)
+                                  </Text>
+                                  <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.compTotalProfit >= 0 ? "success" : "critical"}>
+                                    Total: {fmtMoney(modalLivePreview.compTotalProfit)}
+                                  </Text>
+                                </InlineStack>
+                              </Box>
+                            </BlockStack>
+                          </Box>
+                        </InlineGrid>
+
+                        {/* LIVE DIFFERENCE & IMPACT PREVIEW */}
+                        <Box padding="300" background="bg-surface-info-subdued" borderRadius="200" borderWidth="025" borderColor="border-info">
+                          <InlineGrid columns={{ xs: 1, sm: 4 }} gap="200">
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">Revenue Difference</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.revenueDiff >= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(modalLivePreview.revenueDiff)}
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">Total Costs Difference</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.costDiff <= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(modalLivePreview.costDiff)}
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Difference</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.profitDiff >= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(modalLivePreview.profitDiff)} ({fmtSignedMoney(modalLivePreview.unitProfitDiff)}/u)
+                              </Text>
+                            </BlockStack>
+                            <BlockStack gap="050">
+                              <Text as="span" variant="bodyXs" tone="subdued">Impact If Matching Rival Price</Text>
+                              <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.matchProfitImpact >= 0 ? "success" : "critical"}>
+                                {fmtSignedMoney(modalLivePreview.matchRevImpact)} Rev / {fmtSignedMoney(modalLivePreview.matchProfitImpact)} Profit
+                              </Text>
+                            </BlockStack>
+                          </InlineGrid>
+                        </Box>
                       </BlockStack>
                     </Box>
-
-                    {/* STRATEGIC TAKEAWAY & ACTION ADVICE CARD */}
-                    {(() => {
-                      const isUnderMarket = selectedDeepDive.priceGapDollar < -0.5;
-                      const isAboveMarket = selectedDeepDive.priceGapDollar > 0.5;
-
-                      const containerBg = isUnderMarket
-                        ? "bg-surface-success"
-                        : isAboveMarket
-                          ? "bg-surface-critical"
-                          : "bg-surface-info";
-
-                      const tone = isUnderMarket
-                        ? "success"
-                        : isAboveMarket
-                          ? "critical"
-                          : "info";
-
-                      const iconSource = isUnderMarket
-                        ? CashDollarIcon
-                        : isAboveMarket
-                          ? AlertTriangleIcon
-                          : TargetIcon;
-
-                      const badgeLabel = isUnderMarket
-                        ? "Margin Opportunity • Strong Pricing Power"
-                        : isAboveMarket
-                          ? "Volume Risk • Priced Above Rival"
-                          : `Market Price Parity • ${selectedDeepDive.profitEdgeDollar >= 0 ? "Profit Leader" : "Cost Deficit"}`;
-
-                      const subtitle = isUnderMarket
-                        ? "Priced below rival benchmark - Safe room to expand unit profit margins"
-                        : isAboveMarket
-                          ? "Priced above rival benchmark - Monitor conversion and protect against margin erosion"
-                          : "Priced within $0.50 of competitor - Focus on operational cost advantages and unit profit edge";
-
-                      return (
-                        <Box
-                          padding="400"
-                          background={containerBg}
-                          borderRadius="300"
-                        >
-                          <BlockStack gap="300">
-                            <InlineStack align="space-between" blockAlign="center" wrap>
-                              <InlineStack gap="200" blockAlign="center">
-                                <Box
-                                  padding="200"
-                                  borderRadius="200"
-                                  background={
-                                    isUnderMarket
-                                      ? "bg-fill-success-secondary"
-                                      : isAboveMarket
-                                        ? "bg-fill-critical-secondary"
-                                        : "bg-fill-info-secondary"
-                                  }
-                                >
-                                  <Icon source={iconSource} tone={tone} />
-                                </Box>
-                                <BlockStack gap="050">
-                                  <InlineStack gap="150" blockAlign="center">
-                                    <Text as="h3" variant="headingSm" fontWeight="bold">
-                                      Competitor Intelligence Strategic Takeaway
-                                    </Text>
-                                    <Badge tone={tone}>{badgeLabel}</Badge>
-                                  </InlineStack>
-                                  <Text as="p" variant="bodyXs" tone="subdued">
-                                    {subtitle}
-                                  </Text>
-                                </BlockStack>
-                              </InlineStack>
-
-                              <Button
-                                size="slim"
-                                variant="plain"
-                                icon={ArrowRightIcon}
-                                onClick={() => navigate("/app/smart-pricing-advisor")}
-                              >
-                                Open Smart Pricing Advisor
-                              </Button>
-                            </InlineStack>
-
-                            <Divider />
-
-                            {/* Direct Revenue & Profit Impact Summary Box */}
-                            <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border">
-                              <BlockStack gap="150">
-                                <Text as="h4" variant="headingXs" fontWeight="bold">
-                                  Revenue &amp; Profit Impact Summary for Your Store
-                                </Text>
-                                <InlineGrid columns={{ xs: 1, sm: 3 }} gap="200">
-                                  <BlockStack gap="050">
-                                    <Text as="span" variant="bodyXs" tone="subdued">What Revenue Happened</Text>
-                                    <Text as="span" variant="bodySm" fontWeight="semibold">
-                                      You: {fmtMoney(selectedDeepDive.myRevenue)} vs Rival: {fmtMoney(selectedDeepDive.compRevenue)}
-                                    </Text>
-                                    <Text as="span" variant="bodyXs" tone={selectedDeepDive.revenueDiff >= 0 ? "success" : "critical"}>
-                                      Difference: {fmtSignedMoney(selectedDeepDive.revenueDiff)}
-                                    </Text>
-                                  </BlockStack>
-                                  <BlockStack gap="050">
-                                    <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Generated</Text>
-                                    <Text as="span" variant="bodySm" fontWeight="semibold">
-                                      You: {fmtMoney(selectedDeepDive.myTotalProfit)} vs Rival: {fmtMoney(selectedDeepDive.compTotalProfit)}
-                                    </Text>
-                                    <Text as="span" variant="bodyXs" tone={selectedDeepDive.totalProfitDiff >= 0 ? "success" : "critical"}>
-                                      Difference: {fmtSignedMoney(selectedDeepDive.totalProfitDiff)}
-                                    </Text>
-                                  </BlockStack>
-                                  <BlockStack gap="050">
-                                    <Text as="span" variant="bodyXs" tone="subdued">Impact If You Match Competitor Price</Text>
-                                    <Text as="span" variant="bodySm" fontWeight="semibold" tone={selectedDeepDive.priceMatchProfitImpact >= 0 ? "success" : "critical"}>
-                                      {fmtSignedMoney(selectedDeepDive.priceMatchRevenueImpact)} Rev / {fmtSignedMoney(selectedDeepDive.priceMatchProfitImpact)} Profit
-                                    </Text>
-                                    <Text as="span" variant="bodyXs" tone="subdued">
-                                      At {selectedDeepDive.myUnits} units/mo &bull; New Margin: {selectedDeepDive.priceMatchMargin.toFixed(1)}%
-                                    </Text>
-                                  </BlockStack>
-                                </InlineGrid>
-                              </BlockStack>
-                            </Box>
-
-                            {isUnderMarket ? (
-                              <BlockStack gap="200">
-                                <Text as="p" variant="bodyMd">
-                                  You are currently priced <strong>${Math.abs(selectedDeepDive.priceGapDollar).toFixed(2)} lower</strong> than {selectedDeepDive.compStore} ({Math.abs(selectedDeepDive.priceGapPercent).toFixed(1)}% cheaper).
-                                </Text>
-                                <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-success">
-                                  <InlineStack gap="250" blockAlign="start" wrap={false}>
-                                    <Box paddingBlockStart="050">
-                                      <Icon source={CheckCircleIcon} tone="success" />
-                                    </Box>
-                                    <Text as="span" variant="bodySm">
-                                      <strong>Strategic Pricing Power Action:</strong> Because your price is comfortably below the competitor benchmark, you have significant <strong>pricing power</strong>. You can safely increase your selling price by up to <strong>+${(Math.abs(selectedDeepDive.priceGapDollar) * 0.75).toFixed(2)}</strong> in the <strong>Smart Pricing Advisor</strong> to capture higher net profit per unit while preserving your price competitiveness against {selectedDeepDive.compStore}.
-                                    </Text>
-                                  </InlineStack>
-                                </Box>
-                              </BlockStack>
-                            ) : isAboveMarket ? (
-                              <BlockStack gap="200">
-                                <Text as="p" variant="bodyMd">
-                                  You are priced <strong>${selectedDeepDive.priceGapDollar.toFixed(2)} higher</strong> than {selectedDeepDive.compStore} (+{selectedDeepDive.priceGapPercent.toFixed(1)}% more expensive).
-                                </Text>
-                                <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-critical">
-                                  <InlineStack gap="250" blockAlign="start" wrap={false}>
-                                    <Box paddingBlockStart="050">
-                                      <Icon source={AlertTriangleIcon} tone="critical" />
-                                    </Box>
-                                    <Text as="span" variant="bodySm">
-                                      {selectedDeepDive.compProfit <= 0 ? (
-                                        <span>
-                                          <strong>Price War Defense:</strong> <strong>{selectedDeepDive.compStore} is selling at a net loss or razor-thin margin (${selectedDeepDive.compProfit.toFixed(2)})</strong>. Do NOT start a destructive price war by slashing your prices to match them. Maintain your margin-healthy price and differentiate via premium bundle offers, warranties, or faster shipping.
-                                        </span>
-                                      ) : (
-                                        <span>
-                                          <strong>Competitive Optimization:</strong> If sales velocity or conversion drops, navigate to the <strong>Smart Pricing Advisor</strong> to model safe price adjustments, or audit your supplier COGS and carrier shipping in the <strong>Hidden Cost Detector</strong> to close the gap without sacrificing profit margins.
-                                        </span>
-                                      )}
-                                    </Text>
-                                  </InlineStack>
-                                </Box>
-                              </BlockStack>
-                            ) : (
-                              <BlockStack gap="200">
-                                <Text as="p" variant="bodyMd">
-                                  Your selling price is <strong>matched evenly</strong> with {selectedDeepDive.compStore} (within $0.50 price parity).
-                                </Text>
-                                <Box padding="300" borderRadius="200" background="bg-surface" borderWidth="025" borderColor="border-info">
-                                  <InlineStack gap="250" blockAlign="start" wrap={false}>
-                                    <Box paddingBlockStart="050">
-                                      <Icon source={selectedDeepDive.profitEdgeDollar >= 0 ? CheckCircleIcon : InfoIcon} tone={selectedDeepDive.profitEdgeDollar >= 0 ? "success" : "info"} />
-                                    </Box>
-                                    <Text as="span" variant="bodySm">
-                                      {selectedDeepDive.profitEdgeDollar >= 0 ? (
-                                        <span>
-                                          <strong>Strategic Profit Edge:</strong> You hold a <strong>+${selectedDeepDive.profitEdgeDollar.toFixed(2)} net profit edge</strong> per unit over {selectedDeepDive.compStore} due to superior cost controls and leaner overhead.
-                                        </span>
-                                      ) : (
-                                        <span>
-                                          <strong>Cost Reduction Opportunity:</strong> {selectedDeepDive.compStore} captures <strong>${Math.abs(selectedDeepDive.profitEdgeDollar).toFixed(2)} more profit per unit</strong> despite identical pricing. Review the <strong>Hidden Cost Detector</strong> to identify potential savings across procurement COGS, gateway fees, and shipping.
-                                        </span>
-                                      )}
-                                    </Text>
-                                  </InlineStack>
-                                </Box>
-                              </BlockStack>
-                            )}
-                          </BlockStack>
-                        </Box>
-                      );
-                    })()}
-                  </BlockStack>
-                </Card>
+                  </Modal.Section>
+                </Modal>
               )}
-            </BlockStack>
-
-            {/* QUICK EDIT COMPETITOR CALCULATION MODAL */}
-            {selectedProduct && (
-              <Modal
-                open={isEditModalOpen}
-                onClose={() => setIsEditModalOpen(false)}
-                title={`Edit Your Store & Competitor Economics: ${selectedProduct.title}`}
-                size="large"
-                primaryAction={{
-                  content: "Save Both Calculations",
-                  onAction: handleSaveCompetitorQuick,
-                  loading: fetcher.state === "submitting",
-                }}
-                secondaryActions={[
-                  {
-                    content: "Cancel",
-                    onAction: () => setIsEditModalOpen(false),
-                  },
-                ]}
-              >
-                <Modal.Section>
-                  <Box paddingInline={{ xs: "300", sm: "0" }}>
-                    <BlockStack gap="400">
-                      <InlineStack align="space-between" blockAlign="center" wrap gap="300">
-                        <Text as="p" variant="bodySm" tone="subdued">
-                          <strong>Your Store</strong> Selling Price &amp; Units Sold are locked to real storefront orders. Switch timeframe to inspect &amp; edit competitor volumes.
-                        </Text>
-                        {!mdUp ? (
-                          <Box width="100%">
-                            <Select
-                              label="Timeframe"
-                              labelHidden
-                              options={[
-                                { label: "Daywise", value: "today" },
-                                { label: "Yesterday", value: "yesterday" },
-                                { label: "Weekwise", value: "7d" },
-                                { label: "Monthwise", value: "30d" },
-                                { label: "Yearwise", value: "year" },
-                              ]}
-                              value={modalPeriod}
-                              onChange={(val) => setModalPeriod(val)}
-                            />
-                          </Box>
-                        ) : (
-                          <ButtonGroup variant="segmented">
-                            {[
-                              { id: "today", label: "Daywise" },
-                              { id: "yesterday", label: "Yesterday" },
-                              { id: "7d", label: "Weekwise" },
-                              { id: "30d", label: "Monthwise" },
-                              { id: "year", label: "Yearwise" },
-                            ].map((opt) => (
-                              <Button
-                                key={opt.id}
-                                pressed={modalPeriod === opt.id}
-                                onClick={() => setModalPeriod(opt.id)}
-                              >
-                                {opt.label}
-                              </Button>
-                            ))}
-                          </ButtonGroup>
-                        )}
-                      </InlineStack>
-
-                      <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
-                        {/* LEFT COLUMN: YOUR STORE (MERCHANT) */}
-                        <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                          <BlockStack gap="300">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <Text as="h3" variant="headingSm">Your Store (Merchant)</Text>
-                              <Badge tone="info">Own Store</Badge>
-                            </InlineStack>
-
-                            <TextField
-                              label="Your Store"
-                              value={selectedProduct.sku ? `Your Shopify Store (SKU: ${selectedProduct.sku})` : "Your Shopify Store"}
-                              disabled
-                              autoComplete="off"
-                            />
-
-                            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                              <DollarField
-                                label="Selling Price ($)"
-                                value={modalLivePreview.myPrice.toFixed(2)}
-                                disabled
-                                helpText="Fixed from Shopify store"
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label={
-                                  modalPeriod === "today"
-                                    ? "Daywise Units Sold"
-                                    : modalPeriod === "yesterday"
-                                      ? "Yesterday Units Sold"
-                                      : modalPeriod === "7d"
-                                        ? "Weekwise Units Sold"
-                                        : modalPeriod === "year"
-                                          ? "Yearwise Units Sold"
-                                          : "Monthwise Units Sold"
-                                }
-                                type="number"
-                                value={String(modalLivePreview.myUnits)}
-                                disabled
-                                helpText={modalLivePreview.hasRealOrders ? "Fixed from real store orders" : "Fixed from store profile"}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Product Cost / COGS ($)"
-                                value={modalMyCogs}
-                                onChange={setModalMyCogs}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Carrier Shipping ($)"
-                                value={modalMyShipping}
-                                onChange={setModalMyShipping}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Packaging Cost ($)"
-                                value={modalMyPkg}
-                                onChange={setModalMyPkg}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Handling Labor ($)"
-                                value={modalMyLabor}
-                                onChange={setModalMyLabor}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Gateway Rate (%)"
-                                type="number"
-                                value={modalMyGwRate}
-                                onChange={setModalMyGwRate}
-                                suffix="%"
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Gateway Fixed ($)"
-                                value={modalMyGwFixed}
-                                onChange={setModalMyGwFixed}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Ad Spend CAC ($)"
-                                value={modalMyAdSpend}
-                                onChange={setModalMyAdSpend}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Discount / Unit ($)"
-                                value={modalMyDiscount}
-                                onChange={setModalMyDiscount}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Return Rate (%)"
-                                type="number"
-                                value={modalMyReturnRate}
-                                onChange={setModalMyReturnRate}
-                                suffix="%"
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Return Cost / Unit ($)"
-                                value={modalMyReturnCost}
-                                onChange={setModalMyReturnCost}
-                                autoComplete="off"
-                              />
-                            </InlineGrid>
-
-                            <Box padding="300" background="bg-surface" borderRadius="200">
-                              <InlineStack align="space-between" wrap gap="200">
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Rev ({modalLivePreview.myUnits}u): <strong>{fmtMoney(modalLivePreview.myRevenue)}</strong>
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Costs: <strong>{fmtMoney(modalLivePreview.myTotalCost)}</strong>
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Profit/u: <strong>${modalLivePreview.myProfit.toFixed(2)}</strong> ({modalLivePreview.myMargin.toFixed(1)}%)
-                                </Text>
-                                <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.myTotalProfit >= 0 ? "success" : "critical"}>
-                                  Total: {fmtMoney(modalLivePreview.myTotalProfit)}
-                                </Text>
-                              </InlineStack>
-                            </Box>
-                          </BlockStack>
-                        </Box>
-
-                        {/* RIGHT COLUMN: COMPETITOR STORE */}
-                        <Box padding="400" background="bg-surface-secondary" borderRadius="300" borderWidth="025" borderColor="border" minHeight="100%">
-                          <BlockStack gap="300">
-                            <InlineStack align="space-between" blockAlign="center">
-                              <Text as="h3" variant="headingSm">Competitor Store</Text>
-                              <Badge tone="warning">Rival</Badge>
-                            </InlineStack>
-
-                            <TextField
-                              label="Competitor Store Name"
-                              placeholder="e.g. Amazon, Rival Boutique, Walmart"
-                              value={modalCompStoreName}
-                              onChange={setModalCompStoreName}
-                              autoComplete="off"
-                            />
-
-                            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                              <DollarField
-                                label="Selling Price ($)"
-                                value={modalCompPrice}
-                                onChange={setModalCompPrice}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Daywise Units (Today)"
-                                type="number"
-                                value={modalCompDailyUnits}
-                                onChange={setModalCompDailyUnits}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Weekwise Units (7d)"
-                                type="number"
-                                value={modalCompWeeklyUnits}
-                                onChange={setModalCompWeeklyUnits}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Monthwise Units (30d)"
-                                type="number"
-                                value={modalCompUnits}
-                                onChange={setModalCompUnits}
-                                autoComplete="off"
-                              />
-                              <TextField
-                                label="Yearwise Units (Year)"
-                                type="number"
-                                value={modalCompYearlyUnits}
-                                onChange={setModalCompYearlyUnits}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. COGS ($)"
-                                value={modalCompCogs}
-                                onChange={setModalCompCogs}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Shipping ($)"
-                                value={modalCompShipping}
-                                onChange={setModalCompShipping}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Pkg &amp; Labor ($)"
-                                value={modalCompPkgLabor}
-                                onChange={setModalCompPkgLabor}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Gateway Fee ($)"
-                                value={modalCompGatewayFee}
-                                onChange={setModalCompGatewayFee}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Ad Spend CAC ($)"
-                                value={modalCompAdSpend}
-                                onChange={setModalCompAdSpend}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Discount / Unit ($)"
-                                value={modalCompDiscount}
-                                onChange={setModalCompDiscount}
-                                autoComplete="off"
-                              />
-                              <DollarField
-                                label="Est. Return Loss ($)"
-                                value={modalCompReturnLoss}
-                                onChange={setModalCompReturnLoss}
-                                autoComplete="off"
-                              />
-                            </InlineGrid>
-
-                            <Box padding="300" background="bg-surface" borderRadius="200">
-                              <InlineStack align="space-between" wrap gap="200">
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Rev ({modalLivePreview.compUnits}u): <strong>{fmtMoney(modalLivePreview.compRevenue)}</strong>
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Costs: <strong>{fmtMoney(modalLivePreview.compTotalCost)}</strong>
-                                </Text>
-                                <Text as="span" variant="bodyXs" tone="subdued">
-                                  Profit/u: <strong>${modalLivePreview.compProfit.toFixed(2)}</strong> ({modalLivePreview.compMargin.toFixed(1)}%)
-                                </Text>
-                                <Text as="span" variant="bodyXs" fontWeight="bold" tone={modalLivePreview.compTotalProfit >= 0 ? "success" : "critical"}>
-                                  Total: {fmtMoney(modalLivePreview.compTotalProfit)}
-                                </Text>
-                              </InlineStack>
-                            </Box>
-                          </BlockStack>
-                        </Box>
-                      </InlineGrid>
-
-                      {/* LIVE DIFFERENCE & IMPACT PREVIEW */}
-                      <Box padding="300" background="bg-surface-info-subdued" borderRadius="200" borderWidth="025" borderColor="border-info">
-                        <InlineGrid columns={{ xs: 1, sm: 4 }} gap="200">
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">Revenue Difference</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.revenueDiff >= 0 ? "success" : "critical"}>
-                              {fmtSignedMoney(modalLivePreview.revenueDiff)}
-                            </Text>
-                          </BlockStack>
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">Total Costs Difference</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.costDiff <= 0 ? "success" : "critical"}>
-                              {fmtSignedMoney(modalLivePreview.costDiff)}
-                            </Text>
-                          </BlockStack>
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">Total Net Profit Difference</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.profitDiff >= 0 ? "success" : "critical"}>
-                              {fmtSignedMoney(modalLivePreview.profitDiff)} ({fmtSignedMoney(modalLivePreview.unitProfitDiff)}/u)
-                            </Text>
-                          </BlockStack>
-                          <BlockStack gap="050">
-                            <Text as="span" variant="bodyXs" tone="subdued">Impact If Matching Rival Price</Text>
-                            <Text as="span" variant="bodySm" fontWeight="bold" tone={modalLivePreview.matchProfitImpact >= 0 ? "success" : "critical"}>
-                              {fmtSignedMoney(modalLivePreview.matchRevImpact)} Rev / {fmtSignedMoney(modalLivePreview.matchProfitImpact)} Profit
-                            </Text>
-                          </BlockStack>
-                        </InlineGrid>
-                      </Box>
-                    </BlockStack>
-                  </Box>
-                </Modal.Section>
-              </Modal>
-            )}
-          </>
+            </>
+          </PlanLockOverlay>
         )}
       </Box>
     </Page>

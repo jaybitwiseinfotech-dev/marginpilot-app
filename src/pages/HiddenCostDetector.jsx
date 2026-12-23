@@ -1919,7 +1919,7 @@ export default function HiddenCostDetector() {
                 </Card>
 
                 {/* Interactive Hidden Cost Inspector & Fee Breakdown */}
-                <div ref={inspectorRef} id="hidden-cost-inspector">
+                <Box ref={inspectorRef} id="hidden-cost-inspector">
                   <Card>
                     <BlockStack gap="400">
                       <InlineStack align="space-between" blockAlign="center" wrap gap="300">
@@ -2201,7 +2201,7 @@ export default function HiddenCostDetector() {
                       )}
                     </BlockStack>
                   </Card>
-                </div>
+                </Box>
 
                 {/* Catalog Matrix */}
                 <Card padding="0">
@@ -2363,7 +2363,7 @@ export default function HiddenCostDetector() {
                             </IndexTable.Cell>
 
                             <IndexTable.Cell>
-                              <div onClick={(e) => e.stopPropagation()}>
+                              <Box onClick={(e) => e.stopPropagation()}>
                                 <InlineStack gap="150" wrap={false}>
                                   <Button
                                     size="slim"
@@ -2392,7 +2392,7 @@ export default function HiddenCostDetector() {
                                         : "Inspect Competitor"}
                                   </Button>
                                 </InlineStack>
-                              </div>
+                              </Box>
                             </IndexTable.Cell>
                           </IndexTable.Row>
                         );

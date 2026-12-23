@@ -5,6 +5,8 @@
  * distribution, vendor breakdown, and actionable profit alerts.
  */
 
+const { resolveProfitLeakageDeductions } = require("./profitLeakageHelper");
+
 const RANGE_CONFIG = {
   today: { days: 1, label: "Today", buckets: 6, bucketType: "hour", prevDeltaFactor: 0.94 },
   "7d": { days: 7, label: "Last 7 Days", buckets: 7, bucketType: "day", prevDeltaFactor: 0.91 },
@@ -85,14 +87,17 @@ function buildStoreAnalytics(products = [], options = {}) {
 
     const unitsSold = Math.max(1, Math.round((monthlyVolume / 30) * rangeMeta.days));
     const grossSales = round2(salePrice * unitsSold);
-    const discounts = round2(grossSales * discountRate);
+    const leakage = resolveProfitLeakageDeductions(p, salePrice, options.profitLeakageSettings, "merchant");
+    const discounts = round2(
+      leakage.hasOverride ? leakage.discountAmount * unitsSold : grossSales * discountRate
+    );
     const netSales = round2(grossSales - discounts);
 
     const totalCogs = round2(cogs * unitsSold);
     const totalShipping = round2(shippingCost * unitsSold);
-    const totalGatewayFees = round2(netSales * 0.029 + unitsSold * 0.3);
+    const totalGatewayFees = round2(netSales * 0.029 + unitsSold * 0.3 + leakage.gatewayFee * unitsSold);
     const totalAdSpend = round2(adSpendPerUnit * unitsSold);
-    const totalReturnLoss = round2(returnLoss * unitsSold);
+    const totalReturnLoss = round2((returnLoss + leakage.returnLoss) * unitsSold);
 
     const totalLoadedCost = round2(
       totalCogs + totalShipping + totalGatewayFees + totalAdSpend + totalReturnLoss
