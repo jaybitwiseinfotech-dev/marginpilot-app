@@ -110,7 +110,8 @@ function requestLogger(req, res, next) {
   res.on("finish", () => {
     const durationMs = Date.now() - start;
     if (res.statusCode >= 400) {
-      console.error(`[API] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${durationMs}ms)`);
+      const safePath = String(req.originalUrl || "").split("?")[0];
+      console.error(`[API] ${req.method} ${safePath} -> ${res.statusCode} (${durationMs}ms)`);
     }
 
     if (res.statusCode >= 200 && res.statusCode < 400) {

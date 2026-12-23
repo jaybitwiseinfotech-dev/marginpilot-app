@@ -219,6 +219,40 @@ function getExactTimersMap() {
   return globalThis.__marginPilotExactSaleTimers;
 }
 
+function getShopTimerKeysMap() {
+  if (!globalThis.__marginPilotShopTimerKeys) {
+    globalThis.__marginPilotShopTimerKeys = new Map();
+  }
+  return globalThis.__marginPilotShopTimerKeys;
+}
+
+function trackShopTimer(shop, key) {
+  const shopKeys = getShopTimerKeysMap();
+  if (!shopKeys.has(shop)) {
+    shopKeys.set(shop, new Set());
+  }
+  shopKeys.get(shop).add(key);
+}
+
+/**
+ * Clears all pending scheduled-sale timers for a shop (e.g. on uninstall/redact).
+ */
+export function clearShopTimers(shop) {
+  if (!shop) return;
+  const timers = getExactTimersMap();
+  const shopKeys = getShopTimerKeysMap();
+  const keys = shopKeys.get(shop);
+  if (keys) {
+    for (const key of keys) {
+      if (timers.has(key)) {
+        clearTimeout(timers.get(key));
+        timers.delete(key);
+      }
+    }
+    shopKeys.delete(shop);
+  }
+}
+
 export function clearCampaignTimers(campaignId) {
   const timers = getExactTimersMap();
   for (const suffix of ["start", "end"]) {
@@ -302,6 +336,7 @@ export function scheduleExactTimersForShop(shop, campaigns = []) {
           }
         }, delay);
         timers.set(startKey, handle);
+        trackShopTimer(shop, startKey);
       }
     } else if (timers.has(startKey)) {
       clearTimeout(timers.get(startKey));
@@ -323,6 +358,7 @@ export function scheduleExactTimersForShop(shop, campaigns = []) {
           }
         }, delay);
         timers.set(endKey, handle);
+        trackShopTimer(shop, endKey);
       }
     } else if (timers.has(endKey)) {
       clearTimeout(timers.get(endKey));

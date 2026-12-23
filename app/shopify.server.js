@@ -18,13 +18,17 @@ const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.July26,
-  scopes: process.env.SCOPES?.split(","),
+  scopes: (
+    process.env.SCOPES ||
+    "read_inventory,read_orders,read_products,write_discounts,write_products"
+  ).split(","),
   appUrl: process.env.SHOPIFY_APP_URL || "",
   authPathPrefix: "/auth",
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
   billing: {
     [BILLING_PLANS.STARTER]: {
+      trialDays: 7,
       lineItems: [
         {
           amount: 9.99,
@@ -34,6 +38,7 @@ const shopify = shopifyApp({
       ],
     },
     [BILLING_PLANS.ESSENTIAL]: {
+      trialDays: 7,
       lineItems: [
         {
           amount: 19.99,
@@ -43,6 +48,7 @@ const shopify = shopifyApp({
       ],
     },
     [BILLING_PLANS.PROFESSIONAL]: {
+      trialDays: 7,
       lineItems: [
         {
           amount: 39.99,

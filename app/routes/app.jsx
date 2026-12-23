@@ -201,25 +201,7 @@ export default function App() {
   return (
     <ShopifyAppProvider apiKey={apiKey}>
       <PolarisAppProvider i18n={enTranslations} linkComponent={PolarisLink}>
-        {/* Shopify App Bridge Navigation Elements for Left Sidebar */}
-        <s-app-nav>
-          <s-link href="/app" rel="home">Home</s-link>
-          <s-link href="/app/analytics">Store Analytics</s-link>
-          <s-link href="/app/profit-calculator">AI Profit Calculator</s-link>
-          <s-link href="/app/hidden-cost-detector">Hidden Cost Detector</s-link>
-          <s-link href="/app/profit-leakage-detector">Profit Leakage Detector</s-link>
-          <s-link href="/app/smart-pricing-advisor">Smart Pricing Advisor</s-link>
-          <s-link href="/app/competitor-price-intelligence">Competitor Price Intelligence</s-link>
-          <s-link href="/app/product-profitability-ranking">Product Profitability Ranking</s-link>
-          <s-link href="/app/discount-impact-analyzer">Discount Impact Analyzer</s-link>
-          <s-link href="/app/sales-forecasting">AI Sales Forecasting</s-link>
-          <s-link href="/app/supplier-cost-tracker">Supplier Cost Tracker</s-link>
-          <s-link href="/app/inventory-profit-intelligence">Inventory Profit Intelligence</s-link>
-          <s-link href="/app/business-improve-recommend">AI Business Recommendations</s-link>
-          <s-link href="/app/automated-profit-reports">Automated Profit Reports</s-link>
-          <s-link href="/app/billing">Billing & Plans</s-link>
-        </s-app-nav>
-
+        {/* Shopify App Bridge Navigation Menu for Left Sidebar */}
         <ui-nav-menu>
           <a href="/app" rel="home">Home</a>
           <a href="/app/analytics">Store Analytics</a>

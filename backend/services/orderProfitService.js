@@ -641,11 +641,21 @@ async function syncOrdersBatch(shop, orders = [], source = "sync") {
 async function applyRefundWebhook(shop, refundPayload) {
   const cleanShop = String(shop || "").trim();
   const orderId = normalizeId(refundPayload?.order_id);
+  const refundId = normalizeId(refundPayload?.id);
   if (!cleanShop || !orderId) return null;
 
   const existing = await Order.findOne({ shop: cleanShop, shopifyOrderId: orderId });
   if (!existing) {
     return null;
+  }
+
+  // Idempotency guard: ignore retried refunds/create webhooks already applied to this order.
+  if (
+    refundId &&
+    Array.isArray(existing.processedRefundIds) &&
+    existing.processedRefundIds.includes(refundId)
+  ) {
+    return existing;
   }
 
   const refLines = Array.isArray(refundPayload.refund_line_items)
@@ -752,6 +762,9 @@ async function applyRefundWebhook(shop, refundPayload) {
   existing.unitsSold = newUnitsSold;
   existing.financialStatus = newNetSales <= 0 ? "refunded" : "partially_refunded";
   existing.lineItems = updatedLineItems;
+  if (refundId) {
+    existing.processedRefundIds = [...(existing.processedRefundIds || []), refundId];
+  }
   existing.source = "webhook";
   existing.lastSyncedAt = new Date();
 

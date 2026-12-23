@@ -7,6 +7,7 @@ const HiddenCostSettings = require("../models/HiddenCostSettings");
 const PricingStrategySettings = require("../models/PricingStrategySettings");
 const AppActivity = require("../models/AppActivity");
 const BusinessRecommendationState = require("../models/BusinessRecommendationState");
+const ProfitLeakageSettings = require("../models/ProfitLeakageSettings");
 
 /**
  * Permanently deletes all MongoDB records belonging to a Shopify store.
@@ -30,6 +31,7 @@ async function purgeShopData(shop) {
     pricingStrategySettings,
     appActivities,
     businessRecommendations,
+    profitLeakageSettings,
   ] = await Promise.all([
     Order.deleteMany(filter),
     StoreSettings.deleteMany(filter),
@@ -40,6 +42,7 @@ async function purgeShopData(shop) {
     PricingStrategySettings.deleteMany(filter),
     AppActivity.deleteMany(filter),
     BusinessRecommendationState.deleteMany(filter),
+    ProfitLeakageSettings.deleteMany(filter),
   ]);
 
   return {
@@ -54,6 +57,7 @@ async function purgeShopData(shop) {
       pricingStrategySettings: pricingStrategySettings.deletedCount || 0,
       appActivities: appActivities.deletedCount || 0,
       businessRecommendations: businessRecommendations.deletedCount || 0,
+      profitLeakageSettings: profitLeakageSettings.deletedCount || 0,
     },
   };
 }

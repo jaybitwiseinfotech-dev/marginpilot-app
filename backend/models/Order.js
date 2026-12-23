@@ -112,6 +112,10 @@ const OrderSchema = new mongoose.Schema(
       type: [OrderLineItemSchema],
       default: [],
     },
+    processedRefundIds: {
+      type: [String],
+      default: [],
+    },
     source: {
       type: String,
       enum: ["webhook", "sync"],

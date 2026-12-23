@@ -35,14 +35,18 @@ api_version = "2027-01"
   uri = "/webhooks/app/scopes_update"
   topics = [ "app/scopes_update" ]
 
+  [[webhooks.subscriptions]]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+  uri = "/webhooks/compliance"
+
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "read_analytics,read_content,read_customers,read_discounts,read_inventory,read_metaobject_definitions,read_metaobjects,read_orders,read_price_rules,read_products,write_content,write_customers,write_discounts,write_inventory,write_metaobject_definitions,write_metaobjects,write_orders,write_price_rules,write_products"
+scopes = "read_inventory,read_orders,read_products,write_discounts,write_products"
 optional_scopes = [ ]
 use_legacy_install_flow = false
 
 [auth]
-redirect_urls = [ "https://example.com/api/auth" ]
+redirect_urls = [ "https://example.com/auth/callback" ]
 
 [events]
 api_version = "2026-10"
@@ -51,7 +55,7 @@ api_version = "2026-10"
   topic = "Product"
   actions = [ "update" ]
   triggers = [ "product.variants.price", "product.variants.compareAtPrice" ]
-  uri = "https://example.com/webhooks/products/update"
+  uri = "/webhooks/products/update"
   query = """
   query product_variant_price_change($productId: ID!, $variantsId: ID!) {\r
     product(id: $productId) {\r
@@ -69,27 +73,3 @@ api_version = "2026-10"
   """
   query_filter = "product.status:'ACTIVE'"
   handle = "product-price-change"
-
-[product.metafields.app.demo_info]
-type = "single_line_text_field"
-name = "Demo Source Info"
-description = "Tracks products created by the Shopify app template for development"
-
-  [product.metafields.app.demo_info.access]
-  admin = "merchant_read_write"
-
-[metaobjects.app.example]
-name = "Example"
-description = "An example metaobject definition created by this template"
-
-  [metaobjects.app.example.access]
-  admin = "merchant_read_write"
-
-[metaobjects.app.example.fields.title]
-name = "Title"
-type = "single_line_text_field"
-required = true
-
-[metaobjects.app.example.fields.description]
-name = "Description"
-type = "multi_line_text_field"
